@@ -217,7 +217,14 @@ export type Budget = {
   id: string;
   category_id: string | null;
   name: string;
+  /** The limit of the month asked for: its own limit when it has one, else the usual limit. */
   limit: Money;
+  /** The limit every month has unless it was given its own. */
+  usual_limit: Money;
+  /** The month asked for has a limit of its own. */
+  overridden: boolean;
+  /** Every month (first day, "YYYY-MM-DD") this budget has a limit of its own for, oldest first. */
+  override_months: string[];
   spent: Money;
   remaining: Money;
   percent: number;

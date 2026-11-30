@@ -229,7 +229,7 @@ describe("A trip's Type it in browsers where scrollIntoView returns a promise", 
 
 describe("pace", () => {
   const sgd = (amount: string) => ({ amount, currency: "SGD" });
-  const budget = (percent: number) => ({ id: "b", category_id: null, name: "Overall", limit: sgd("1000"), spent: sgd(String(percent * 10)), remaining: sgd("0"), percent, unconverted: [] });
+  const budget = (percent: number) => ({ id: "b", category_id: null, name: "Overall", limit: sgd("1000"), usual_limit: sgd("1000"), overridden: false, override_months: [], spent: sgd(String(percent * 10)), remaining: sgd("0"), percent, unconverted: [] });
   const midMonth = new Date("2026-10-16T04:00:00Z"); // 16 of 31 in Singapore: 52%
 
   it("works out how far through the month it is on the user's calendar", () => {

@@ -30,6 +30,7 @@ function Row({ budget, month, timezone }: { budget: Budget; month: MonthKey; tim
           {formatMoney(budget.spent)} <span className="muted">of {formatMoney(budget.limit)}</span>
         </span>
       </div>
+      {budget.overridden && <p className="caption">Its own limit that month · usually {formatMoney(budget.usual_limit)}</p>}
       <div
         className={`meter meter-${state}`}
         role="meter"
@@ -71,7 +72,8 @@ function Row({ budget, month, timezone }: { budget: Budget; month: MonthKey; tim
   );
 }
 
-/** The budgets as they stood against one month's spending (`?month=`), at today's limits. */
+/** The budgets as they stood against one month's spending (`?month=`), at that month's limits:
+ * its own, else the usual one. */
 export function usePastBudgets(month: MonthKey, enabled: boolean) {
   return useQuery({
     queryKey: ["budgets", "in", month],
@@ -81,7 +83,7 @@ export function usePastBudgets(month: MonthKey, enabled: boolean) {
 }
 
 /** What each budget spent in a past month against its limit, over or under. Read-only:
- * the limits are today's, and they are changed on the current month. */
+ * the limits are the usual ones, changed on the current month. */
 export function PastBudgets({ budgets, month, timezone }: { budgets: Budget[]; month: MonthKey; timezone?: string }) {
   if (budgets.length === 0) return <p className="state">No budgets set.</p>;
   return (
