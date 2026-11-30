@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api, type Booking, type LinkedPlace, type Me, type Trip, type TripDetail, type TripPhoto, type TripStop } from "../api";
@@ -18,6 +18,48 @@ export const todayIso = () => new Date().toLocaleDateString("en-CA");
 export function coverStyle(trip: Pick<Trip, "photo">): CSSProperties | undefined {
   return trip.photo ? { backgroundImage: `url("${trip.photo.url}")` } : undefined;
 }
+
+/** How many stops a no-photo cover draws before it says "+N". */
+export const ROUTE_MAX = 4;
+
+/** The stops a no-photo cover draws, in itinerary order: the first `max` with a name, each with
+ * its place in the full order (so its colour matches the stops row), and how many more there are. */
+export function routeStops(stops: Pick<TripStop, "name">[] | null | undefined, max = ROUTE_MAX): { shown: { name: string; index: number }[]; more: number } {
+  const named = (stops ?? []).map((s, index) => ({ name: s.name.trim(), index })).filter((s) => s.name !== "");
+  return { shown: named.slice(0, max), more: Math.max(0, named.length - max) };
+}
+
+/** What stands in for a trip's photo when it has none: the destination's name, large and quiet,
+ * with the stops under it in order, each a dot in its stop colour and a small name, joined by a
+ * hairline. One stop is one dot; no stops is the name alone. Drawn from the stop names only (no
+ * coordinates are kept), so it is decoration: the card or header's own text names the trip.
+ * `name={false}` (the trip page, whose title sits right under it) draws the route alone, and
+ * with no stops nothing but the quiet surface. */
+export function NoPhotoCover({ destination, stops, name = true, className = "" }: { destination: string; stops?: TripStop[] | null; name?: boolean; className?: string }) {
+  const { shown, more } = routeStops(stops);
+  return (
+    <span className={`trip-cover ${className}`.trim()} aria-hidden="true">
+      {name && <span className="trip-cover-name">{destination}</span>}
+      {shown.length > 0 && (
+        <span className="trip-cover-route">
+          {shown.map((s, i) => (
+            <Fragment key={s.index}>
+              {i > 0 && <span className="trip-cover-link" />}
+              <span className="trip-cover-stop">
+                <span className="trip-cover-dot" style={{ background: stopColor(s.index) }} />
+                <span className="trip-cover-label">{s.name}</span>
+              </span>
+            </Fragment>
+          ))}
+          {more > 0 && <span className="trip-cover-more">+{more}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The small tile for a trip with no photo: the destination's first letter. */
+export const tripInitial = (destination: string): string => Array.from(destination.trim())[0]?.toUpperCase() ?? "";
 
 /** The photo's credit, as its licence asks: the author, the licence, a link to the photo.
  * A small info button on the cover shows it and hides it again. */
@@ -87,7 +129,13 @@ export function TripCard({ trip }: { trip: Trip }) {
   const nights = trip.days - 1;
   return (
     <li className="trip-card">
-      <span className="trip-card-photo" style={coverStyle(trip)} aria-hidden="true" />
+      {trip.photo ? (
+        <span className="trip-card-photo" style={coverStyle(trip)} aria-hidden="true" />
+      ) : (trip.stops?.filter((st) => st.name.trim()).length ?? 0) > 1 ? (
+        // No photo: the route alone, as a slim strip; the title below already names the trip, and a trip of one
+        // place (or none) gets no cover at all rather than an empty box.
+        <NoPhotoCover className="trip-card-route" name={false} destination={trip.destination} stops={trip.stops} />
+      ) : null}
       <span className="trip-card-body">
         <span className="trip-card-top">
           <Link className="trip-card-link" to={`/travel/trips/${trip.id}`}>
@@ -112,7 +160,9 @@ export function TripCard({ trip }: { trip: Trip }) {
 export function TripRow({ trip }: { trip: Trip }) {
   return (
     <li className="trip-row">
-      <span className="trip-row-thumb" style={coverStyle(trip)} aria-hidden="true" />
+      <span className="trip-row-thumb" style={coverStyle(trip)} aria-hidden="true">
+        {!trip.photo && tripInitial(trip.destination)}
+      </span>
       <span className="trip-row-text">
         <Link className="trip-row-link" to={`/travel/trips/${trip.id}`}>
           {trip.destination}
