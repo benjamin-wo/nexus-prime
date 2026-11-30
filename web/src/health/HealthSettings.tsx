@@ -13,6 +13,7 @@ import { ProfileSheet } from "./ProfileSheet";
 import { Signposts, TargetsPaused } from "./SafetyNotes";
 import { reasonText } from "./safety";
 import { WellnessStatement } from "./WellnessStatement";
+import { YourDishes } from "./YourDishes";
 
 /** kg or lb for the weights logged in a workout. Needs no consent; quiet if it can't load. */
 function WeightUnitChoice() {
@@ -111,6 +112,7 @@ export function HealthSettings() {
           </p>
           <ConsentSwitches />
           <ProfileRow />
+          <YourDishes />
           {confirming ? (
             <ConfirmBox
               label="Turn off Health"
