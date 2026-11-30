@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 
 import type { Money } from "../api";
 import { Button, Figure, Row, RowList } from "../components/ui";
-import { formatChange, formatMoney } from "../format";
+import { formatChange, formatMoney, formatPercent } from "../format";
 import { healthApi, healthKey } from "../health/api";
 import { inUnit } from "../health/bodyFormat";
 import { useWeight, useWeightUnit } from "../health/bodyHooks";
@@ -83,29 +83,59 @@ export function OutlookCard({ figures: f, focus }: KindProps<OutlookFigures>) {
   );
 }
 
+/** A budget's state from the share used: close (80% and over) is rust text, over is red text. */
+const budgetState = (percent: number) => (percent >= 100 ? "over" : percent >= 80 ? "warn" : "ok");
+
+/** "Left to spend": a line per budget (name, what is left, a thin track filled in the budget's own earth
+ * colour, and what was spent of the limit). Left and over are said in words; the colour is a second cue. */
 export function BudgetsCard({ figures: f, focus }: KindProps<BudgetsFigures>) {
-  const rows = f.budgets.slice(0, focus ? 6 : 3);
+  const rows = f.budgets.slice(0, focus ? 6 : 4);
   if (f.count === 0) return <p className="muted">No budgets set for this month.</p>;
   return (
-    <RowList aria-label="Budgets">
-      {rows.map((b) => (
-        <Row
-          key={b.name}
-          title={b.name}
-          sub={`${money(b.spent)} of ${money(b.limit)}`}
-          trailing={b.percent >= 100 ? <span className="error-text">{b.percent}% used</span> : `${b.percent}% used`}
-        />
-      ))}
-      {f.count > rows.length && <Row title={`${f.count - rows.length} more`} sub={f.over > 0 ? `${plural(f.over, "budget")} over in all` : undefined} />}
-    </RowList>
+    <>
+      <p className="vc-label">Left to spend</p>
+      <ul className="vc-bud" aria-label="Budgets">
+        {rows.map((b, i) => {
+          const state = budgetState(b.percent);
+          const left = b.left;
+          const over = left ? Number(left.amount) < 0 : b.percent >= 100;
+          const text = left
+            ? over
+              ? `${formatMoney({ ...left, amount: String(Math.abs(Number(left.amount))) })} over`
+              : `${formatMoney(left)} left`
+            : `${b.percent}% used`;
+          return (
+            <li key={b.name} className="vc-bud-row">
+              <span className="vc-bud-name">{b.name}</span>
+              <b className={`vc-bud-left vc-${state}`}>{text}</b>
+              <span
+                className="vc-track"
+                role="meter"
+                aria-label={`${b.name} budget used`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.min(b.percent, 100)}
+                aria-valuetext={`${b.percent}% used`}
+              >
+                <i className={SWATCHES[i] ?? "rest"} style={{ width: `${Math.min(b.percent, 100)}%` }} />
+              </span>
+              <span className="vc-bud-of">
+                {money(b.spent)} of {money(b.limit)}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {f.count > rows.length && <p className="vc-more">{f.count - rows.length} more{f.over > 0 ? ` · ${plural(f.over, "budget")} over in all` : ""}</p>}
+    </>
   );
 }
 
 const SWATCHES = ["sw-1", "sw-2", "sw-3", "sw-4"];
 
+/** Where it went: the month's total, one stacked bar in the earth colours and its legend. */
 export function SpendingCard({ figures: f, focus }: KindProps<SpendingFigures>) {
   const total = f.categories.reduce((sum, c) => sum + Number(c.total?.amount ?? 0), 0);
-  const rows = f.categories.slice(0, focus ? 5 : 3);
   return (
     <>
       <Headline focus={focus} label="Spent" value={money(f.spent)} extra={plural(f.count, "entry", "entries")} />
@@ -116,11 +146,15 @@ export function SpendingCard({ figures: f, focus }: KindProps<SpendingFigures>) 
           ))}
         </div>
       )}
-      <RowList aria-label="Spending by category">
-        {rows.map((c, i) => (
-          <Row key={c.name} title={<><span className={`swatch ${SWATCHES[i] ?? "rest"}`} aria-hidden="true" /> {c.name}</>} trailing={money(c.total)} />
+      <ul className="vc-legend" aria-label="Spending by category">
+        {f.categories.map((c, i) => (
+          <li key={c.name}>
+            <span className={`swatch ${SWATCHES[i] ?? "rest"}`} aria-hidden="true" />
+            <span className="vc-legend-name">{c.name}</span>
+            <span className="vc-legend-amount">{money(c.total)}</span>
+          </li>
         ))}
-      </RowList>
+      </ul>
     </>
   );
 }
@@ -139,8 +173,44 @@ export function TripBudgetCard({ figures: f, focus }: KindProps<TripFigures>) {
   );
 }
 
+/** The portfolio: with moves in the last session, the day's change big and a bar for each mover (red down, green
+ * up, to one scale), then the totals; with none, the value and its rows. */
 export function PortfolioCard({ figures: f, focus }: KindProps<PortfolioFigures>) {
   if (f.holdings === 0) return <p className="muted">No holdings yet.</p>;
+  const movers = f.movers ?? [];
+  if (f.day_change && movers.length > 0) {
+    const biggest = Math.max(...movers.map((m) => Math.abs(Number(m.change_pct))));
+    const way = Number(f.day_change.amount) < 0 ? "down" : "up";
+    return (
+      <>
+        <Figure
+          className={`vc-day vc-${way}`}
+          label="Last session"
+          value={formatChange(f.day_change)}
+          extra={plural(f.holdings, "holding")}
+        />
+        <ul className="vc-mv" aria-label="Biggest moves">
+          {movers.slice(0, focus ? 5 : 3).map((m) => {
+            const pct = Number(m.change_pct);
+            return (
+              <li key={m.symbol} className="vc-mv-row">
+                <span className="vc-mv-sym">{m.symbol}</span>
+                <span className="vc-mv-track" aria-hidden="true">
+                  <i className={pct < 0 ? "vc-down-bar" : "vc-up-bar"} style={{ width: `${biggest > 0 ? (Math.abs(pct) / biggest) * 100 : 0}%` }} />
+                </span>
+                <span className={`vc-mv-pct ${pct < 0 ? "vc-down" : "vc-up"}`}>{formatPercent(m.change_pct)}</span>
+              </li>
+            );
+          })}
+        </ul>
+        <RowList aria-label="Portfolio">
+          <Row title="Value" trailing={money(f.value)} />
+          {f.gain && <Row title="Gain or loss" trailing={formatChange(f.gain)} />}
+          {focus && f.cost && <Row title="Cost" trailing={money(f.cost)} />}
+        </RowList>
+      </>
+    );
+  }
   return (
     <>
       <Headline focus={focus} label="Value" value={money(f.value)} extra={plural(f.holdings, "holding")} />

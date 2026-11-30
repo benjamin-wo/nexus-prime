@@ -468,7 +468,29 @@ html.keyboard .drawer { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-
 /* Send and the mic are the same size, so the row doesn't shift as one turns into the other. */
 .chat-action { min-width: 72px; }
 .chat-cancel { min-width: 44px; padding: 0; }
-.chat-mic-off { opacity: 0.45; cursor: not-allowed; }
+/* The talk button: a round ink-green mic, never faded. Where the mic isn't available (a page that isn't on
+   https, a webview without it) it looks the same and a tap says why; fading it read as disabled. */
+.chat-mic { width: 44px; min-width: 44px; height: 44px; padding: 0; border-radius: 50%; flex: none; }
+/* Four bars that move while recording: transform only. */
+.wave { display: flex; gap: 2px; align-items: center; justify-content: center; height: 18px; }
+.wave i { display: block; width: 3px; height: 100%; border-radius: 3px; background: currentColor; transform: scaleY(0.3); animation: wave 900ms ease-in-out infinite; }
+.wave i:nth-child(2) { animation-delay: -0.2s; }
+.wave i:nth-child(3) { animation-delay: -0.45s; }
+.wave i:nth-child(4) { animation-delay: -0.65s; }
+@keyframes wave { 50% { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .wave i { animation: none; }
+  .wave i:nth-child(1) { transform: scaleY(0.45); }
+  .wave i:nth-child(2) { transform: scaleY(0.9); }
+  .wave i:nth-child(3) { transform: scaleY(0.65); }
+  .wave i:nth-child(4) { transform: scaleY(0.4); }
+}
+/* Three things to ask while the chat is empty: one row above the field that scrolls sideways. */
+.drawer form .chat-suggest {
+  flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  margin: 0 calc(-1 * var(--space-4)); padding: 0 var(--space-4);
+}
+.chat-suggest::-webkit-scrollbar { display: none; }
 .chat-line { flex: 1 0 100%; margin: 0; font-size: 0.875rem; }
 .chat-rec { display: flex; align-items: center; gap: var(--space-2); color: var(--text-primary); }
 .chat-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rose-accent); animation: rec-pulse 1.2s ease-in-out infinite; }
@@ -483,15 +505,13 @@ html.keyboard .drawer { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-
 .msg { padding: var(--space-3); border-radius: 10px; max-width: 90%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg-user { justify-self: end; background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); }
 .msg-bot { font-family: var(--font-body); justify-self: start; position: relative; margin-left: 36px; max-width: calc(90% - 36px); background: var(--bg-card); border: 1px solid var(--border-card); }
-/* The Nexus mark sits beside each reply, and bobs while Nexus thinks. */
+/* The Nexus mark sits beside each reply; its spark turns while Nexus thinks (NexusMark state). */
 .msg-avatar { position: absolute; left: -36px; top: 6px; }
-.typing .msg-avatar { animation: mark-bob 1.1s ease-in-out infinite; }
-@keyframes mark-bob {
-  0%, 100% { transform: translateY(0) rotate(0); }
-  50% { transform: translateY(-4px) rotate(-4deg); }
-}
+/* A line and the card that answers it arrive together with a short rise (transform and opacity). */
+.msg-rise { animation: rise 520ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+.msg-rise-view { animation-delay: 120ms; }
 @media (prefers-reduced-motion: reduce) {
-  .typing .msg-avatar { animation: none; }
+  .msg-rise { animation: none; }
 }
 .msg-via { display: block; margin-top: var(--space-1); font-size: 0.8125rem; color: var(--text-muted); }
 .messages .earlier { justify-self: center; }
@@ -1215,14 +1235,22 @@ table.ledger tbody tr.day-row:hover { background: none; }
 @media (prefers-reduced-motion: reduce) {
   .step-spin { animation: none; border-right-color: var(--accent); opacity: 0.6; }
 }
-.steps .msg-avatar { animation: mark-bob 1.1s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) {
-  .steps .msg-avatar { animation: none; }
-}
 /* ===== Nexus mark and wordmark (components/NexusMark.tsx; assets in docs/brand/README.md) =====
    One colour: the mark is the text colour around it, its spark is --accent (NexusMark.tsx). */
 .nexus-mark, .nexus-wordmark { display: block; flex: none; }
 .nexus-mark-big { margin: 0 auto; }
+/* The living mark (DESIGN.md §6): only the spark moves, around its own centre, with transform and opacity.
+   It is the only ambient motion in the app; with reduced motion it stays still. */
+.nexus-spark { transform-box: fill-box; transform-origin: center; }
+.nexus-mark-idle .nexus-spark { animation: spark-breathe 3.6s ease-in-out infinite; }
+.nexus-mark-listening .nexus-spark { animation: spark-listen 0.9s ease-in-out infinite; }
+.nexus-mark-thinking .nexus-spark { animation: spark-think 1.1s ease-in-out infinite; }
+@keyframes spark-breathe { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.82); opacity: 0.75; } }
+@keyframes spark-listen { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.3); opacity: 0.7; } }
+@keyframes spark-think { 0%, 100% { transform: rotate(0) scale(1); } 50% { transform: rotate(45deg) scale(0.7); } }
+@media (prefers-reduced-motion: reduce) {
+  .nexus-mark .nexus-spark { animation: none; }
+}
 .brand-hero { display: grid; justify-items: center; gap: var(--space-3); }
 .brand-hero .nexus-wordmark { color: var(--text-strong); }
 /* Ledger selection. A long press on a row starts it; on a touch screen the rows must not raise the
@@ -1306,3 +1334,6 @@ table.ledger tbody tr.day-row:hover { background: none; }
    every surface painted with the ground (the page, rail, main view, bottom bar, chat panel and sticky ground bars),
    last in the file so no later `background` shorthand clears it, and so it never sits over text, sections or sheets. Its opacity is in the image; dark uses white noise. */
 body, .rail, .main-viewport, .overlay-panel.drawer, .guest-bar { background-image: var(--grain); }
+
+/* The empty chat: Prime's mark, breathing, in the middle of the space the conversation will fill. */
+.chat-hush { display: grid; place-items: center; min-height: 40vh; flex: 1 1 auto; opacity: 0.9; }

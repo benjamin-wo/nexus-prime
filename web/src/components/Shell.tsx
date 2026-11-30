@@ -226,7 +226,7 @@ export function Shell({
   // in the rail it is a small mark before the text "Ask Nexus".
   const ask = (inBar: boolean) => (
     <button type="button" className={inBar ? "bar-nexus" : "nav-link nav-ask"} aria-label="Ask Nexus" onClick={onOpenChat}>
-      <NexusMark size={inBar ? 30 : 20} />
+      <NexusMark size={inBar ? 30 : 20} state={inBar ? "idle" : undefined} />
       {!inBar && <span className="nav-label">Ask Nexus</span>}
     </button>
   );
