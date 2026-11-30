@@ -2879,7 +2879,7 @@ test("after a trip: settling up comes first, then what it cost", async ({ page }
   const settle = page.getByRole("region", { name: "To do" });
   await expect(settle).toContainText("Ann");
   const numbers = page.getByRole("region", { name: "The trip cost" });
-  // To do fills the first screen, so the figures below it count up once scrolled to.
+  // To do fills the first screen, so the figures below it roll once scrolled to.
   await numbers.scrollIntoViewIfNeeded();
   await expect(numbers).toContainText("SGD 818.00");
   // Settling up sits above what it cost.
@@ -3195,7 +3195,7 @@ test("a shared link can leave bookings out, and the shared page says so", async 
   await expect(sheet.getByRole("switch", { name: "Show bookings (flights, stays, tickets)" })).toBeChecked();
 });
 
-test("cards rise into view and figures count up, unless less motion is asked for", async ({ page }) => {
+test("cards rise into view and figures roll, unless less motion is asked for", async ({ page }) => {
   await fakeApi(page);
   await page.goto("/");
   const hero = page.getByRole("region", { name: "This month", exact: true });

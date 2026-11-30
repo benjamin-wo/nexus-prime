@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import type { Me } from "../api";
 import { DEPARTMENTS, departmentFor, inMenu } from "../departments";
-import { useReveal } from "../motion";
+import { useCurrentDot, useReveal } from "../motion";
 import { DemoBanner } from "./DemoBanner";
 import { pullIsSafe, withMiniApp } from "../telegram";
 import { CHROME, useScheme } from "../theme";
@@ -164,6 +164,9 @@ export function Shell({
   const shell = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   useBarHeight(shell, bar);
+  // One dot per bar: under the current label in the bottom bar, beside the current item in the rail.
+  const barDot = useCurrentDot<HTMLElement>({ axis: "x", gap: 2 }, bar);
+  const railDot = useCurrentDot<HTMLElement>({ axis: "y", gap: 4 });
   useReveal(content);
   const pullable = onRefresh && PULLABLE.has(pathname) ? onRefresh : undefined;
   const pull = usePullToRefresh(viewport, pullable, pullIsSafe);
@@ -177,7 +180,7 @@ export function Shell({
       className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
       aria-label={bar ? "Today (Home)" : undefined}
     >
-      <span className="nav-label">{bar ? "Today" : "Home"}</span>
+      <span className="nav-label" data-dot-label>{bar ? "Today" : "Home"}</span>
     </NavLink>,
     ...DEPARTMENTS.filter((d) => inMenu(d, me.preferences)).map((d) => (
       <NavLink
@@ -186,14 +189,14 @@ export function Shell({
         className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
         aria-label={bar && d.short !== d.label ? `${d.short} (${d.label})` : undefined}
       >
-        <span className="nav-label">{bar ? d.short : d.label}</span>
+        <span className="nav-label" data-dot-label>{bar ? d.short : d.label}</span>
       </NavLink>
     )),
   ];
   const barLinks = links(true);
   const settings = (
     <NavLink to="/settings" className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}>
-      <span className="nav-label">Settings</span>
+      <span className="nav-label" data-dot-label>Settings</span>
     </NavLink>
   );
   if (me.user.role === "guest") {
@@ -238,7 +241,7 @@ export function Shell({
           </p>
         </div>
       )}
-      <nav className="rail" aria-label="Main">
+      <nav className="rail" aria-label="Main" ref={railDot.host}>
         <div className="brand">
           <BrandMark />
           <span>Nexus</span>
@@ -246,6 +249,7 @@ export function Shell({
         {links(false)}
         {settings}
         {ask(false)}
+        <i ref={railDot.dot} className="current-dot" aria-hidden="true" />
         <div className="spacer" />
         {me.user.role === "owner" && !me.demo && <InviteButton />}
         <Button variant="text" onClick={onLogout}>
@@ -268,6 +272,7 @@ export function Shell({
         {barLinks.slice(0, Math.ceil(barLinks.length / 2))}
         {ask(true)}
         {barLinks.slice(Math.ceil(barLinks.length / 2))}
+        <i ref={barDot.dot} className="current-dot" aria-hidden="true" />
       </nav>
     </div>
   );

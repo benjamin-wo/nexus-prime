@@ -24,7 +24,7 @@ import { Toast } from "../components/Toast";
 import { Button, ButtonLink, Row, RowList, Section } from "../components/ui";
 import { formatAmount } from "../format";
 import { livePolling } from "../prices";
-import { CountUp } from "../motion";
+import { Roll } from "../motion";
 import { clock, dayLines, MoneyGlance, nextToday, PortfolioGlance, TripGlance, tripDay, TripMode } from "./HomeCards";
 
 import "./home.css";
@@ -108,7 +108,7 @@ function Headline({
       </div>
       <p className={`home-figure${hl?.over ? " is-over" : ""}`}>
         {hl && <span className="sr-only">{hl.figure.currency} </span>}
-        <CountUp value={hl ? formatAmount(hl.figure) : query.isError ? "–" : "…"} />
+        <Roll value={hl ? formatAmount(hl.figure) : query.isError ? "–" : "…"} />
       </p>
       {query.isError && !hl ? (
         <LoadError message="Couldn't load this month's spending." query={query} />

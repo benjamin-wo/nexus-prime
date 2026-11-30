@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { CountUp } from "./motion";
+import { Roll } from "./motion";
 
 // Every observed element is in view at once, as a figure that mounts late with its value already known.
 class SeenAtOnce {
@@ -30,7 +30,7 @@ it("reaches the real figure under StrictMode instead of staying at zero", () => 
   render(
     <StrictMode>
       <span data-testid="fig">
-        <CountUp value="SGD 1,600.00" />
+        <Roll value="SGD 1,600.00" />
       </span>
     </StrictMode>,
   );
