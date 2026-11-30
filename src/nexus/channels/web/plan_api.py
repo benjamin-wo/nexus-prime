@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Path, Query
 from pydantic import Field
 
 from nexus.application import bills as bill_cases
@@ -29,6 +29,12 @@ from nexus.domain.planning import MAX_PAYER, Cadence, PayRule, next_month_start
 
 router = APIRouter(prefix="/api")
 
+
+def _months_after(first: date, count: int) -> date:
+    index = first.year * 12 + first.month - 1 + count
+    return date(index // 12, index % 12 + 1, 1)
+
+
 # --- budgets --------------------------------------------------------------------------
 
 
@@ -36,7 +42,11 @@ class BudgetOut(Model):
     id: UUID
     category_id: UUID | None
     name: str
-    limit: MoneyOut
+    limit: MoneyOut  # the limit of the month asked for: its override, else the usual limit
+    usual_limit: MoneyOut
+    overridden: bool  # the month has a limit of its own
+    # Months (first days, oldest first) this budget has a limit of its own for.
+    override_months: list[date]
     spent: MoneyOut
     remaining: MoneyOut
     percent: int
@@ -49,8 +59,8 @@ async def budgets(
     web: Runtime,
     month: Annotated[str | None, Query(pattern=r"^\d{4}-\d{2}$")] = None,
 ) -> list[BudgetOut]:
-    """Each budget against this month's spending, or against ``month`` (``2026-10``,
-    not a future one) at today's limits."""
+    """Each budget against this month's spending, or against ``month`` (``2026-10``, up to
+    12 months ahead) at that month's limits: its own override, else the usual limit."""
     user = auth.user
     now = web.clock()
     first: date | None = None
@@ -59,15 +69,24 @@ async def budgets(
             first = date.fromisoformat(f"{month}-01")
         except ValueError as exc:
             raise InvalidInput("month must be a real month, like 2026-10") from exc
-        if first > now.astimezone(_tz(user)).date().replace(day=1):
-            raise InvalidInput("month can't be in the future")
+        this = now.astimezone(_tz(user)).date().replace(day=1)
+        if first > _months_after(this, budget_cases.MONTHS_AHEAD):
+            raise InvalidInput(f"month can be at most {budget_cases.MONTHS_AHEAD} months ahead")
     statuses = await budget_cases.budget_statuses(web.uow, web.rates, user, now=now, month=first)
+    async with web.uow() as tx:
+        months = {
+            s.budget.id: [o.month for o in await tx.planning.overrides_of(user.id, s.budget.id)]
+            for s in statuses
+        }
     return [
         BudgetOut(
             id=s.budget.id,
             category_id=s.budget.category_id,
             name=s.name,
-            limit=money(s.budget.limit),
+            limit=money(s.limit),
+            usual_limit=money(s.budget.limit),
+            overridden=s.overridden,
+            override_months=months[s.budget.id],
             spent=money(s.spent),
             remaining=money(s.remaining),
             percent=s.percent,
@@ -127,6 +146,38 @@ async def set_budget(body: BudgetIn, auth: Auth, web: Runtime) -> None:
     user = auth.user
     limit = Money.of(body.amount.replace(",", ""), user.home_currency)
     await budget_cases.set_budget(web.uow(), user, body.category_id, limit, now=web.clock())
+
+
+class OverrideIn(Model):
+    amount: str = Field(max_length=32)
+
+
+def _budget_month(month: str) -> date:
+    try:
+        return date.fromisoformat(f"{month}-01")
+    except ValueError as exc:
+        raise InvalidInput("month must be a real month, like 2026-12") from exc
+
+
+MonthPath = Annotated[str, Path(pattern=r"^\d{4}-\d{2}$")]
+
+
+@router.put("/budgets/{budget_id}/months/{month}", status_code=204)
+async def set_budget_month(
+    budget_id: UUID, month: MonthPath, body: OverrideIn, auth: Auth, web: Runtime
+) -> None:
+    """Give one month of a budget a limit of its own (this month or up to 12 ahead)."""
+    user = auth.user
+    limit = Money.of(body.amount.replace(",", ""), user.home_currency)
+    await budget_cases.set_override(
+        web.uow(), user, budget_id, _budget_month(month), limit, now=web.clock()
+    )
+
+
+@router.delete("/budgets/{budget_id}/months/{month}", status_code=204)
+async def clear_budget_month(budget_id: UUID, month: MonthPath, auth: Auth, web: Runtime) -> None:
+    """Take a month back to the budget's usual limit."""
+    await budget_cases.clear_override(web.uow(), auth.user, budget_id, _budget_month(month))
 
 
 @router.delete("/budgets/{budget_id}", status_code=204)

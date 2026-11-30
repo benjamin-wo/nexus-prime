@@ -27,6 +27,7 @@ from nexus.domain.ledger import (
     User,
     Wallet,
 )
+from nexus.domain.planning import limit_for
 
 router = APIRouter(prefix="/api")
 
@@ -148,6 +149,7 @@ async def spending_months(
     )
     async with web.uow() as tx:
         budgets = await tx.planning.list_budgets(user.id)
+        overrides = await tx.planning.overrides_for(user.id, _month_start(today))
     overall = next(
         (b for b in budgets if b.is_overall and b.limit.currency == user.home_currency), None
     )
@@ -155,7 +157,7 @@ async def spending_months(
         currency=user.home_currency,
         months=months,
         last_month_to_date=money(last.out.total),
-        budget=money(overall.limit) if overall else None,
+        budget=money(limit_for(overall, _month_start(today), overrides)) if overall else None,
     )
 
 

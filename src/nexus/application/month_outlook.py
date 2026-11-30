@@ -586,7 +586,7 @@ async def month_outlook(
         items=items,
         adjustments=[parse_adjustment(a, label, home) for a, label in adjustments],
         unconverted=figures.unconverted,
-        budget_limit=overall_budget.budget.limit if overall_budget else None,
+        budget_limit=overall_budget.limit if overall_budget else None,
         budget_spent=overall_budget.spent if overall_budget else None,
         scheduled_spent=scheduled[0] if scheduled else None,
         scheduled_names=scheduled[1] if scheduled else (),

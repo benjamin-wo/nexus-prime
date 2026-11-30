@@ -217,6 +217,32 @@
  },
  {
   "methods": [
+   "DELETE"
+  ],
+  "path": "/api/budgets/{budget_id}/months/{month}",
+  "endpoint": "clear_budget_month",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": null,
+  "status_code": 204
+ },
+ {
+  "methods": [
+   "PUT"
+  ],
+  "path": "/api/budgets/{budget_id}/months/{month}",
+  "endpoint": "set_budget_month",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": null,
+  "status_code": 204
+ },
+ {
+  "methods": [
    "GET"
   ],
   "path": "/api/cashflow",
@@ -2595,6 +2621,16 @@
   "endpoint": "webhook",
   "dependencies": [],
   "response_model": "dict",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
+  "path": "/{path:path}",
+  "endpoint": "spa",
+  "dependencies": [],
+  "response_model": null,
   "status_code": null
  }
 ]

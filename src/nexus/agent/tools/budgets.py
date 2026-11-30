@@ -1,6 +1,7 @@
 """Tools for budgets."""
 
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from pydantic import Field
 
@@ -41,7 +42,10 @@ async def _budgets(ctx: ToolContext, _: NoArgs) -> ToolResult:
         return ToolResult("No budgets set.")
     lines = []
     for s in statuses:
-        line = f"{s.name}: {s.spent} of {s.budget.limit} this month ({s.percent}%)"
+        line = f"{s.name}: {s.spent} of {s.limit} this month ({s.percent}%)"
+        if s.overridden:
+            month = ctx.now.astimezone(ZoneInfo(ctx.user.timezone)).strftime("%B")
+            line += f" (your limit for {month})"
         if s.unconverted:
             line += f"; not counted, no exchange rate: {', '.join(map(str, s.unconverted))}"
         lines.append(line)
@@ -71,7 +75,8 @@ async def _remove_budget(ctx: ToolContext, a: BudgetTargetArgs) -> ToolResult:
 SPECS: list[ToolSpec] = [
     ToolSpec(
         "set_budget",
-        "Set or change a monthly budget, overall or for one category.",
+        "Set or change a monthly budget's usual limit, overall or for one category. "
+        "(A single month's limit can only be changed in the app.)",
         BudgetArgs,
         _set_budget,
     ),
