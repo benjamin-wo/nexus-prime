@@ -1407,12 +1407,12 @@
     },
     {
       "name": "log_food",
-      "description": "Log what the user ate, straight away (no confirmation), as foods with a serving or a weight. Calories and macros come from the food database. For each item also pass your rough estimate (est_kcal, est_protein_g, est_carbs_g, est_fat_g, for the item as eaten): it is used only when the food isn't in the database. The reply carries Undo and Edit buttons. Quote its text as it is.",
+      "description": "Log what the user ate, straight away (no confirmation), as foods with a serving or a weight. For each item pass your estimate (est_kcal, est_protein_g, est_carbs_g, est_fat_g and est_grams, for the item as eaten): it is the figure used, unless the user has corrected that dish before, in which case their own numbers are scaled to this portion. The reply carries Undo and Edit buttons. Quote its text as it is.",
       "schema": {
         "type": "function",
         "function": {
           "name": "log_food",
-          "description": "Log what the user ate, straight away (no confirmation), as foods with a serving or a weight. Calories and macros come from the food database. For each item also pass your rough estimate (est_kcal, est_protein_g, est_carbs_g, est_fat_g, for the item as eaten): it is used only when the food isn't in the database. The reply carries Undo and Edit buttons. Quote its text as it is.",
+          "description": "Log what the user ate, straight away (no confirmation), as foods with a serving or a weight. For each item pass your estimate (est_kcal, est_protein_g, est_carbs_g, est_fat_g and est_grams, for the item as eaten): it is the figure used, unless the user has corrected that dish before, in which case their own numbers are scaled to this portion. The reply carries Undo and Edit buttons. Quote its text as it is.",
           "parameters": {
             "properties": {
               "foods": {
@@ -1486,7 +1486,7 @@
                         }
                       ],
                       "default": null,
-                      "description": "Your rough estimate of the kcal in this item as eaten. Used only when the food isn't in the database; with est_protein_g, est_carbs_g and est_fat_g, in line with each other"
+                      "description": "Your estimate of the kcal in this item as eaten, for a typical Singapore serving (hawker or home) unless the user said otherwise. Always give it, with est_protein_g, est_carbs_g, est_fat_g and est_grams, in line with each other"
                     },
                     "est_protein_g": {
                       "anyOf": [
@@ -1523,6 +1523,18 @@
                       ],
                       "default": null,
                       "description": "Your estimate of fat, grams"
+                    },
+                    "est_grams": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "The weight in grams of the portion the est_* figures are for: always say it"
                     }
                   },
                   "required": [
@@ -1566,6 +1578,108 @@
             "required": [
               "foods"
             ],
+            "type": "object"
+          }
+        }
+      },
+      "exposed": true,
+      "confirms": false
+    },
+    {
+      "name": "correct_food",
+      "description": "Fix the figures of a food already logged, straight away, when the user says it was different ('my chicken rice was more like 700 kcal', 'that was about 400 g', 'it had 30 g protein'). Pass only what they said. Nexus remembers the dish as the user's own and uses its makeup next time, scaled to that meal's portion. Defaults to the last meal that has the food named in item. The reply carries an Undo button. Quote its text as it is.",
+      "schema": {
+        "type": "function",
+        "function": {
+          "name": "correct_food",
+          "description": "Fix the figures of a food already logged, straight away, when the user says it was different ('my chicken rice was more like 700 kcal', 'that was about 400 g', 'it had 30 g protein'). Pass only what they said. Nexus remembers the dish as the user's own and uses its makeup next time, scaled to that meal's portion. Defaults to the last meal that has the food named in item. The reply carries an Undo button. Quote its text as it is.",
+          "parameters": {
+            "properties": {
+              "meal_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The meal to change; left out, the last meal logged"
+              },
+              "item": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Which food of the meal, when it has several ('chicken rice')"
+              },
+              "kcal": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "What the user says its calories are"
+              },
+              "protein_g": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Protein in grams, if they said"
+              },
+              "carbs_g": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Carbohydrate in grams, if they said"
+              },
+              "fat_g": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Fat in grams, if they said"
+              },
+              "grams": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Its weight in grams, if they said"
+              }
+            },
             "type": "object"
           }
         }
@@ -1671,7 +1785,7 @@
                         }
                       ],
                       "default": null,
-                      "description": "Your rough estimate of the kcal in this item as eaten. Used only when the food isn't in the database; with est_protein_g, est_carbs_g and est_fat_g, in line with each other"
+                      "description": "Your estimate of the kcal in this item as eaten, for a typical Singapore serving (hawker or home) unless the user said otherwise. Always give it, with est_protein_g, est_carbs_g, est_fat_g and est_grams, in line with each other"
                     },
                     "est_protein_g": {
                       "anyOf": [
@@ -1708,6 +1822,18 @@
                       ],
                       "default": null,
                       "description": "Your estimate of fat, grams"
+                    },
+                    "est_grams": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "The weight in grams of the portion the est_* figures are for: always say it"
                     },
                     "shown": {
                       "anyOf": [
@@ -6511,6 +6637,7 @@
     "add_trip_todo": "travel",
     "apply_adjustments": "health",
     "change_itinerary_entry": "travel",
+    "correct_food": "health",
     "create_trip": "travel",
     "delete_trip": "travel",
     "draft_training_plan": "health",

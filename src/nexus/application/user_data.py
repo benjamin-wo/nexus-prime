@@ -62,8 +62,9 @@ AREAS: tuple[Area, ...] = (
           "profile_undo")),
     Area("food.json",
          "The meals you logged, each with its foods, portions, and the calories and macros "
-         "worked out when you logged it.",
-         ("meal_entries", "meal_items")),
+         "worked out when you logged it; and the dishes whose figures you corrected, kept per "
+         "100 g with your usual serving.",
+         ("meal_entries", "meal_items", "user_foods", "food_fix_undo")),
     Area("trade_plans.json", "Your trade plans.", ("plans",)),
     Area("research.json", "Research runs (stocks and trips) and what they found.",
          ("department_runs",)),

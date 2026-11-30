@@ -1,7 +1,7 @@
 ---
 name: nutrition
 description: "Nutrition (Health department): log what the user ate by chat (\"had chicken rice for lunch\", \"2 eggs and toast for breakfast\") and answer what they ate today, with calories and protein as a rough guide. Wellness tracking only: no medical or diet advice."
-tools: [log_food, undo_last_meal, food_today, energy_estimate, log_weight, update_health_profile]
+tools: [log_food, correct_food, undo_last_meal, food_today, energy_estimate, log_weight, update_health_profile]
 ---
 # Nutrition
 
@@ -17,13 +17,22 @@ restate them yourself: quote the tool's reply text as it is, ranges included.
 - Never ask a clarifying question about a portion, oil, gravy or which food. If the user gave
   no amount, pick the usual single serving as `grams` with `estimated` true. A hawker or oily
   dish is logged like any other.
-- For each item also pass your best estimate of it as eaten: `est_kcal`, `est_protein_g`,
-  `est_carbs_g`, `est_fat_g`, in line with each other (kcal is about 4 per g of protein or
-  carbs plus 9 per g of fat). They are used only when the food isn't in the database, and
-  the tool checks them. If it says no usable estimate was given, correct the numbers and
-  call again, or ask what the dish is made of.
-- After it logs, say what the tool's reply says in its words, with its figures, and call it
-  a rough guide. Don't add figures of your own.
+- For every item, plain ones like "1 banana" included, pass your estimate of it as eaten:
+  `est_kcal`, `est_protein_g`, `est_carbs_g`, `est_fat_g` and `est_grams` (the weight of that
+  portion), in line with each other (kcal is about 4 per g of protein or carbs plus 9 per g of
+  fat). Estimate for a typical Singapore serving (hawker or home) unless the user says
+  otherwise. The tool checks them and they are the figures used, unless the user has corrected
+  that dish before: then their own numbers are scaled to this meal's portion, so say the
+  portion honestly ("a big plate" is more grams). If it says no usable estimate was given,
+  correct the numbers and call again, or ask what the dish is made of.
+- After it logs, say what the tool's reply says in its words, with its figures and its note
+  that they are estimates (or that it used the user's own numbers). Don't add figures of your
+  own.
+- When the user says a logged food was different ("my chicken rice was more like 700 kcal",
+  "that was about 400 g", "it had 30 g protein", "actually 500 calories"): `correct_food`,
+  straight away, passing only what they said. It defaults to the last meal that has that food; always give `item`
+  (the food's name) when the user names it. Say its reply in its words, including that Nexus will remember
+  it for next time. It has its own Undo button. Don't ask the user to open the app for this.
 - "undo that", "remove that", "delete that" right after logging a meal: `undo_last_meal`. For
   money or trips the same words mean `undo_last_change`, so check which was logged last.
 - "what have I eaten today", "how much protein have I had today", "how many calories so far",

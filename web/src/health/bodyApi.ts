@@ -53,7 +53,7 @@ export type Portion = { label: string; grams: string };
 export type Food = { id: string; source: string; name: string; aliases: string[]; kcal_per_100g: string; portions: Portion[] };
 export type Cooking = "fried" | "stir-fried" | "curry/gravy";
 export type MealSlot = "breakfast" | "lunch" | "dinner" | "snack";
-export type EstimateKind = "weighed" | "portion" | "estimated";
+export type EstimateKind = "weighed" | "portion" | "estimated" | "ai_estimate";
 export type Nutrients = { kcal: string; protein_g: string; carbs_g: string; fat_g: string; fibre_g: string | null };
 export type Totals = { point: Nutrients; low: Nutrients; high: Nutrients };
 export type MealItem = {
@@ -61,7 +61,7 @@ export type MealItem = {
   /** null for an estimate the assistant made without a database food. */
   food_id: string | null;
   /** Where the figures came from; absent before estimates existed. */
-  source_detail?: "db" | "ai_estimate" | null;
+  source_detail?: "db" | "ai_estimate" | "user" | null;
   name: string | null;
   grams: string;
   label: string;
@@ -74,6 +74,8 @@ export type Meal = { id: string; meal: MealSlot; eaten_at: string; source: strin
 /** The assistant's guess for an item that is not in the food database (the API checks it). */
 export type EstimateInput = { kcal: string; protein_g: string; carbs_g: string; fat_g: string };
 export type ItemInput = {
+  /** A PATCH: the item as it is now, so the server can tell a corrected figure from a new weight. */
+  id?: string | null;
   food_id: string | null;
   grams: string;
   label?: string;
@@ -84,6 +86,19 @@ export type ItemInput = {
   estimate?: EstimateInput | null;
   /** The user's own word for the food. */
   name?: string | null;
+  /** With an estimate: where the figures came from, to put an item back as it was. */
+  source_detail?: "ai_estimate" | "user" | null;
+};
+/** A dish whose figures the user corrected, kept per 100 g with their usual serving. The figures are null in numbers-free mode. */
+export type UserFood = {
+  id: string;
+  name: string;
+  aliases: string[];
+  kcal_per_100g: string | null;
+  protein_g_per_100g: string | null;
+  carbs_g_per_100g: string | null;
+  fat_g_per_100g: string | null;
+  usual_grams: string | null;
 };
 export type MealInput = { meal: MealSlot; items: ItemInput[]; eaten_at?: string; note?: string };
 export type Day = {
@@ -110,6 +125,7 @@ export const bodyKey = {
   weight: ["health", "weight"] as const,
   day: (date: string | null) => ["health", "day", date] as const,
   meals: ["health", "day"] as const,
+  userFoods: ["health", "user-foods"] as const,
 };
 
 export const bodyApi = {
@@ -129,4 +145,20 @@ export const bodyApi = {
   logMeal: (body: MealInput) => api<Meal>(`${base}/meals`, { method: "POST", body }),
   editMeal: (id: string, body: Partial<MealInput>) => api<Meal>(`${base}/meals/${id}`, { method: "PATCH", body }),
   deleteMeal: (id: string) => api<null>(`${base}/meals/${id}`, { method: "DELETE" }),
+  userFoods: () => api<UserFood[]>(`${base}/user-foods`),
+  deleteUserFood: (id: string) => api<null>(`${base}/user-foods/${id}`, { method: "DELETE" }),
+  /** Put a dish back after a delete (the toast's Undo). */
+  restoreUserFood: (d: UserFood) =>
+    api<UserFood>(`${base}/user-foods`, {
+      method: "POST",
+      body: {
+        name: d.name,
+        aliases: d.aliases,
+        kcal_per_100g: d.kcal_per_100g,
+        protein_g_per_100g: d.protein_g_per_100g,
+        carbs_g_per_100g: d.carbs_g_per_100g,
+        fat_g_per_100g: d.fat_g_per_100g,
+        usual_grams: d.usual_grams,
+      },
+    }),
 };

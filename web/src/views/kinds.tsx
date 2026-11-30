@@ -7,6 +7,7 @@ import { formatChange, formatMoney } from "../format";
 import { healthApi, healthKey } from "../health/api";
 import { inUnit } from "../health/bodyFormat";
 import { useWeight, useWeightUnit } from "../health/bodyHooks";
+import { ESTIMATE_DISCLAIMER } from "../health/estimateNote";
 import type {
   BudgetsFigures,
   OutlookFigures,
@@ -173,18 +174,21 @@ export function TodayCard({ figures: f, focus }: KindProps<TodayFigures>) {
   // Numbers-free mode: the server leaves the energy and protein out, and the card says so in words.
   const numbers = f.kcal != null;
   return (
-    <RowList aria-label="Your day">
-      <Row title="Meals" trailing={f.meals === 0 ? "None yet" : `${f.meals} logged`} />
-      {numbers && (
-        <Row
-          title="Energy so far"
-          sub={f.kcal_target ? `of about ${group(f.kcal_target)} kcal` : "A rough guide"}
-          trailing={<span className="health-fig">about {group(f.kcal as string)} kcal</span>}
-        />
-      )}
-      {numbers && focus && f.protein_g != null && <Row title="Protein so far" trailing={<span className="health-fig">about {group(f.protein_g)} g</span>} />}
-      {f.workout && <Row title={workoutLine(f.workout).title} sub={workoutLine(f.workout).sub} />}
-    </RowList>
+    <>
+      <RowList aria-label="Your day">
+        <Row title="Meals" trailing={f.meals === 0 ? "None yet" : `${f.meals} logged`} />
+        {numbers && (
+          <Row
+            title="Energy so far"
+            sub={f.kcal_target ? `of about ${group(f.kcal_target)} kcal` : "A rough guide"}
+            trailing={<span className="health-fig">about {group(f.kcal as string)} kcal</span>}
+          />
+        )}
+        {numbers && focus && f.protein_g != null && <Row title="Protein so far" trailing={<span className="health-fig">about {group(f.protein_g)} g</span>} />}
+        {f.workout && <Row title={workoutLine(f.workout).title} sub={workoutLine(f.workout).sub} />}
+      </RowList>
+      {numbers && f.meals > 0 && <p className="caption">{ESTIMATE_DISCLAIMER}</p>}
+    </>
   );
 }
 
