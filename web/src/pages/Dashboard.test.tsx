@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Me, Spending, Summary } from "../api";
 import { mockApi, renderWithProviders } from "../testing";
-import { Dashboard, SpendingChart } from "./Dashboard";
+import { Dashboard, monthToGo, SpendingChart } from "./Dashboard";
 
 const me: Me = {
   user: { telegram_user_id: 1, role: "owner", home_currency: "SGD", timezone: "Asia/Singapore" },
@@ -96,7 +96,9 @@ describe("the headline", () => {
     serve({ budgets: [overall] });
     renderOverview();
     await screen.findByLabelText("Received");
-    expect(document.querySelectorAll(".tiles.tiles-quiet > .tile").length).toBeGreaterThanOrEqual(3);
+    // Received and Net: what was spent is the headline's, said once (and Saved joins them once there is a wallet to save in).
+    expect(document.querySelectorAll(".tiles.tiles-quiet > .tile").length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByLabelText("Spent")).toBeNull();
   });
 });
 
@@ -221,5 +223,14 @@ describe("when a load fails", () => {
     await userEvent.setup().click(within(where).getByRole("button", { name: "Retry" }));
     expect(await within(where).findByText("Dining Out")).toBeInTheDocument();
     expect(within(where).queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("the nudge's days to go", () => {
+  it("counts the days, and says so on the last day of the month instead of 0 days", () => {
+    expect(monthToGo(8)).toBe("with 8 days to go");
+    expect(monthToGo(2)).toBe("with 2 days to go");
+    expect(monthToGo(1)).toBe("with 1 day to go");
+    expect(monthToGo(0)).toBe("on the last day of the month");
   });
 });

@@ -77,11 +77,13 @@ export function CountUp({ value, ms = 650 }: { value: string; ms?: number }) {
     started.current = true;
     setProgress(0);
     let frame = 0;
+    let finished = false;
     const run = () => {
       const start = performance.now();
       const step = (now: number) => {
         const t = Math.min(1, (now - start) / ms);
         setProgress(t < 1 ? 1 - Math.pow(1 - t, 3) : null);
+        finished = t >= 1;
         if (t < 1) frame = requestAnimationFrame(step);
       };
       frame = requestAnimationFrame(step);
@@ -96,6 +98,12 @@ export function CountUp({ value, ms = 650 }: { value: string; ms?: number }) {
     return () => {
       seen.disconnect();
       cancelAnimationFrame(frame);
+      // Cancelled before the end (StrictMode's effect, cleanup, effect; or an unmount): show the real value and
+      // let the next run count again, so a figure never stays at zero.
+      if (!finished) {
+        started.current = false;
+        setProgress(null);
+      }
     };
   }, [has, ms]);
 

@@ -2,6 +2,15 @@
    Light is the default; dark follows the phone (prefers-color-scheme) unless <html data-theme="light">
    says otherwise, and <html data-theme="dark"> forces it (Telegram's theme, set by theme.ts). The dark
    values are written out twice below, once for each way of getting there: keep them identical. */
+/* A figure and its words are different faces on purpose (DESIGN.md Type): the digits 0-9 of Newsreader prose are Bricolage,
+   the same file the UI face loads. Listed first in --font-body, it answers for digits only; every other character falls
+   through to Newsreader. (Newsreader's own digits are lining already, but a different face from the figures beside them.) */
+@font-face {
+  font-family: "Nexus Figures";
+  font-style: normal; font-display: swap; font-weight: 200 800;
+  src: url("../node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-opsz-normal.woff2") format("woff2-variations");
+  unicode-range: U+0030-0039;
+}
 /* Paper (DESIGN.md): warm ground, soft section surfaces, ink text, one ink-green accent. */
 :root {
   color-scheme: light dark;
@@ -87,11 +96,14 @@
   --t-emphasis: 280ms cubic-bezier(0.16, 1, 0.3, 1);
 
   --font-ui: "Bricolage Grotesque Variable", "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-body: "Newsreader Variable", "Newsreader", Georgia, "Times New Roman", serif;
+  --font-body: "Nexus Figures", "Newsreader Variable", "Newsreader", Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
   font-family: var(--font-ui);
   font-optical-sizing: auto;
+  /* Lining digits everywhere, also in a fallback serif (Georgia's are old-style); figures that line up in a column
+     add tabular-nums on top. */
+  font-variant-numeric: lining-nums;
   font-size: 16px;
   color: var(--text-primary);
   background: var(--bg-shell);
@@ -602,14 +614,10 @@ html.keyboard .drawer { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-
 .cal-key { flex: none; width: 14px; height: 10px; }
 .cal-item-amount { font-variant-numeric: tabular-nums lining-nums; font-size: 0.9rem; }
 .cal-item-amount.in { color: var(--emerald-accent); }
-/* The month picker: ‹ October 2026 › on the input surface, like the tabs. */
-.month-picker { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1); border-radius: 10px; background: var(--bg-input); border: 1px solid var(--border-card); }
+/* The month picker: ‹ October 2026 › on the ground, no box (Paper: no border); the arrows are 44px targets. */
+.month-picker { display: inline-flex; align-items: center; gap: var(--space-1); }
 .month-picker-label { min-width: 9.5rem; text-align: center; font-weight: 600; color: var(--text-strong); font-variant-numeric: tabular-nums lining-nums; }
-.month-step { width: 40px; padding: 0; }
-@media (max-width: 720px) {
-  .month-picker { flex: 1 1 100%; justify-content: space-between; }
-  .month-picker-label { min-width: 0; flex: 1; }
-}
+.month-step { width: 44px; min-width: 44px; min-height: 44px; padding: 0; }
 @media (max-width: 480px) {
   .cal-day { min-height: 52px; padding: 3px; }
   .cal-bar { flex-basis: 12px; }
@@ -1151,15 +1159,15 @@ table.ledger tbody tr.day-row:hover { background: none; }
   .mover:first-child { border-top: 0; padding-top: 0; }
   .mover:last-child { padding-bottom: 0; }
 }
-.mover-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
+.mover-top { display: flex; align-items: center; gap: var(--space-1) var(--space-3); }
 .mover-symbol { font-weight: 600; }
 .mover-percent { font-weight: 600; font-variant-numeric: tabular-nums lining-nums; }
 .mover-price { margin-left: auto; font-variant-numeric: tabular-nums lining-nums; }
 .mover-headline { margin: 0; font-size: 0.8125rem; line-height: 1.4; color: var(--text-muted); }
 .mover-headline a { color: var(--text-muted); text-decoration: underline; text-underline-offset: 2px; }
 .mover-headline a:hover { color: var(--text-primary); }
-.mover-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-left: calc(-1 * var(--space-3)); }
-.mover-ask .btn { color: var(--text-secondary); }
+/* "Why?" trails the row (symbol, change, price, then the text button): one line, its text flush with the right edge. */
+.mover-ask { flex: none; margin-right: calc(-1 * var(--space-3)); }
 .mover-why { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-radius: var(--radius-inner); background: var(--bg-raised); }
 .mover-why p { margin: 0; font-size: 0.9375rem; }
 /* An iOS-style switch on a checkbox: the box is the track, its ::before the knob. */

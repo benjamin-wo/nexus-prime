@@ -683,16 +683,17 @@ describe("Home: at a glance", () => {
     await waitFor(() => expect(trip).toHaveTextContent("No trip coming up."));
     expect(within(trip).getByRole("link", { name: "Plan a trip" })).toHaveAttribute("href", "/travel");
     const money = screen.getByRole("region", { name: "Money this month" });
-    await waitFor(() => expect(money).toHaveTextContent("SGD"));
-    expect(money).toHaveTextContent("Set a budget on the Budgets page");
+    await waitFor(() => expect(money).toHaveTextContent("Set a budget on the Budgets page"));
   });
 
   it("shows the month against last month by this date when there is no budget", async () => {
     serve();
     renderHome();
     const money = await screen.findByRole("region", { name: "Money this month" });
-    await waitFor(() => expect(money).toHaveTextContent(/SGD.412\.00/));
-    expect(money).toHaveTextContent(/Last month by now: SGD.500\.00/);
+    await waitFor(() => expect(money).toHaveTextContent(/Last month by now: SGD.500\.00/));
+    // The headline above says the 412.00 spent; this card does not say it again.
+    expect(money).not.toHaveTextContent(/412\.00/);
+    expect(screen.getByRole("region", { name: "This month" })).toHaveTextContent(/412\.00/);
     expect(within(money).queryByRole("meter")).toBeNull();
     expect(within(money).getByRole("link", { name: "Details" })).toHaveAttribute("href", "/accounting");
   });
