@@ -140,6 +140,7 @@ def test_requests_are_photo_estimates_and_tool_args_carry_names_and_estimates() 
         "est_protein_g": None,
         "est_carbs_g": None,
         "est_fat_g": None,
+        "est_grams": None,
     }
 
 

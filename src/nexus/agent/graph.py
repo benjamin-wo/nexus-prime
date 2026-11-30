@@ -957,13 +957,13 @@ class AgentGraph:
         return Command(goto="confirm", update={"messages": [message]})
 
     async def _meal_step(self, ctx: ToolContext, pending: dict[str, Any]) -> Command[Any]:
-        """A meal photo, read: look each item up in the food database (the best match wins),
-        or use the reader's own estimate for a dish that isn't there, asking only about an item
-        with neither; then log it straight away as ``log_photo_meal`` (source photo, every
+        """A meal photo, read: each item takes the user's own dish of that name, else the
+        reader's estimate, else a database food that names it outright, asking only about an
+        item with none; then log it straight away as ``log_photo_meal`` (source photo, every
         amount an estimate), with Undo and Edit buttons."""
         for index, request in enumerate(meal_photo.food_requests(pending)):
             try:
-                await food_entry.resolve(ctx.uow, [request])
+                await food_entry.resolve(ctx.uow, ctx.user.id, [request])
             except food_entry.NeedsAnswer as problem:
                 if pending["rounds"] >= meal_photo.MAX_ROUNDS:
                     return _reply(

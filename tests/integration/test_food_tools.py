@@ -4,6 +4,7 @@ Every name and figure is made up. Figures in a tool's text come from the applica
 import json
 from datetime import timedelta
 from decimal import Decimal
+from decimal import Decimal as D
 from typing import Any
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from nexus.application import health_consent as consent_cases
 from nexus.application import nutrition as nutrition_cases
 from nexus.application.users import get_user
 from nexus.domain.health import ActivityLevel, ConsentScope, SampleKind, Sex
+from nexus.domain.health_texts import ESTIMATE_DISCLAIMER
 from nexus.domain.ledger import UserId
 from nexus.domain.nutrition import EntrySource, EstimateKind, MealSlot
 from tests.fakes import NOW, call, say, scripted
@@ -200,7 +202,7 @@ async def test_a_dish_with_no_match_and_no_estimate_asks_what_it_is(
 ) -> None:
     await agree(uow, alice)
     text, error = await run(uow, alice, "log_food", foods=[{"food": "zzzz laksa"}], meal="lunch")
-    assert error == "NeedsAnswer" and text.startswith("Error: no food matching")
+    assert error == "NeedsAnswer" and text.startswith("Error: no usable estimate")
     assert "est_kcal" in text
     assert await nutrition_cases.meals(uow(), alice, day=NOW.date(), now=NOW) == []
 
@@ -231,13 +233,13 @@ async def test_a_dish_with_no_match_is_logged_from_the_estimate_as_ai_estimate(
     assert "zzzz laksa (1 bowl)" in day
 
 
-async def test_the_database_wins_over_the_estimate_and_the_best_match_is_taken(
+async def test_the_estimate_wins_over_the_database_and_an_outright_match_is_the_fallback(
     uow: UowFactory, alice: UserId
 ) -> None:
     await agree(uow, alice)
     row = {**PLATE, "est_kcal": 5, "est_protein_g": 0, "est_carbs_g": 1, "est_fat_g": 0}
     await run(uow, alice, "log_food", foods=[row], meal="lunch")
-    # "rice" matches several foods: the top-ranked one is used, nothing is asked.
+    # "rice" has no estimate but names a database food outright: the fallback is used.
     text, error = await run(uow, alice, "log_food", foods=[{"food": "rice", "grams": "100"}])
     assert error is None and text.startswith("Logged ")
     # Both are at the same moment, so their order isn't fixed: tell them apart by their kcal.
@@ -246,7 +248,30 @@ async def test_the_database_wins_over_the_estimate_and_the_best_match_is_taken(
         key=lambda m: m.totals.point.kcal,
         reverse=True,
     )
-    assert str(first.totals.point.kcal) == "400.000" and second.items[0].source_detail == "db"
+    assert first.items[0].source_detail == "db"
+    assert (
+        str(second.totals.point.kcal) == "5.000" and second.items[0].source_detail == "ai_estimate"
+    )
+
+
+async def test_a_plain_food_is_estimated_by_the_model_first(uow: UowFactory, alice: UserId) -> None:
+    """ "1 banana" is in the database, but the model answers first: the item is an AI estimate."""
+    await agree(uow, alice)
+    banana = {
+        "food": "banana",
+        "portion": "1",
+        "est_kcal": 105,
+        "est_protein_g": 1.3,
+        "est_carbs_g": 27,
+        "est_fat_g": 0.4,
+        "est_grams": 118,
+    }
+    text, error = await run(uow, alice, "log_food", foods=[banana], meal="snack")
+    assert error is None and ESTIMATE_DISCLAIMER in text
+    (meal,) = await nutrition_cases.meals(uow(), alice, day=NOW.date(), now=NOW)
+    item = meal.items[0]
+    assert item.source_detail == "ai_estimate" and item.food_id is None
+    assert item.grams == D(118) and str(item.nutrients.kcal) == "105.000"
 
 
 async def test_a_weak_database_match_loses_to_the_estimate(uow: UowFactory, alice: UserId) -> None:

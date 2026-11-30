@@ -92,6 +92,8 @@ ERASE_ORDER: tuple[str, ...] = (
     # Food: items, then the meals they belong to.
     "meal_items",
     "meal_entries",
+    "food_fix_undo",
+    "user_foods",
     # Gym: sets, then their workouts, the plan, and the routines they point at.
     "health_safety_events",
     "health_samples",

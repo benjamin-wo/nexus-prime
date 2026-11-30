@@ -40,6 +40,13 @@ UNCERTAINTY_ESTIMATED = D("0.30")  # the model's estimate of a vague portion ("a
 # used (a hawker dish from a photo). Both the portion and the recipe are unknown, so the range
 # is wider than any database-backed kind.
 UNCERTAINTY_AI_ESTIMATE = D("0.40")
+# A dish the user corrected: its makeup (per 100 g) is their own number, so the range is narrower
+# than the model's guess. The portion still changes every time they eat it, so it isn't weighed.
+UNCERTAINTY_USER = D("0.15")
+# A remembered dish is rejected above this many kcal per 100 g (pure fat is about 900): a figure
+# like that came from a wrong weight.
+USER_MAX_KCAL_100G = D(900)
+MAX_DISH_NAME = 60
 # Bounds on that guess, checked in code (``check_ai_estimate``): a guess outside them is thrown
 # away and the user asked what it was. Design figures.
 AI_MAX_KCAL = D(2500)  # one item
@@ -228,6 +235,8 @@ def nutrients_for(food: Food, grams: Decimal) -> Nutrients:
 
 SOURCE_DB = "db"
 SOURCE_AI = "ai_estimate"
+SOURCE_USER = "user"  # nutrients from the user's own remembered dish (``UserFood``)
+NO_DATABASE_FOOD = (SOURCE_AI, SOURCE_USER)  # the sources whose item has no food row
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,15 +255,15 @@ class FoodItem:
     note: str | None = None
     name: str | None = None  # what to call it when shown: the user's own word, else the food's
     id: UUID | None = None
-    source_detail: str = SOURCE_DB  # where the nutrients came from: SOURCE_DB or SOURCE_AI
+    source_detail: str = SOURCE_DB  # where the nutrients came from: SOURCE_DB, _AI or _USER
 
     def __post_init__(self) -> None:
         if not 0 < self.grams <= MAX_GRAMS:
             raise InvalidInput(f"grams must be above 0 and at most {MAX_GRAMS}")
         if self.extra_uncertainty < 0:
             raise InvalidInput("extra uncertainty can't be negative")
-        if (self.food_id is None) != (self.source_detail == SOURCE_AI):
-            raise InvalidInput("only an AI estimate has no food in the database")
+        if (self.food_id is None) != (self.source_detail in NO_DATABASE_FOOD):
+            raise InvalidInput("only an estimate has no food in the database")
 
 
 def make_item(
@@ -306,10 +315,12 @@ def make_estimated_item(
     extra_uncertainty: Decimal = NONE,
     note: str | None = None,
     name: str | None = None,
+    user: bool = False,
 ) -> FoodItem:
     """An item whose ``nutrients`` are the model's guess (already through
-    ``check_ai_estimate``) for a food not in the database. No cooking uplift: the guess is of
-    the dish as eaten."""
+    ``check_ai_estimate``) for a food not in the database, or, with ``user``, figures that are
+    the user's own (their remembered dish, scaled, or ones they typed). No cooking uplift: the
+    figures are of the dish as eaten."""
     return FoodItem(
         None,
         grams or AI_UNKNOWN_GRAMS,
@@ -320,8 +331,77 @@ def make_estimated_item(
         extra_uncertainty,
         note,
         name,
-        source_detail=SOURCE_AI,
+        source_detail=SOURCE_USER if user else SOURCE_AI,
     )
+
+
+def dish_key(name: str) -> str:
+    """A dish's name as it is kept and matched: lower-case words, single spaces."""
+    return " ".join(words(name))[:MAX_DISH_NAME].strip()
+
+
+@dataclass(frozen=True, slots=True)
+class UserFood:
+    """A dish the user corrected, remembered for next time: what it is made of (``per_100g``
+    from their figures divided by that portion's weight) and how much they usually have. The
+    portion differs every time they eat it, so a figure per meal is never kept."""
+
+    id: UUID
+    user_id: UserId
+    name: str  # ``dish_key`` of what they call it
+    aliases: tuple[str, ...]
+    per_100g: Nutrients
+    usual_grams: Decimal
+    updated_at: datetime
+
+    def __post_init__(self) -> None:
+        if not self.name:
+            raise InvalidInput("a dish needs a name")
+        if not 0 < self.usual_grams <= MAX_GRAMS:
+            raise InvalidInput(f"grams must be above 0 and at most {MAX_GRAMS}")
+        if not 0 < self.per_100g.kcal <= USER_MAX_KCAL_100G:
+            raise InvalidInput(
+                f"that is more than {USER_MAX_KCAL_100G} kcal per 100 g: check the weight"
+            )
+
+    def names(self) -> tuple[str, ...]:
+        return (self.name, *self.aliases)
+
+    def for_grams(self, grams: Decimal) -> Nutrients:
+        """What ``grams`` of this dish holds."""
+        if not 0 < grams <= MAX_GRAMS:
+            raise InvalidInput(f"grams must be above 0 and at most {MAX_GRAMS}")
+        return self.per_100g.scaled(grams / HUNDRED).quantized()
+
+
+def per_100g_of(nutrients: Nutrients, grams: Decimal) -> Nutrients:
+    """The figures for ``grams`` of a food as figures per 100 g (kept to a thousandth)."""
+    if not 0 < grams <= MAX_GRAMS:
+        raise InvalidInput(f"grams must be above 0 and at most {MAX_GRAMS}")
+    return nutrients.scaled(HUNDRED / grams).quantized()
+
+
+# What a shown figure may differ from the rescaled one by before it counts as an edit: the Edit
+# sheet shows kcal to the unit and macros to a tenth, so a rescale comes back a little off.
+EDIT_TOLERANCE_KCAL = D(1)
+EDIT_TOLERANCE_MACRO = D("0.15")
+EDIT_TOLERANCE_SHARE = D("0.01")
+
+
+def composition_changed(old: FoodItem, grams: Decimal, new: Nutrients) -> bool:
+    """Whether ``new`` figures for ``grams`` of an estimated item are more than a change of
+    portion: what the item would hold at ``grams`` from its own composition differs from them by
+    more than the display's rounding. A changed weight alone is not a correction."""
+    expected = old.nutrients.scaled(grams / old.grams)
+    for have, want, floor in (
+        (new.kcal, expected.kcal, EDIT_TOLERANCE_KCAL),
+        (new.protein_g, expected.protein_g, EDIT_TOLERANCE_MACRO),
+        (new.carbs_g, expected.carbs_g, EDIT_TOLERANCE_MACRO),
+        (new.fat_g, expected.fat_g, EDIT_TOLERANCE_MACRO),
+    ):
+        if abs(have - want) > max(floor, EDIT_TOLERANCE_SHARE * want):
+            return True
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -340,7 +420,8 @@ EMPTY_TOTALS = MealTotals(ZERO, ZERO, ZERO)
 def item_totals(item: FoodItem) -> MealTotals:
     """An item's point value and range: the kind's half-width plus any extra either side,
     then, for oily cooking, the upper kcal and fat raised by the cooking uplift."""
-    half = UNCERTAINTY[item.kind] + item.extra_uncertainty
+    base = UNCERTAINTY_USER if item.source_detail == SOURCE_USER else UNCERTAINTY[item.kind]
+    half = base + item.extra_uncertainty
     point = item.nutrients
     low = point.scaled(max(D(0), 1 - half))
     high = point.scaled(1 + half)

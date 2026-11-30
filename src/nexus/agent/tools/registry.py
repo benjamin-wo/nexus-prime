@@ -140,6 +140,7 @@ ORDER = (
     "finish_workout",
     "undo_last_set",
     "log_food",
+    "correct_food",
     "undo_last_meal",
     "log_photo_meal",
     "food_today",
