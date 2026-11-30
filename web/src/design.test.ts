@@ -255,3 +255,48 @@ describe("removed Paper tokens stay removed", () => {
     expect(hits).toEqual([]);
   });
 });
+
+/**
+ * The earth hues (--pal-earth-*) are data colours (DESIGN.md sections 2 and 8): the fill, background or stroke of a
+ * chart mark or a category swatch. Never text, and never a button, chip, link or control's edge.
+ */
+describe("earth data hues stay in data", () => {
+  const EARTH = /--pal-earth-/;
+  const DATA_PROPS = new Set(["background", "background-color", "fill", "stroke"]);
+  const CONTROL = /\b(?:btn|button|chip|link|tab|switch|field|input|select|ask-chip|day-pill|seg-btn)\b|^a\b|[\s,]a[:\s,.[]|\ba:/;
+  const decls = readDeclarations([CSS_PATH, ...OTHER_CSS].map((f) => readFileSync(f, "utf8")).join("\n"));
+  const uses = decls.filter((d) => !isRootSelector(d.selector) && EARTH.test(d.value));
+
+  it("finds the earth tokens in use", () => {
+    expect(uses.length).toBeGreaterThan(3);
+  });
+
+  it("are only used as a background, fill or stroke", () => {
+    const bad = uses.filter((d) => !DATA_PROPS.has(d.prop)).map((d) => `${d.selector} { ${d.prop}: ${d.value} }`);
+    expect(bad).toEqual([]);
+  });
+
+  it("are never on button, chip or link rules", () => {
+    const bad = uses.filter((d) => CONTROL.test(d.selector)).map((d) => d.selector);
+    expect(bad).toEqual([]);
+  });
+
+  it("are defined only in :root", () => {
+    const defs = decls.filter((d) => d.prop.startsWith("--pal-earth-"));
+    expect(defs.length).toBeGreaterThanOrEqual(9); // three hues, light + the dark set twice
+    expect(defs.every((d) => isRootSelector(d.selector))).toBe(true);
+  });
+
+  it("are not used as a colour in markup (no text colour, no inline colour)", () => {
+    const hits = sourceFiles(SRC)
+      .filter((f) => /\.tsx?$/.test(f))
+      .flatMap((f) => {
+        const lines = readFileSync(f, "utf8").split("\n");
+        return lines
+          .map((l, i) => ({ l, i }))
+          .filter(({ l }) => EARTH.test(l) && /\bcolor\s*:|\bcolor=/.test(l.replace(/background(Color)?\s*:/g, "")))
+          .map(({ i }) => `${relative(SRC, f)}:${i + 1}`);
+      });
+    expect(hits).toEqual([]);
+  });
+});

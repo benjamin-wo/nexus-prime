@@ -17,7 +17,7 @@ import { Button, Chip, ChipGroup, Section } from "../components/ui";
 export const listOf = (b: Booking) => b.list_name ?? b.category ?? null;
 
 /** Dot colours for lists, told apart by lightness as well as hue. */
-const DOTS = ["var(--accent)", "var(--status-warning)", "var(--pal-track)", "var(--pal-slate)"];
+const DOTS = ["var(--pal-earth-slate)", "var(--pal-earth-ochre)", "var(--pal-earth-plum)", "var(--pal-slate)"];
 
 /** Each list's dot colour, by sorted name: a list keeps its colour as others come and go. */
 export function listColors(lists: string[]): Map<string, string> {
