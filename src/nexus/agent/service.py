@@ -19,16 +19,15 @@ from langgraph.types import Command
 
 from nexus.agent import kernel, meal_photo, progress
 from nexus.agent.card_privacy import _hidden, _hidden_caption, _hidden_look
+from nexus.agent.entry_undo import entry_logged, needs_shared_undo
 from nexus.agent.graph import (
     BUTTONS,
     IMAGE,
     MEAL,
     MENU_ADDED,
-    OWN_UNDO,
     RECEIPT,
     REF,
     SENT_AT,
-    WROTE,
     strip_ids,
     thread_id,
 )
@@ -424,14 +423,7 @@ class AgentService:
             buttons = [[Button("Confirm", f"hitl:{pid}:y"), Button("Cancel", f"hitl:{pid}:n")]]
             return _with_views([Reply(_with_notes(summary, notes), buttons)], shown)
         self._condense_soon(actor)
-        # The shared Undo reverses money and trips: a turn whose only writes have an Undo of
-        # their own (a meal) doesn't get it.
-        wrote = any(
-            isinstance(m, AIMessage | ToolMessage)
-            and m.additional_kwargs.get(WROTE)
-            and not m.additional_kwargs.get(OWN_UNDO)
-            for m in new
-        )
+        wrote = needs_shared_undo(new, shown)
         final = next(
             (m for m in reversed(new) if isinstance(m, AIMessage) and not m.tool_calls), None
         )
@@ -637,7 +629,7 @@ class AgentService:
             replies = await self._handle_text(actor, transcript, ref)
             said = f"{HEARD_MARK} {transcript}"
             first = replies[0].buttons if replies else []
-            changed = any(UNDO in row for row in first)
+            changed = any(UNDO in row for row in first) or entry_logged(replies)
             asks = any(b.data.startswith("hitl:") for row in first for b in row)
             if replies and (changed or asks):
                 # The turn changed something, or is about to once confirmed: show what was

@@ -20,6 +20,20 @@ export type OutlookFigures = {
   headroom: Money | null;
   shortfall: Money | null;
 };
+/** One entry Prime logged. `days_ago` is 0 for today; `undone` once it has been removed. */
+export type EntryFigures = {
+  id: string;
+  merchant: string | null;
+  note: string | null;
+  category: string | null;
+  amount: Money | null;
+  direction: "in" | "out" | "move";
+  date: string;
+  days_ago: number;
+  split?: { people: string[]; owed: { name: string; share: Money | null }[] } | null;
+  undone: boolean;
+  undoable: boolean;
+};
 export type BudgetsFigures = {
   count: number;
   over: number;

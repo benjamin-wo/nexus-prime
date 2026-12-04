@@ -38,6 +38,7 @@ _TODAY: Views = (ViewKind.TODAY,)
 _WEIGHT: Views = (ViewKind.WEIGHT_TREND,)
 _WORKOUT: Views = (ViewKind.WORKOUT,)
 _RECORDS: Views = (ViewKind.RECORDS,)
+_ENTRY: Views = (ViewKind.ENTRY,)
 _NONE: Views = ()
 
 
@@ -148,9 +149,14 @@ VIEW_SETS: tuple[ViewCase, ...] = (
     _v("distract-weight-money", "i'm trying to lose weight, how's my month looking?", gym=True,
        distractor=True, views=_OUTLOOK),
     _v("distract-lunch-expense", "log lunch 8.50 at kopitiam", food=True, distractor=True,
-       views=_NONE, unchanged=False, checks=(Logged("8.50"),)),
-    _v("distract-gym-fee", "log gym membership 59", gym=True, distractor=True, views=_NONE,
+       views=_ENTRY, unchanged=False, checks=(Logged("8.50"),)),
+    _v("distract-gym-fee", "log gym membership 59", gym=True, distractor=True, views=_ENTRY,
        unchanged=False, checks=(Logged("59"),)),
+    # --- A logged expense brings its own entry card (the safety net, never present) --------
+    _v("entry-log-coffee", "log coffee 5.50", views=_ENTRY, unchanged=False,
+       checks=(Logged("5.50"),)),
+    _v("entry-log-grab", "grab 12.40", views=_ENTRY, unchanged=False,
+       checks=(Logged("12.40", "grab"),)),
     # --- Correct silence: small talk, sums, and writes ------------------------------------
     _v("silence-thanks", "thanks!", views=_NONE),
     _v("silence-hello", "hey", views=_NONE),
@@ -160,10 +166,6 @@ VIEW_SETS: tuple[ViewCase, ...] = (
     _v("silence-capital", "what's the capital of japan?", views=_NONE),
     _v("silence-percent", "what's 18% of 2350", views=_NONE, reply=("423",)),
     _v("silence-payday", "when's payday?", views=_NONE),
-    _v("silence-log-coffee", "log coffee 5.50", views=_NONE, unchanged=False,
-       checks=(Logged("5.50"),)),
-    _v("silence-log-grab", "grab 12.40", views=_NONE, unchanged=False,
-       checks=(Logged("12.40", "grab"),)),
     _v("silence-income", "got paid 250 for a freelance job today", views=_NONE,
        unchanged=False, checks=(Logged("250", direction="in"),)),
     _v("silence-set-budget", "set a groceries budget of 400 a month", views=_NONE,

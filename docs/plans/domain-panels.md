@@ -36,6 +36,7 @@ The registry names every kind up front, so evals can score kinds whose component
 | Kind | Opened by (tools) | Params | Web data today | Component today | Phase |
 |---|---|---|---|---|---|
 | `finance.month_outlook` | `month_outlook` | `month`, `adjustments` (signed amounts the user mentioned) | none: new `GET /api/month-outlook` calling the same use case as the tool (`application/month_outlook.py`) | new | 2 |
+| `finance.entry` | `log_expense` | `transaction_id` | `GET /api/views/finance.entry` (the entry, with `undone`); Undo is `DELETE /api/transactions/{id}` | `views/kinds.tsx` (`LoggedCard`) | built after ADR 0005 |
 | `finance.budgets` | `list_budgets` | `month` | `GET /api/budgets`, `/api/budgets/month` | `pages/BudgetsPage.tsx` | 2 |
 | `finance.transactions` | `find_transactions`, `query_ledger` (the rows behind a total, average or ranking) | `start`, `end`, `direction`, `category`, `merchant`, `wallet`, `min`/`max` | `GET /api/transactions` | `pages/Ledger.tsx` | 2 |
 | `travel.trip_budget` | `trip_status` | `trip_id` | `GET /api/travel/trips/{id}` | `pages/TripMoney.tsx` | 2 |
