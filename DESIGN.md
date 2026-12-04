@@ -85,8 +85,9 @@ sign.
 The chart palette, for charts and category swatches (every mark is 3:1 or more on the ground and on a section):
 `--pal-accent` (was `--pal-blue`) #1D5A44 (7.2:1, the selected or pressable bar only),
 `--pal-slate` #3B3832 (10.4:1), `--pal-track` #8C867A (3.2:1: past months, the rest bucket), `--pal-track-hover`
-#6B665C (5.1:1), `--pal-wash` #E4E1D8 (the pale half of the planned-spend hatching). Category swatches go ink, slate,
-then the track for the rest; this month's bar is `--text-strong`. Any chart value is also in text.
+#6B665C (5.1:1), `--pal-wash` #E4E1D8 (the pale half of the planned-spend hatching). Any chart value is also in text.
+
+The earth hues give data some colour without adding an accent. They are for chart marks and category swatches only (a bar segment, a legend square, a dot): `--pal-earth-slate` #4E6378 (5.5:1 on the ground, 6.0:1 on a section), `--pal-earth-ochre` #A07224 (3.8:1, 4.1:1) and `--pal-earth-plum` #7A5868 (5.4:1, 5.9:1). Category swatches go earth-slate, earth-ochre, earth-plum, then `--pal-slate` (ink), then `--pal-track` (stone) for the rest. A budget bar takes the same order while it is on track, and turns rust or red (the status colours) when it is close or over. This month's bar stays `--text-strong`, and the selected or pressable bar is the only one in the accent green.
 
 ### Dark
 
@@ -112,6 +113,7 @@ Paper's dark counterpart: a warm near-black ground with a slightly lighter secti
 | --status-warning | #E39A5E | Attention: 7.9:1 on the ground, 7.3:1 on a section |
 | --rose-accent | #F28B82 | Error: 7.6:1 on the ground, 7.0:1 on a section |
 | --pal-slate, --pal-track-hover | #C9C4B8, #A39D90 | |
+| --pal-earth-slate, --pal-earth-ochre, --pal-earth-plum | #93A7BB, #D9AE5F, #C49AAE | Chart marks and category swatches only. Slate 7.4:1 on the ground, 6.8:1 on a section; ochre 8.8:1, 8.2:1; plum 7.5:1, 6.9:1 |
 | --pal-wash | #34312B | |
 | --bar-text-active, --nav-active-glyph | #EDE9E0 | The current label |
 | --bar-indicator | #6FC29B | The 4px dot |
@@ -132,6 +134,7 @@ Every text pair is at least 4.5:1 and every mark (a progress bar or chart mark, 
 - Ink green is the one accent and marks only what can be pressed, plus money in and the user's own words (their chat bubble). Nothing decorative is green. Attention is rust text; an error is red text. No fill is tinted with a status colour.
 - Light text sits only on an accent fill and on photos (under a dark fade).
 - Colour never carries a meaning alone: money out and in are said by sign and word, state by text. Money in being green and money out being ink is a second cue, not the only one.
+- The earth hues (`--pal-earth-*`) are data colours. They appear only as the fill, background or stroke of a chart mark or a category swatch, never as `color`, never on a button, chip, link or the edge of a control. `design.test.ts` checks it.
 - New colours must be added here before they are used in CSS.
 
 ## 3. Typography
@@ -480,6 +483,9 @@ Flat and soft. Structure comes from tinted sections and space, not elevation. Do
 - A dragged item uses `--shadow-drag`; a button on a photo uses `--shadow-thumb`. Nothing else has a shadow.
 - Status colour (money green, attention rust, error red) is text or a thin mark, never a tinted background, and no shadow is coloured.
 - There are no frame, card, tab, bar or slim-bar shadows.
+### Grain
+
+The ground has a fine paper grain: a static noise image (an inline SVG `feTurbulence`, 160px, tiled), held in the `--grain` token with its opacity baked in: black noise at 4.5% in light, white at 5% in dark. It is a background image on the surfaces painted with the ground (the page, the rail, the main view, the bottom bar, the chat panel and the sticky ground bars), so it sits under content and never over text, a section, a sheet or a dialog. It is the only texture: it does not move, it is not a gradient, and no other surface gets it.
 
 ## 8. Patterns we don't use
 
@@ -500,6 +506,7 @@ These are the habits that make an interface look generated. Each one is out, wit
 | Proportional or old-style digits in money | Columns of figures do not line up and a count-up jitters. Money is always `tabular-nums lining-nums` |
 | Filler copy that narrates the UI ("8 things need you below", "Ask anything", "I've prepared a summary for you") | It tells the person what they can already see. Show the rows; label a control with what it does, write empty states as one plain fact ("Nothing for today."), and have Prime say the answer in a sentence |
 | More than one accent colour | One green means "you can press this" or "this is yours". A second accent dilutes it. Status colours (rust, red) are for status, as text |
+| Earth hues on text, buttons or chips | Slate, ochre and plum are data colours: they say which category a mark is. As a link or a button colour they would read as a second accent, and ochre fails as text on the ground (3.8:1). Text and controls use ink, the one accent and the status colours |
 | Prime inventing interface | Prime composes the canvas from hand-built views (ADR 0002); it does not choose colours, faces or layout, or emit markup |
 
 ## 9. Accessibility Constraints & Accepted Debt

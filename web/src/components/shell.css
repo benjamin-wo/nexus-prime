@@ -32,7 +32,7 @@ button.nav-ask .nexus-mark { color: var(--text-strong); }
   .bottom-nav {
     display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; align-items: center; gap: var(--space-1);
     padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
-    background: var(--bar-bg); border: 0; border-radius: 0; box-shadow: none;
+    background: var(--bar-bg); background-image: var(--grain); border: 0; border-radius: 0; box-shadow: none;
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   .bottom-nav .nav-link {
