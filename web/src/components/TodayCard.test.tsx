@@ -108,26 +108,26 @@ describe("TodayCard", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("is a section whose Why did it move? is a text button with no sparkle", async () => {
+  it("is a section whose Why? is a compact text button on the mover's row with no sparkle", async () => {
     mockApi({ "GET /investments/today": () => today() });
     renderWithProviders(<TodayCard />);
     const card = await screen.findByRole("region", { name: "Today" });
     expect(card).toHaveClass("block");
-    const button = within(card).getByRole("button", { name: /Why did it move/ });
+    const button = within(card).getByRole("button", { name: /Why\?/ });
     expect(button).toHaveClass("btn-ghost");
     expect(button.querySelector("svg")).toBeNull();
   });
 
-  it("answers Why did it move? in place, with where it came from", async () => {
+  it("answers Why? in place, with where it came from", async () => {
     const calls = mockApi({
       "GET /investments/today": () => today(),
       "POST /investments/today/NVDA/why": () => ({ symbol: "NVDA", day: "2026-09-28", day_percent: "0.96", text: "Nvidia won a big order. Chip stocks were also higher.", headlines: [], cached: false }),
     });
     renderWithProviders(<TodayCard />);
-    await userEvent.click(await screen.findByRole("button", { name: /Why did it move/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Why\?/ }));
     expect(await screen.findByText("Nvidia won a big order. Chip stocks were also higher.")).toBeInTheDocument();
     expect(screen.getByText("From today's headlines")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Why did it move/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Why\?/ })).toBeNull();
     expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
   });
 
@@ -143,9 +143,9 @@ describe("TodayCard", () => {
       },
     });
     renderWithProviders(<TodayCard />);
-    await userEvent.click(await screen.findByRole("button", { name: /Why did it move/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Why\?/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Try again in a minute");
-    await userEvent.click(screen.getByRole("button", { name: /Why did it move/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Why\?/ }));
     expect(await screen.findByText("A big order.")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -157,11 +157,11 @@ describe("TodayCard", () => {
       "POST /investments/today/NVDA/why": () => json({ detail: "reading why a stock moved isn't set up" }, status),
     });
     renderWithProviders(<TodayCard />);
-    const button = await screen.findByRole("button", { name: /Why did it move/ });
+    const button = await screen.findByRole("button", { name: /Why\?/ });
     await userEvent.click(button);
     expect(await screen.findByRole("alert")).toHaveTextContent("reading why a stock moved isn't set up");
     status = 500;
-    await userEvent.click(screen.getByRole("button", { name: /Why did it move/ }));
+    await userEvent.click(screen.getByRole("button", { name: /Why\?/ }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Couldn't read that move just now"));
   });
 

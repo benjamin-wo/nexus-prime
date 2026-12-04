@@ -303,6 +303,7 @@ export function Home({ me, onLog }: { me: Me; onLog: () => void }) {
   const overall = budgets?.find((b) => b.category_id === null);
   const spent = summary?.totals.find((t) => t.direction === "out")?.total;
   const timezone = me.user.timezone;
+  const hl = headline({ spent, overall, lastMonthToDate: spending?.last_month_to_date, timezone });
   const detail = trip.data;
   const tripOn = detail && detail.trip.status === "ongoing" ? detail : null;
   const tripNext = tripOn ? nextToday(dayLines(tripOn, tripDay(tripOn.trip)), clock(timezone)) : null;
@@ -332,7 +333,7 @@ export function Home({ me, onLog }: { me: Me; onLog: () => void }) {
     <div className="home">
       <Headline
         date={dateLabel(timezone)}
-        hl={headline({ spent, overall, lastMonthToDate: spending?.last_month_to_date, timezone })}
+        hl={hl}
         query={summaryQuery}
         bell={(history?.length ?? 0) > 0}
         onLog={onLog}
@@ -352,6 +353,7 @@ export function Home({ me, onLog }: { me: Me; onLog: () => void }) {
       <div className="home-glance">
         <MoneyGlance
           spent={spent}
+          spentInHeadline={hl?.kind === "spent"}
           query={summaryQuery}
           // Without the budget or last month's figure there is nothing to compare with: not "set a budget".
           partial={budgetsQuery.isError || spendingQuery.isError}

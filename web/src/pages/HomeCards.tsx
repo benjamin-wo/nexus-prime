@@ -16,15 +16,18 @@ import { landingOn, landsOnly, leavingOn, todayIso } from "./TripBits";
 type Query = { isError: boolean; isFetching: boolean; refetch: () => unknown };
 
 /** This month's spending and how it is going, against the overall budget or else last
- * month by this date. */
+ * month by this date. A figure is said once per screen: when the headline already gives what was spent
+ * (`spentInHeadline`: no budget, or over it), this card leaves the figure out and shows the rest. */
 export function MoneyGlance({
   spent,
+  spentInHeadline = false,
   query,
   partial = false,
   overall,
   pace,
 }: {
   spent?: Money;
+  spentInHeadline?: boolean;
   query: Query;
   /** The budget or last month's spending could not be loaded, so a missing comparison is not "no budget". */
   partial?: boolean;
@@ -46,7 +49,7 @@ export function MoneyGlance({
         query.isError ? <LoadError message="Couldn't load this month's spending." query={query} /> : <p className="state">Loading…</p>
       ) : (
         <>
-          <span className="glance-figure">{formatMoney(spent)}</span>
+          {!spentInHeadline && <span className="glance-figure">{formatMoney(spent)}</span>}
           {pace?.label && <p className={`glance-line${pace.ahead ? " pace-ahead" : ""}`}>{pace.label}</p>}
           {overall && (
             <div className="glance-bars">
