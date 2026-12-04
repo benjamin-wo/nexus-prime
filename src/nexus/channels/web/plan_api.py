@@ -177,7 +177,9 @@ async def set_budget_month(
 @router.delete("/budgets/{budget_id}/months/{month}", status_code=204)
 async def clear_budget_month(budget_id: UUID, month: MonthPath, auth: Auth, web: Runtime) -> None:
     """Take a month back to the budget's usual limit."""
-    await budget_cases.clear_override(web.uow(), auth.user, budget_id, _budget_month(month))
+    await budget_cases.clear_override(
+        web.uow(), auth.user, budget_id, _budget_month(month), now=web.clock()
+    )
 
 
 @router.delete("/budgets/{budget_id}", status_code=204)

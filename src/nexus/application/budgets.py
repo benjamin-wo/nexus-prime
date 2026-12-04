@@ -119,8 +119,13 @@ async def set_override(
     return stored
 
 
-async def clear_override(uow: UnitOfWork, user: User, budget_id: UUID, month: date) -> None:
-    """Take a month back to the budget's usual limit (nothing to do if it has none)."""
+async def clear_override(
+    uow: UnitOfWork, user: User, budget_id: UUID, month: date, *, now: datetime
+) -> None:
+    """Take a month back to the budget's usual limit (nothing to do if it has none). Like
+    setting one, only this month or a coming one: a past month keeps the limit it had."""
+    if month_start(month) < _month(user, now)[0]:
+        raise InvalidInput("a past month keeps the limit it had")
     async with uow:
         if await uow.planning.get_budget(user.id, budget_id) is None:
             raise NotFound("budget not found")

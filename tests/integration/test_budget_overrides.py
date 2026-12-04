@@ -117,6 +117,8 @@ async def test_removing_a_months_override_restores_the_usual_limit(world: World)
     assert budget["overridden"] is False and budget["override_months"] == []
     # Clearing again is harmless.
     assert (await owner.send("DELETE", f"/api/budgets/{overall}/months/2026-12")).status_code == 204
+    # A past month keeps the limit it had: clearing one is refused like setting one.
+    assert (await owner.send("DELETE", f"/api/budgets/{overall}/months/2026-08")).status_code == 422
 
 
 async def test_an_override_that_is_zero_negative_or_not_an_amount_is_refused_and_not_saved(
@@ -187,7 +189,7 @@ async def test_alerts_use_the_months_limit_and_a_sent_threshold_is_not_repeated(
     assert await check() == 0  # not twice
 
     # Back to the usual limit: 100% is newly reached, 50% (already sent) is not sent again.
-    await budget_cases.clear_override(uow(), user, budget.id, sept)
+    await budget_cases.clear_override(uow(), user, budget.id, sept, now=NOON_SGT)
     assert await check() == 1
     texts = await queued_texts(engine)
     assert len(texts) == 2 and texts[1].startswith("You've reached your Dining Out budget")
