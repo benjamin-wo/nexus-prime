@@ -21,13 +21,7 @@ from nexus.domain.chat import ChatLine
 from nexus.domain.coach import TrainingProfile, WorkoutSuggestion
 from nexus.domain.departments import Run, Usage
 from nexus.domain.destination_photos import DestinationPhoto
-from nexus.domain.email import (
-    EmailConnection,
-    ExpenseDraft,
-    FetchedEmail,
-    InboundEmail,
-    Screening,
-)
+from nexus.domain.email import EmailConnection, ExpenseDraft, FetchedEmail, InboundEmail, Screening
 from nexus.domain.gym import Equipment, Exercise, Level, Muscle
 from nexus.domain.gym_training import Routine, SetEntry, TrainingPlan, WeightUnit, Workout
 from nexus.domain.health import ConsentScope, HealthProfile, Sample, SampleKind
@@ -76,7 +70,7 @@ from nexus.domain.split_habits import SplitHabit
 from nexus.domain.statements import SavedMapping, StatementImport
 from nexus.domain.trip_access import Activity, DigestState, TripAccess, TripInvite, TripMember
 from nexus.domain.trip_changes import TripChange
-from nexus.domain.trips import Share, Trip
+from nexus.domain.trips import Share, Stop, Trip
 from nexus.domain.voice import VoiceSettings
 
 
@@ -880,6 +874,9 @@ class TripRepository(Protocol):
     async def trips_needing_photos(
         self, since: date, tried_before: datetime, *, limit: int
     ) -> list[Trip]: ...
+    async def trips_needing_stop_places(self, cutoff: date, *, limit: int) -> list[Trip]: ...
+    async def lock_stops(self, trip_id: UUID) -> tuple[Stop, ...] | None: ...
+    async def save_stops(self, trip_id: UUID, stops: tuple[Stop, ...]) -> None: ...
     async def set_trip_photo(self, trip_id: UUID, photo_id: UUID | None, at: datetime) -> None: ...
     async def clear_trip_photo(self, user_id: UserId, trip_id: UUID) -> None: ...
     async def set_photo_choice(

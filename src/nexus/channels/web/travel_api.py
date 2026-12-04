@@ -28,7 +28,7 @@ from nexus.application.routes import Routes
 from nexus.application.weather import WeatherError
 from nexus.channels.web.investments_api import MAX_IMAGE_CHARS
 from nexus.channels.web.security import Auth, Runtime, TripAuth, WebRuntime, demo_use, limit
-from nexus.channels.web.shapes import MoneyOut, money
+from nexus.channels.web.shapes import MoneyOut, StopOut, money, stops_out
 from nexus.domain import itinerary
 from nexus.domain.bookings import Booking
 from nexus.domain.currencies import currency_of
@@ -188,16 +188,6 @@ def _suggestion(s: Suggestion) -> PrepSuggestionOut:
     return PrepSuggestionOut(key=s.key, text=s.text, sub=s.sub, action=s.action)
 
 
-class StopOut(Model):
-    name: str
-    start: date  # the stop's first day
-    end: date  # and last; the next stop may start the same day (the travel day)
-
-
-def _stops(stops: tuple[Stop, ...]) -> list[StopOut]:
-    return [StopOut(name=s.name, start=s.start, end=s.end) for s in stops]
-
-
 class TripOut(Model):
     id: UUID
     destination: str
@@ -263,7 +253,7 @@ def _trip(
         photo_off=trip.photo_off,
         packing=[PackItemOut(text=i.text, done=i.done) for i in trip.packing],
         getting_around=trip.getting_around,
-        stops=_stops(trip.stops),
+        stops=stops_out(trip.stops),
         split_evenly=trip.split_evenly,
         role=(TripRole.MEMBER if member else TripRole.OWNER).value,
         owner_name=owner_name,
@@ -667,7 +657,7 @@ def _detail(
         routes=web is not None and web.routes is not None and web.places is not None,
         map_key=map_key(web.settings) if web and web.places else None,
         ideas=web is not None and web.ideas is not None,
-        suggested_stops=_stops(suggested),
+        suggested_stops=stops_out(suggested),
         to_split=[
             ToSplitOut(
                 transaction_id=i.transaction_id,
@@ -725,7 +715,7 @@ def _plan_detail(
         routes=web.routes is not None and web.places is not None,
         map_key=map_key(web.settings) if web.places else None,
         ideas=web.ideas is not None,
-        suggested_stops=_stops(suggested),
+        suggested_stops=stops_out(suggested),
         todos=[_todo(t) for t in view.trip.todos],
         covers=[_cover(c, member=True) for c in view.covers],
         prep_suggestions=[
@@ -2386,7 +2376,7 @@ async def shared_trip(token: str, web: Runtime) -> SharedTripOut:
         days_until=(trip.start - today).days,
         day_number=trip.day_number(today),
         day_labels=dict(trip.day_labels),
-        stops=_stops(trip.stops),
+        stops=stops_out(trip.stops),
         photo=photo,
         bookings=[_shared_booking(b) for b in _in_order(shared.bookings)],
         show_bookings=shared.show_bookings,

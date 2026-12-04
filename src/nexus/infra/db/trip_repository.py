@@ -28,8 +28,9 @@ from nexus.domain.trip_access import (
     TripRole,
 )
 from nexus.domain.trip_changes import ChangeKind, TripChange
-from nexus.domain.trips import GettingAround, Share, Stop, Trip
+from nexus.domain.trips import GettingAround, Share, Trip
 from nexus.infra.db.ledger_repository import _transaction
+from nexus.infra.db.stop_place_repository import StopPlaceQueries, stop_from_json, stop_json
 from nexus.infra.db.tables import (
     categories,
     destination_photos,
@@ -73,10 +74,7 @@ def _trip(row: Row[Any]) -> Trip:
         packing=from_rows(row.packing),
         getting_around=GettingAround(row.getting_around),
         hop_modes={k: v for k, v in (row.hop_modes or {}).items() if isinstance(v, str)},
-        stops=tuple(
-            Stop(r["name"], date.fromisoformat(r["start"]), date.fromisoformat(r["end"]))
-            for r in (row.stops or [])
-        ),
+        stops=tuple(stop_from_json(r) for r in (row.stops or [])),
         split_evenly=row.split_evenly,
         not_split=tuple(UUID(i) for i in (row.not_split or [])),
         todos=todos_from_rows(row.todos),
@@ -99,15 +97,12 @@ def _values(trip: Trip, home: str) -> dict[str, Any]:
         "day_labels": {k.isoformat(): v for k, v in sorted(trip.day_labels.items())},
         "getting_around": trip.getting_around.value,
         "hop_modes": trip.hop_modes,
-        "stops": [
-            {"name": s.name, "start": s.start.isoformat(), "end": s.end.isoformat()}
-            for s in trip.stops
-        ],
+        "stops": [stop_json(s) for s in trip.stops],
         "updated_at": trip.updated_at,
     }
 
 
-class SqlTripRepository:
+class SqlTripRepository(StopPlaceQueries):
     def __init__(self, connection: AsyncConnection) -> None:
         self._db = connection
 

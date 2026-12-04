@@ -1,5 +1,6 @@
 """Shapes the web API answers with, and the small helpers that build them."""
 
+from collections.abc import Iterable
 from collections.abc import Mapping as MappingType
 from datetime import date, datetime, time
 from typing import Any
@@ -23,6 +24,7 @@ from nexus.domain.ledger import (
     Wallet,
 )
 from nexus.domain.money import Money
+from nexus.domain.trips import Stop
 
 
 class Model(BaseModel):
@@ -35,6 +37,18 @@ class Model(BaseModel):
 class MoneyOut(Model):
     amount: str
     currency: str
+
+
+class StopOut(Model):
+    name: str
+    start: date  # the stop's first day
+    end: date  # and last; the next stop may start the same day (the travel day)
+    lat: float | None = None  # where it is (Wikipedia, CC0), once looked up; else null
+    lon: float | None = None
+
+
+def stops_out(stops: Iterable[Stop]) -> list[StopOut]:
+    return [StopOut(name=s.name, start=s.start, end=s.end, lat=s.lat, lon=s.lon) for s in stops]
 
 
 def money(value: Money) -> MoneyOut:
