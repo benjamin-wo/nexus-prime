@@ -9,6 +9,7 @@ from fastapi import APIRouter, Query, Response
 from pydantic import Field
 
 from nexus.application import categories as category_cases
+from nexus.application import category_colours as colour_cases
 from nexus.application import category_rules as rule_cases
 from nexus.application import memory as memory_cases
 from nexus.application import splits as split_cases
@@ -172,6 +173,15 @@ def category_out(c: Category) -> CategoryOut:
 async def categories(auth: Auth, web: Runtime) -> list[CategoryOut]:
     cats = await category_cases.list_categories(web.uow(), auth.user.id)
     return [category_out(c) for c in cats]
+
+
+@router.get("/categories/colours")
+async def category_colours(auth: Auth, web: Runtime) -> dict[str, int]:
+    """Each category's one colour, shared by every screen: the four it spends most on over
+    the last 90 days are 1 to 4 in order; the rest are left out and draw as the stone."""
+    user = auth.user
+    today = web.clock().astimezone(_tz(user)).date()
+    return await colour_cases.category_colours(web.uow(), web.rates, user, today)
 
 
 class CategoryIn(Model):
