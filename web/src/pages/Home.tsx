@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type CSSProperties, useState } from "react";
 
 import {
   api,
   type Budget,
   type BudgetMonth,
+  type CashFlow,
   type FeedAction,
   type FeedItem,
   type Me,
@@ -16,10 +17,11 @@ import {
   type Today,
   type TripDetail,
 } from "../api";
-import { dateLabel, forToday, headline, notableMove, pace, type TodayRow } from "../brief";
+import { dateLabel, dayRibbon, forToday, headline, notableMove, pace, primeLine, type Ribbon, type TodayRow } from "../brief";
 import { GetStarted } from "../components/GetStarted";
 import { Icon } from "../components/Icon";
 import { LoadError } from "../components/LoadError";
+import { NexusMark } from "../components/NexusMark";
 import { Toast } from "../components/Toast";
 import { Button, ButtonLink, Row, RowList, Section } from "../components/ui";
 import { formatAmount } from "../format";
@@ -70,16 +72,44 @@ function RunItem({ run, onCancel }: { run: Run; onCancel: (run: Run) => void }) 
   );
 }
 
+/** The month so far, one thin bar a day: today's in ink, the rest quiet, growing in from the bottom. It gives the
+ * month its shape; the one thing it adds in words (the dearest day) is its text alternative. */
+function DayRibbon({ ribbon }: { ribbon: Ribbon }) {
+  return (
+    <div className="day-ribbon">
+      <div className="ribbon" role="img" aria-label={ribbon.alt}>
+        {ribbon.bars.map((b, i) => (
+          <i
+            key={b.day}
+            className={b.today ? "is-today" : undefined}
+            style={{ height: `${Math.max(6, Math.round(b.share * 100))}%`, animationDelay: `${i * 18}ms` }}
+          />
+        ))}
+      </div>
+      <p className="ribbon-labels" aria-hidden="true">
+        <span>{ribbon.from}</span>
+        <span>Today</span>
+      </p>
+    </div>
+  );
+}
+
 /** The top of Home, on the ground with no panel: the date with the ways to Log and to Settings (and the bell, when
- * there is something to read), the month's key figure, and one sentence that says what it is. */
+ * there is something to read), Prime's one line, the month's key figure, the sentence that says what it is and the
+ * month's day ribbon. */
 function Headline({
   date,
+  prime,
   hl,
+  ribbon,
   query,
   bell,
   onLog,
 }: {
   date: string;
+  /** Prime's one line (see `primeLine`); null until what it is made from has loaded. */
+  prime: string | null;
+  ribbon: Ribbon | null;
   hl: ReturnType<typeof headline>;
   /** The query behind the figure: when it failed, the figure says so, with a Retry. */
   query: { isError: boolean; isFetching: boolean; refetch: () => unknown };
@@ -106,6 +136,12 @@ function Headline({
           )}
         </div>
       </div>
+      {prime && (
+        <p className="home-prime">
+          <NexusMark size={18} state="idle" />
+          <span>{prime}</span>
+        </p>
+      )}
       <p className={`home-figure${hl?.over ? " is-over" : ""}`}>
         {hl && <span className="sr-only">{hl.figure.currency} </span>}
         <Roll value={hl ? formatAmount(hl.figure) : query.isError ? "–" : "…"} />
@@ -127,6 +163,7 @@ function Headline({
           </p>
         )
       )}
+      {ribbon && <DayRibbon ribbon={ribbon} />}
     </section>
   );
 }
@@ -138,10 +175,11 @@ function messageOf(response: unknown): string | undefined {
   return typeof message === "string" && message !== "" ? message : undefined;
 }
 
-/** One row of For today. It links to where the thing is settled. A row that needs a decision has its first action
- * as the word at the right, a text button that settles it here, and any other action as a quieter text button
- * beside it. Each button calls the API as given (with its body, if it has one), then everything it may have
- * changed is fetched again, and what the API said is passed on to be shown. */
+/** One row of For today: a short "when" leads it (rust when it is due within a day), then the title with a muted
+ * line or, for a budget, a thin meter, and at the trailing edge, on the same row, its actions: the first as a
+ * compact pill that settles it here, any other as a quiet text button. A row with no action ends in "Look". It
+ * links to where the thing is settled. Each button calls the API as given (with its body, if it has one), then
+ * everything it may have changed is fetched again, and what the API said is passed on to be shown. */
 function TodayItem({ row, onSettled }: { row: TodayRow; onSettled: (message?: string) => void }) {
   const actions = row.item?.actions ?? [];
   const [busy, setBusy] = useState(false);
@@ -163,43 +201,72 @@ function TodayItem({ row, onSettled }: { row: TodayRow; onSettled: (message?: st
     }
   }
 
+  const lead = <span className={`today-when is-${row.when}${row.warn ? " is-warn" : ""}`}>{row.lead}</span>;
+  const meter = row.meter && (
+    <span
+      className={`today-meter${row.meter.percent >= 100 ? " is-over" : ""}`}
+      role="meter"
+      aria-label={row.meter.label}
+      aria-valuenow={Math.min(row.meter.percent, 100)}
+      aria-valuemin={0}
+      aria-valuemax={100}
+    >
+      <span style={{ "--used": Math.min(100, row.meter.percent) / 100 } as CSSProperties} />
+    </span>
+  );
+  const sub = meter ?? row.sub;
+
   if (actions.length === 0)
     return (
       <Row
         className="today-row"
         to={row.link}
+        lead={lead}
         title={row.title}
-        sub={row.sub}
+        sub={sub}
         trailing={<span className={`today-word is-${row.when}`}>{row.word}</span>}
       />
     );
+  const [first, ...others] = actions;
   return (
     <Row
       className={`today-row${actions.length > 1 ? " today-multi" : ""}`}
       to={row.link}
+      lead={lead}
       title={row.title}
-      sub={row.sub}
+      sub={sub}
       actions={
+        <Button
+          variant="primary"
+          size="xs"
+          className={`today-word is-${row.when}`}
+          disabled={busy}
+          onClick={() => void run(first)}
+        >
+          {first.label}
+        </Button>
+      }
+    >
+      {(others.length > 0 || error) && (
         <>
-          {actions.map((a, i) => (
-            <Button
-              key={a.key}
-              variant="text"
-              className={i === 0 ? `today-word is-${row.when}` : "today-quiet"}
-              disabled={busy}
-              onClick={() => void run(a)}
-            >
-              {a.label}
-            </Button>
-          ))}
+          {/* Any other action sits under the title, quiet, still on the row: the pill alone keeps the title wide. */}
+          {others.length > 0 && (
+            <span className="today-secondary">
+              {others.map((a) => (
+                <Button key={a.key} variant="text" size="xs" className="today-quiet" disabled={busy} onClick={() => void run(a)}>
+                  {a.label}
+                </Button>
+              ))}
+            </span>
+          )}
           {error && (
             <p className="error-text today-error" role="alert">
               {error}
             </p>
           )}
         </>
-      }
-    />
+      )}
+    </Row>
   );
 }
 
@@ -290,6 +357,11 @@ export function Home({ me, onLog }: { me: Me; onLog: () => void }) {
     queryFn: () => api<Today>("/investments/today"),
     refetchInterval: (query) => livePolling(query.state.data?.session === "live" ? "live" : null),
   }).data;
+  // This month day by day (the Cash flow page's own query): the ribbon draws what was spent each day up to today.
+  const flow = useQuery({
+    queryKey: ["cashflow", null],
+    queryFn: () => api<CashFlow>("/cashflow"),
+  }).data;
   const trip = useQuery({
     queryKey: ["next-trip"],
     queryFn: () => api<TripDetail | null>("/travel/next"),
@@ -309,6 +381,9 @@ export function Home({ me, onLog }: { me: Me; onLog: () => void }) {
   const tripNext = tripOn ? nextToday(dayLines(tripOn, tripDay(tripOn.trip)), clock(timezone)) : null;
   const rows = forToday({ trip: detail, tripNext, needs: feed.data, overall, plan, move: notableMove(session) });
 
+  // Prime's line waits for what it is made from, so it never says "Nothing needs you" and then changes its mind.
+  const prime = feed.data && !trip.isLoading ? primeLine(rows) : null;
+
   async function cancel(run: Run) {
     await api(`/runs/${run.id}/cancel`, { method: "POST" }).catch(
       () => undefined,
@@ -322,7 +397,7 @@ export function Home({ me, onLog }: { me: Me; onLog: () => void }) {
   // shown for a moment, as the row it was about is gone.
   const [notice, setNotice] = useState<string | null>(null);
   function settled(message?: string) {
-    for (const key of ["home", "transactions", "email", "bills", "budgets", "summary", "spending-months"])
+    for (const key of ["home", "transactions", "email", "bills", "budgets", "summary", "spending-months", "cashflow"])
       void client.invalidateQueries({ queryKey: [key] });
     setNotice(message ?? null);
   }
@@ -333,6 +408,8 @@ export function Home({ me, onLog }: { me: Me; onLog: () => void }) {
     <div className="home">
       <Headline
         date={dateLabel(timezone)}
+        prime={prime}
+        ribbon={dayRibbon(flow)}
         hl={hl}
         query={summaryQuery}
         bell={(history?.length ?? 0) > 0}

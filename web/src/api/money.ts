@@ -457,6 +457,11 @@ export type FeedItem = {
   when: "now" | "today" | "soon";
   /** Buttons that settle the item; `path` is relative to /api. */
   actions: FeedAction[];
+  /** What it is about, as data (a bill, a budget or a trip budget): its name, the days until a bill is due
+   * (negative once overdue) and the share of a budget used. */
+  subject?: string | null;
+  days_until?: number | null;
+  percent?: number | null;
 };
 export type FeedAction = {
   key: string;

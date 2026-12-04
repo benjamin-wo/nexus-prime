@@ -55,6 +55,11 @@ class FeedItemOut(Model):
     # something today) or "soon" (the rest). The list comes sorted by it.
     when: str
     actions: list[FeedActionOut]  # buttons that settle the item; usually none
+    # What the item is about, as data (set for a bill, a budget and a trip budget): its name,
+    # the days until a bill is due (negative once overdue) and the share of a budget used.
+    subject: str | None = None
+    days_until: int | None = None
+    percent: int | None = None
 
 
 @router.get("/home")
@@ -73,6 +78,9 @@ async def home(auth: Auth, web: Runtime) -> list[FeedItemOut]:
                 FeedActionOut(key=a.key, label=a.label, method=a.method, path=a.path, body=a.body)
                 for a in i.actions
             ],
+            subject=i.subject,
+            days_until=i.days_until,
+            percent=i.percent,
         )
         for i in items
     ]
