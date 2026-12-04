@@ -186,6 +186,38 @@ describe("Row", () => {
     expect(rows[1]).toContainElement(split);
   });
 
+  it("settles a keyed row that first shows after the list's first render, and no row that was there", () => {
+    const rows = (ids: string[]) => (
+      <RowList aria-label="Latest">
+        {ids.map((id) => (
+          <Row key={id} title={id} />
+        ))}
+      </RowList>
+    );
+    const { rerender } = render(rows(["a", "b"]));
+    expect(document.querySelectorAll(".row-settle")).toHaveLength(0);
+    rerender(rows(["c", "a", "b"]));
+    expect([...document.querySelectorAll(".row-settle")].map((li) => li.textContent)).toEqual(["c"]);
+    // it keeps its class, so its animation isn't cut short by the next render
+    rerender(rows(["c", "a", "b"]));
+    expect(document.querySelectorAll(".row-settle")).toHaveLength(1);
+  });
+
+  it("never settles when the list says so, or a row has no key of its own", () => {
+    const { rerender } = render(
+      <RowList settle={false}>
+        <Row key="a" title="a" />
+      </RowList>,
+    );
+    rerender(
+      <RowList settle={false}>
+        <Row key="b" title="b" />
+        <Row key="a" title="a" />
+      </RowList>,
+    );
+    expect(document.querySelectorAll(".row-settle")).toHaveLength(0);
+  });
+
   it("with onClick is a button", async () => {
     const onClick = vi.fn();
     render(<Row title="Look at this" trailing="Look" onClick={onClick} />);
@@ -233,22 +265,22 @@ describe("Figure", () => {
     expect(screen.getByTestId("lg")).toHaveTextContent("SpentSGD 1,357.4042% of the budget");
     expect(screen.getByText("SGD 1,357.40")).toBeInTheDocument();
     expect(screen.getByTestId("sm")).toHaveClass("mini-tile");
-    expect(screen.getByText("2,140.00").parentElement).toHaveClass("mini-value");
+    expect(screen.getByText("2,140.00").closest(".mini-value")).not.toBeNull();
   });
 
-  it("counts up from zero the first time it is seen", () => {
+  it("rolls its digits into place the first time it is seen, and says the value once", () => {
     motion(false);
     seen();
-    let frame: FrameRequestCallback | undefined;
-    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
-      frame = cb;
-      return 1;
-    });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
     vi.stubGlobal("cancelAnimationFrame", () => {});
-    render(<Figure label="Spent" value="SGD 1,357.40" />);
-    expect(screen.getByText("SGD 0.00")).toBeInTheDocument();
-    act(() => frame?.(performance.now() + 10_000));
-    expect(screen.getByText("SGD 1,357.40")).toBeInTheDocument();
+    const { container } = render(<Figure label="Spent" value="SGD 1,357.40" />);
+    const digits = () => [...container.querySelectorAll<HTMLElement>(".roll-d")].map((d) => d.style.getPropertyValue("--roll-n"));
+    expect(digits()).toEqual(["0", "0", "0", "0", "0", "0"]);
+    act(() => frames.splice(0).forEach((f) => f(performance.now())));
+    expect(digits()).toEqual(["1", "3", "5", "7", "4", "0"]);
+    expect(screen.getByText("SGD 1,357.40")).toHaveClass("sr-only");
+    expect(container.querySelector(".roll-cells")).toHaveAttribute("aria-hidden", "true");
   });
 
   it("with reduced motion shows the final value at once", () => {
@@ -258,6 +290,6 @@ describe("Figure", () => {
     vi.stubGlobal("requestAnimationFrame", raf);
     render(<Figure label="Spent" value="SGD 1,357.40" />);
     expect(screen.getByText("SGD 1,357.40")).toBeInTheDocument();
-    expect(raf).not.toHaveBeenCalled();
+    expect(document.querySelectorAll<HTMLElement>(".roll-d")[0]?.style.getPropertyValue("--roll-n")).toBe("1");
   });
 });

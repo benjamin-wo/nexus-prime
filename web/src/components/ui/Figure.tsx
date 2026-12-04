@@ -1,12 +1,12 @@
 import type { HTMLAttributes, ReactNode } from "react";
 
-import { CountUp } from "../../motion";
+import { Roll } from "../../motion";
 
 import "./figure.css";
 
 /**
- * A figure (DESIGN.md §3 Figure, §5): a small label, the amount in Bricolage (tabular, counting up the first time
- * it is seen, at once for reduced motion) and an optional muted line under it.
+ * A figure (DESIGN.md §3 Figure, §5): a small label, the amount in Bricolage (tabular; its digits roll into place the first
+ * time it is seen and when it changes, and show at once for reduced motion) and an optional muted line under it.
  *
  * - `lg` (the default) is a headline figure of its own: `.tile`, with `.caption`, `.value` and `.extra`;
  * - `sm` sits beside others in a row of small figures (`.mini-tiles`): `.mini-tile`, with `.caption` and `.mini-value`.
@@ -32,7 +32,7 @@ export function Figure({ label, value, extra, size = "lg", as: Tag = "div", clas
     <Tag className={className ? `${className} ${base}` : base} {...rest}>
       <span className="caption">{label}</span>
       <span className={size === "sm" ? "mini-value" : "value"}>
-        <CountUp value={value} />
+        <Roll value={value} />
       </span>
       {extra != null && extra !== false && <span className={size === "sm" ? "caption" : "extra"}>{extra}</span>}
     </Tag>

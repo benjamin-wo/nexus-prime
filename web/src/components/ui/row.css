@@ -15,9 +15,11 @@
 .row-press {
   margin: 0 calc(-1 * var(--space-2)); padding-inline: var(--space-2); border: 0; border-radius: var(--radius-inner);
   background: transparent; color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: pointer;
-  transition: background var(--t-micro);
+  transition: transform var(--t-micro), background var(--t-micro);
 }
 .row-press:hover { background: var(--bg-card-hover); }
+/* Pressed: the whole row gives a little, transform only (nothing around it moves). */
+.row-press:active { transform: scale(0.97); }
 @media (hover: none) { .row-press:hover { background: transparent; } }
 
 .row-text { flex: 1 1 160px; min-width: 0; display: grid; gap: 2px; }
@@ -37,6 +39,22 @@
 .row-more { flex: 1 1 100%; min-width: 0; padding-bottom: var(--space-3); }
 /* A settled row reads as done. */
 .row-list > li.is-settled :is(.row-title, .row-sub, .row-trailing) { color: var(--text-muted); }
+
+/* A row added after the list first showed (Row.tsx sets .row-settle): it drops in with a little give, and a
+   green tint on a pseudo-element behind it fades away (opacity only; the row's own colours never transition). */
+.row-settle { position: relative; isolation: isolate; animation: row-drop 700ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards; }
+.row-settle::before {
+  content: ""; position: absolute; z-index: -1; inset: 0 calc(-1 * var(--space-2)); border-radius: var(--radius-inner);
+  background: var(--accent); opacity: 0; pointer-events: none;
+  animation: row-tint 1100ms ease-out;
+}
+@keyframes row-drop { from { opacity: 0; transform: translateY(-12px) scale(0.97); } }
+@keyframes row-tint { 0% { opacity: 0.16; } 35% { opacity: 0.16; } 100% { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .row-press:active { transform: none; }
+  .row-settle, .row-settle::before { animation: none; }
+}
 
 @media (pointer: coarse) { .row-item .btn-small { min-height: 44px; } }
 @media (max-width: 720px) {

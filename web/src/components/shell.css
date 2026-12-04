@@ -1,6 +1,6 @@
 /* The navigation (DESIGN.md §5 "The bottom bar" and the rail): text only, no icons.
    Phone: a bar on the ground (no border, radius, blur or shadow) of equal-width labels, the current one ink,
-   weight 600, with a 4px dot under it; the others keep the dot's space, transparent, so nothing shifts.
+   weight 600, with a 4px dot under it that springs to the new current label; the others keep the dot's space, so nothing shifts.
    Wide screen: the rail lists the same names, the current one ink 600 with the 4px dot at its left. */
 .nav-link {
   position: relative; display: flex; align-items: center; min-height: 46px; padding: 0 var(--space-4);
@@ -8,12 +8,9 @@
 }
 .nav-link:hover { background: var(--bg-card-hover); color: var(--text-primary); }
 .nav-link.active { color: var(--text-strong); font-weight: 600; }
-/* The rail's dot sits at the left of the current item. */
-.rail .nav-link::before {
-  content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px;
-  border-radius: 50%; background: transparent;
-}
-.rail .nav-link.active::before { background: var(--bar-indicator); }
+/* The current place's dot is one indicator per bar (.current-dot, motion.css; placed and moved by
+   useCurrentDot): beside the current item in the rail, under its label in the bottom bar. */
+.rail, .bottom-nav { --dot-color: var(--bar-indicator); }
 .rail .nav-link:focus-visible, .bottom-nav .nav-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 /* The way into chat. In the rail: a small mark and "Ask Nexus", a text-style item like the others. */
@@ -46,7 +43,6 @@ button.nav-ask .nexus-mark { color: var(--text-strong); }
   .bottom-nav .nav-link:hover { background: transparent; color: var(--bar-text); }
   .bottom-nav .nav-link.active { color: var(--bar-text-active); font-weight: 600; }
   .bottom-nav .nav-label { display: block; max-width: 100%; overflow: hidden; text-overflow: clip; }
-  /* The dot under the label: always there, so the labels do not shift; only the current one shows it. */
-  .bottom-nav .nav-link::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: transparent; }
-  .bottom-nav .nav-link.active::after { background: var(--bar-indicator); }
+  /* The dot's space under every label, so the labels do not shift; the dot itself is the bar's one .current-dot. */
+  .bottom-nav .nav-link::after { content: ""; width: 4px; height: 4px; }
 }

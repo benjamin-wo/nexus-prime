@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { api, type Cover, type TripDetail } from "../api";
 import { Icon } from "../components/Icon";
 import { formatMoney, formatWithHome } from "../format";
-import { CountUp } from "../motion";
+import { Roll } from "../motion";
 import { day } from "./TripBits";
 import { KIND_LABEL, LogAction, LogConfirm, useCoverLog } from "./TripPrepParts";
 import { stageOf } from "./TripStage";
@@ -255,7 +255,7 @@ export function MoneySummary({ detail }: { detail: TripDetail }) {
   return (
     <Section id="money-summary" title={label} className="money-summary">
       <p className="money-figure">
-        <CountUp value={formatMoney(moneyOf(headline, cur))} />
+        <Roll value={formatMoney(moneyOf(headline, cur))} />
         {t.budget && <> <span className="money-of">of {formatMoney(t.budget)}</span></>}
       </p>
       {budget !== null && scale > 0 && (
