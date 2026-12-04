@@ -2,13 +2,10 @@ import { useState } from "react";
 
 import type { Summary } from "../api";
 import { formatMoney } from "../format";
+import { useCategorySwatch } from "../useCategorySwatch";
 import { CategoryTransactions } from "./CategoryTransactions";
 
 type Row = Summary["by_category"][number];
-
-// The four largest get their own swatch from the palette, alternating dark and
-// light so neighbours differ in more than hue; the rest share the mist.
-const SWATCHES = ["sw-1", "sw-2", "sw-3", "sw-4"];
 
 const keyOf = (row: Row) => `${row.category_id ?? "none"}-${row.total.currency}`;
 
@@ -25,27 +22,28 @@ export function CategoryBars({
   timezone?: string;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const swatchOf = useCategorySwatch();
   if (rows.length === 0)
     return <p className="state">No spending recorded in this period.</p>;
   const total = rows.reduce((sum, r) => sum + Number(r.total.amount), 0);
-  const swatch = (i: number) => SWATCHES[i] ?? "rest";
+  const swatch = (row: Row) => swatchOf(row.category_name);
   return (
     <div className="split">
       <div className="split-bar" aria-hidden="true">
-        {rows.map((row, i) => {
+        {rows.map((row) => {
           const share =
             total > 0 ? (Number(row.total.amount) / total) * 100 : 0;
           return share > 0 ? (
             <span
               key={keyOf(row)}
-              className={swatch(i)}
+              className={swatch(row)}
               style={{ flexGrow: share }}
             />
           ) : null;
         })}
       </div>
       <ul className="split-list" aria-label="Spending by category">
-        {rows.map((row, i) => {
+        {rows.map((row) => {
           const name = row.category_name ?? "Uncategorised";
           const value = formatMoney(row.total);
           const share =
@@ -55,7 +53,7 @@ export function CategoryBars({
           const key = keyOf(row);
           const label = (
             <>
-              <span className={`swatch ${swatch(i)}`} aria-hidden="true" />
+              <span className={`swatch ${swatch(row)}`} aria-hidden="true" />
               <span className="wrap split-name">{name}</span>
               <span className="caption">{share}%</span>
               <span className="num">{value}</span>
