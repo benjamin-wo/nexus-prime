@@ -13,6 +13,7 @@ from enum import StrEnum
 from itertools import pairwise
 from uuid import UUID
 
+from nexus.domain.destination_photos import place_key
 from nexus.domain.errors import InvalidInput
 from nexus.domain.ledger import UserId, clean_name, require_positive
 from nexus.domain.money import Money
@@ -49,11 +50,21 @@ MAX_HOP_MODES = 200
 @dataclass(frozen=True, slots=True)
 class Stop:
     """Where the trip is for a stretch of days: a city or area, from its first day to
-    its last. One stop's last day may be the next one's first (the travel day)."""
+    its last. One stop's last day may be the next one's first (the travel day).
+
+    ``lat``/``lon`` are where the stop is, from Wikipedia (Wikidata, CC0; never Google's
+    places, whose terms forbid keeping coordinates), found in the background after the
+    stops are saved (application/stop_places.py). ``looked`` is the day Wikipedia was last
+    asked and had nothing (or couldn't answer), so a name isn't asked again every sweep;
+    ``failed`` counts the times in a row it couldn't answer, which lengthens the wait."""
 
     name: str
     start: date
     end: date
+    lat: float | None = None
+    lon: float | None = None
+    looked: date | None = None
+    failed: int = 0
 
     @property
     def nights(self) -> int:
@@ -167,12 +178,42 @@ def clean_stop_name(raw: str) -> str:
     return text
 
 
-def clean_stops(trip: Trip, raw: Iterable[Stop]) -> tuple[Stop, ...]:
+def keep_places(stops: Sequence[Stop], known: Iterable[Stop]) -> tuple[Stop, ...]:
+    """``stops`` with the coordinates (and "looked" days) of the ``known`` stops of the same
+    name, so changing a stop's days or re-saving the list doesn't lose where it is. A stop
+    that already has its own coordinates keeps them."""
+    by_name = {place_key(k.name): k for k in known if place_key(k.name)}
+    out: list[Stop] = []
+    for s in stops:
+        old = by_name.get(place_key(s.name))
+        if old is None or (s.lat is not None and s.lon is not None):
+            out.append(s)
+        elif old.lat is not None and old.lon is not None:
+            out.append(Stop(s.name, s.start, s.end, old.lat, old.lon))
+        else:
+            same = s.looked is None and s.failed == 0
+            out.append(
+                Stop(
+                    s.name,
+                    s.start,
+                    s.end,
+                    looked=old.looked if same else s.looked,
+                    failed=old.failed if same else s.failed,
+                )
+            )
+    return tuple(out)
+
+
+def clean_stops(trip: Trip, raw: Iterable[Stop], known: Iterable[Stop] = ()) -> tuple[Stop, ...]:
     """The trip's stops from what was given: named, inside the trip, in date order and
     not overlapping (one stop may end the day the next begins). Nothing at all means
-    "follow the hotels" again."""
+    "follow the hotels" again. A stop named like one of the ``known`` ones is where
+    that one is."""
     found = sorted(
-        (Stop(clean_stop_name(s.name), s.start, s.end) for s in raw),
+        (
+            Stop(clean_stop_name(s.name), s.start, s.end, s.lat, s.lon, s.looked, s.failed)
+            for s in raw
+        ),
         key=lambda s: (s.start, s.end),
     )
     if len(found) > MAX_STOPS:
@@ -185,7 +226,7 @@ def clean_stops(trip: Trip, raw: Iterable[Stop]) -> tuple[Stop, ...]:
     for before, after in pairwise(found):
         if after.start < before.end or after.start == before.start:
             raise InvalidInput(f"{before.name} and {after.name} overlap")
-    return tuple(found)
+    return keep_places(found, known)
 
 
 def clean_currency(raw: str) -> str:

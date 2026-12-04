@@ -547,6 +547,9 @@ a.photo-credit:hover { text-decoration: underline; }
 .trip-hero-bar[aria-hidden="true"] { visibility: hidden; }
 /* No photo on the cover: the route alone, low on the left under the buttons (the title is just below). */
 .trip-hero-cover { position: absolute; inset: 0; padding: var(--space-4); }
+/* With a drawn route: under the buttons, in a hero 156px tall on every width. */
+.trip-hero-photo .trip-hero-drawing { position: absolute; top: 52px; left: 0; width: 100%; height: calc(100% - 52px); background: transparent; }
+.trip-hero-photo.no-photo.has-route { height: 156px; }
 @media (min-width: 901px) {
   .trip-hero-cover { padding: var(--space-6); }
 }
@@ -767,6 +770,21 @@ a.photo-credit:hover { text-decoration: underline; }
 .trip-cover-link { flex: 1 1 12px; min-width: 8px; max-width: 40px; height: 1px; background: var(--border-edge); }
 .trip-cover-more { flex: none; }
 .trip-cover.trip-card-route { padding: var(--space-4) var(--space-4) 0; }
+/* No photo, two stops with a place: the route itself, ink on the card's own surface, in the photo's 140px box.
+   Decorative. Tokens only, so it follows the theme. The line draws in once as it arrives (a stroke reveal, like
+   the bars filling, DESIGN.md §6: 900ms, none with reduced motion); the dots and names fade in along it. */
+.route-drawing { display: block; width: 100%; height: 100%; overflow: hidden; background: var(--bg-card); }
+.trip-card-drawing { height: 140px; }
+.route-line {
+  fill: none; stroke: var(--text-muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round;
+  stroke-dasharray: 1; stroke-dashoffset: 0; animation: route-draw 900ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.route-dot { stroke: var(--bg-card); stroke-width: 2; paint-order: stroke; }
+.route-label { fill: var(--text-muted); font-family: inherit; stroke: var(--bg-card); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; }
+.route-stop { animation: route-in 360ms ease-out backwards; }
+@keyframes route-draw { from { stroke-dashoffset: 1; } }
+@keyframes route-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .route-line, .route-stop { animation: none; } }
 .trip-card-body { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4) var(--space-4); }
 .trip-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .trip-card-link { min-width: 0; font-size: 1.625rem; font-weight: 600; line-height: 1.2; text-decoration: none; overflow-wrap: anywhere; }
