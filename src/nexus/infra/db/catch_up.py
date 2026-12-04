@@ -91,6 +91,7 @@ CHANGE_COLUMNS: dict[str, tuple[str, ...]] = {
     "bill_occurrences": ("paid_at", "skipped_at"),
     "bills": ("created_at", "archived_at"),
     "budget_alerts": ("reached_at",),
+    "budget_overrides": ("created_at", "updated_at"),
     "budgets": ("created_at", "updated_at"),
     "capability_gaps": ("created_at",),
     "categories": ("created_at",),

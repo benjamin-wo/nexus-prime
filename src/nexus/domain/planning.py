@@ -1,5 +1,6 @@
 """Budgets, bills and notification timing. Pure rules, no I/O."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
@@ -16,7 +17,8 @@ THRESHOLDS = (50, 80, 100)
 class Budget:
     """A monthly spending limit, overall (no category) or for one category.
 
-    The same limit applies every month; nothing rolls over.
+    ``limit`` is the usual limit, which applies to every month unless the user gave one
+    month its own (a ``BudgetOverride``); nothing rolls over.
     """
 
     id: UUID
@@ -29,6 +31,28 @@ class Budget:
     @property
     def is_overall(self) -> bool:
         return self.category_id is None
+
+
+@dataclass(frozen=True, slots=True)
+class BudgetOverride:
+    """A budget's limit for one month only, instead of the usual limit."""
+
+    budget_id: UUID
+    user_id: UserId
+    month: date  # the first day of the month
+    limit: Money
+    created_at: datetime
+    updated_at: datetime
+
+
+def limit_for(budget: Budget, month: date, overrides: Iterable[BudgetOverride]) -> Money:
+    """The limit of ``budget`` for the month containing ``month``: that month's override
+    if it has one, else the usual limit."""
+    first = month_start(month)
+    for o in overrides:
+        if o.budget_id == budget.id and o.month == first:
+            return o.limit
+    return budget.limit
 
 
 def reached(spent: Money, limit: Money) -> list[int]:

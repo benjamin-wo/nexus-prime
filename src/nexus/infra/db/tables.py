@@ -550,6 +550,30 @@ budget_alerts = Table(
     CheckConstraint("threshold IN (50, 80, 100)", name="threshold"),
 )
 
+# A budget's limit for one month only (``period`` is the first of the month), instead of
+# the usual limit on ``budgets``. Deleted with its budget.
+budget_overrides = Table(
+    "budget_overrides",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("budget_id", UUID(as_uuid=True), nullable=False),
+    Column("period", Date, nullable=False),
+    Column("amount", MONEY, nullable=False),
+    Column("currency", CURRENCY, nullable=False),
+    Column("created_at", TZ, nullable=False),
+    Column("updated_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    ForeignKeyConstraint(
+        ["budget_id", "user_id"], ["budgets.id", "budgets.user_id"], ondelete="CASCADE"
+    ),
+    UniqueConstraint("budget_id", "period"),
+    CheckConstraint("amount > 0", name="amount_positive"),
+    CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency"),
+    CheckConstraint("period = date_trunc('month', period)::date", name="first_of_month"),
+    Index("ix_budget_overrides_user_id_period", "user_id", "period"),
+)
+
 # Bills to remember (never paid by the app). Amount and currency are both set or
 # both empty.
 bills = Table(

@@ -244,7 +244,14 @@ export async function fakeApi(
       now_vs_levels: facts,
     };
   };
-  type FakeBudget = { id: string; category_id: string | null; limit: number; spent: number };
+  /** `months` holds the limits a month has of its own, by "YYYY-MM". */
+  type FakeBudget = {
+    id: string;
+    category_id: string | null;
+    limit: number;
+    spent: number;
+    months?: Record<string, number>;
+  };
   type FakeBill = {
     id: string;
     name: string;
@@ -2823,15 +2830,20 @@ export async function fakeApi(
       return json(
         route,
         state.budgets.map((b) => {
+          const own = b.months ?? {};
+          const limit = (month && own[month]) || b.limit;
           const spent = closed ? (b.category_id ? closed.food : closed.out) : b.spent;
           return {
             id: b.id,
             category_id: b.category_id,
             name: b.category_id ? "Dining Out" : "Overall",
-            limit: sgd(b.limit),
+            limit: sgd(limit),
+            usual_limit: sgd(b.limit),
+            overridden: Boolean(month && own[month]),
+            override_months: Object.keys(own).sort().map((m) => `${m}-01`),
             spent: sgd(spent),
-            remaining: sgd(b.limit - spent),
-            percent: Math.floor((spent * 100) / b.limit),
+            remaining: sgd(limit - spent),
+            percent: Math.floor((spent * 100) / limit),
             unconverted: [],
           };
         }),
@@ -2847,6 +2859,15 @@ export async function fakeApi(
           limit: Number(body.amount),
           spent: body.category_id ? 90 : 37.4,
         });
+      return route.fulfill({ status: 204 });
+    }
+    const monthLimit = path.match(/^\/budgets\/([^/]+)\/months\/(\d{4}-\d{2})$/);
+    if (monthLimit && (method === "PUT" || method === "DELETE")) {
+      const budget = state.budgets.find((b) => b.id === monthLimit[1]);
+      if (!budget) return route.fulfill({ status: 404, json: { detail: "budget not found" } });
+      const months = (budget.months ??= {});
+      if (method === "PUT") months[monthLimit[2]] = Number(body.amount);
+      else delete months[monthLimit[2]];
       return route.fulfill({ status: 204 });
     }
     if (path.startsWith("/budgets/") && method === "DELETE") {

@@ -64,6 +64,7 @@ ERASE_ORDER: tuple[str, ...] = (
     "category_rules",
     "split_habits",
     "budget_alerts",
+    "budget_overrides",
     "budgets",
     "bill_occurrences",
     "bills",

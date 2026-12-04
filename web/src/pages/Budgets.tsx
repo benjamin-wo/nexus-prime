@@ -7,6 +7,7 @@ import { LoadError } from "../components/LoadError";
 import { level } from "../components/PastBudgets";
 import { Button, Figure, Section } from "../components/ui";
 import { formatMoney, isoDay } from "../format";
+import { currentMonth, type MonthKey, monthLabel } from "../months";
 
 import "./money.css";
 
@@ -16,10 +17,125 @@ function thisMonth(timezone: string): { start: string; end: string } {
   return { start: `${end.slice(0, 8)}01`, end };
 }
 
-function BudgetRow({ budget, timezone, onChanged }: { budget: Budget; timezone: string; onChanged: () => void }) {
+/** One month's own limit for a budget, instead of the usual one: "Usual SGD 600 · December 2026
+ * SGD 900", with Set for / Change for and Use usual, and the other months that have their own. */
+export function MonthLimit({ budget, month, onChanged }: { budget: Budget; month: MonthKey; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const label = monthLabel(month);
+  const others = (budget.override_months ?? []).map((d) => d.slice(0, 7)).filter((m) => m !== month);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    try {
+      await api(`/budgets/${budget.id}/months/${month}`, { method: "PUT", body: { amount: amount.trim() } });
+      setEditing(false);
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save");
+    }
+  }
+
+  async function clear() {
+    setError(null);
+    try {
+      await api(`/budgets/${budget.id}/months/${month}`, { method: "DELETE" });
+      onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save");
+    }
+  }
+
+  return (
+    <div className="budget-month-limit">
+      {budget.overridden && (
+        <p className="caption">
+          Usual {formatMoney(budget.usual_limit)} · {label} {formatMoney(budget.limit)}
+        </p>
+      )}
+      {!editing && (
+        <span className="quick">
+          <Button
+            variant="text"
+            onClick={() => {
+              setAmount(String(Number(budget.limit.amount)));
+              setEditing(true);
+            }}
+          >
+            {budget.overridden ? `Change for ${label}` : `Set for ${label}`}
+          </Button>
+          {budget.overridden && (
+            <Button variant="text" onClick={clear}>
+              Use usual
+            </Button>
+          )}
+        </span>
+      )}
+      {editing && (
+        <form className="budget-edit" onSubmit={save} aria-label={`Limit for ${label}`}>
+          <label className="field">
+            Limit for {label} ({budget.limit.currency})
+            <input
+              className="input"
+              inputMode="decimal"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              autoFocus
+            />
+          </label>
+          <span className="quick">
+            <Button type="submit" variant="primary">
+              Save
+            </Button>
+            <Button onClick={() => setEditing(false)}>Cancel</Button>
+          </span>
+        </form>
+      )}
+      {others.length > 0 && <p className="caption">Own limit also for {others.map(monthLabel).join(", ")}</p>}
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The budgets of a month still ahead, for setting its limits: nothing is spent yet. */
+export function NextMonthBudgets({ budgets, month, onChanged }: { budgets: Budget[]; month: MonthKey; onChanged: () => void }) {
+  if (budgets.length === 0) return <p className="state">No budgets set.</p>;
+  return (
+    <ul className="budgets" aria-label={`Budgets for ${monthLabel(month)}`}>
+      {budgets.map((b) => (
+        <li className="budget" key={b.id}>
+          <div className="budget-head">
+            <h3 className="wrap">{b.name}</h3>
+            <span className="num">{formatMoney(b.limit)}</span>
+          </div>
+          {!b.overridden && <p className="caption">The usual limit</p>}
+          <MonthLimit budget={b} month={month} onChanged={onChanged} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function BudgetRow({
+  budget,
+  timezone,
+  month,
+  onChanged,
+}: {
+  budget: Budget;
+  timezone: string;
+  month: MonthKey;
+  onChanged: () => void;
+}) {
   const [editing, setEditing] = useState(false);
   const [showing, setShowing] = useState(false);
-  const [amount, setAmount] = useState(String(Number(budget.limit.amount)));
+  const [amount, setAmount] = useState(String(Number((budget.usual_limit ?? budget.limit).amount)));
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const state = level(budget.percent);
@@ -97,6 +213,7 @@ function BudgetRow({ budget, timezone, onChanged }: { budget: Budget; timezone: 
           </span>
         )}
       </div>
+      <MonthLimit budget={budget} month={month} onChanged={onChanged} />
       {showing && (
         <CategoryTransactions
           id={`budget-tx-${budget.id}`}
@@ -111,7 +228,7 @@ function BudgetRow({ budget, timezone, onChanged }: { budget: Budget; timezone: 
       {editing && (
         <form className="budget-edit" onSubmit={save}>
           <label className="field">
-            Monthly limit ({budget.limit.currency})
+            Usual monthly limit ({budget.limit.currency})
             <input
               className="input"
               inputMode="decimal"
@@ -203,6 +320,7 @@ export function BudgetsSection({ me }: { me: Me }) {
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | null>(null);
   const home = me.user.home_currency;
+  const thisMonthKey = currentMonth(me.user.timezone);
   // With none yet, the page is just a short invitation to set one.
   const none = budgets.data?.length === 0;
 
@@ -253,7 +371,7 @@ export function BudgetsSection({ me }: { me: Me }) {
         <ul className="budgets">
           {budgets.data.map((b) => (
             <Fragment key={b.id}>
-              <BudgetRow budget={b} timezone={me.user.timezone} onChanged={refresh} />
+              <BudgetRow budget={b} timezone={me.user.timezone} month={thisMonthKey} onChanged={refresh} />
               {b.category_id === null && month.data && (
                 <li className="budget-month">
                   <MonthPlan plan={month.data} />

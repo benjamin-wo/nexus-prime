@@ -6,7 +6,7 @@ import { dateLabel, forToday, headline, notableMove, type Part } from "./brief";
 const sgd = (amount: string) => ({ amount, currency: "SGD" });
 const text = (parts: Part[]) => parts.map((p) => p.text).join("");
 const budget = (limit: string): Budget => ({
-  id: "b", category_id: null, name: "Overall", limit: sgd(limit), spent: sgd("0"), remaining: sgd("0"), percent: 0, unconverted: [],
+  id: "b", category_id: null, name: "Overall", limit: sgd(limit), usual_limit: sgd(limit), overridden: false, override_months: [], spent: sgd("0"), remaining: sgd("0"), percent: 0, unconverted: [],
 });
 const need = (over: Partial<FeedItem> = {}): FeedItem => ({
   department: "accounting", kind: "bill", text: "Rent due tomorrow", link: "/accounting/budgets", urgent: false, when: "soon", actions: [], ...over,
