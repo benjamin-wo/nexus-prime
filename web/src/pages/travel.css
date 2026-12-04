@@ -517,7 +517,7 @@ a.photo-credit:hover { text-decoration: underline; }
   animation: trip-slim-in 160ms ease-out;
 }
 .trip-v2 .trip-slim[data-over] { margin-bottom: calc(-1 * (var(--trip-slim-h) + var(--space-4))); }
-.trip-slim-thumb { flex: none; width: 36px; height: 36px; border-radius: 10px; background-color: var(--bg-raised); background-size: cover; background-position: center; }
+.trip-slim-thumb { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background-color: var(--bg-raised); background-size: cover; background-position: center; color: var(--text-muted); font-size: 1rem; font-weight: 600; line-height: 1; }
 .trip-slim-title { flex: 1; min-width: 0; display: grid; line-height: 1.15; }
 .trip-v2 .trip-slim-name { margin: 0; font-size: 1.3125rem; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trip-slim-dates { font-size: 0.8125rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -545,6 +545,11 @@ a.photo-credit:hover { text-decoration: underline; }
 .trip-v2 .trip-hero { margin: 0 calc(-1 * var(--trip-gutter)); background: var(--bg-card); }
 .trip-hero-bar { position: absolute; inset: 12px 12px auto 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-2); }
 .trip-hero-bar[aria-hidden="true"] { visibility: hidden; }
+/* No photo on the cover: the route alone, low on the left under the buttons (the title is just below). */
+.trip-hero-cover { position: absolute; inset: 0; padding: var(--space-4); }
+@media (min-width: 901px) {
+  .trip-hero-cover { padding: var(--space-6); }
+}
 .trip-hero-credit { display: contents; }
 .trip-hero-credit[aria-hidden="true"] { display: none; }
 .trip-hero-body { display: grid; gap: var(--space-2); padding: var(--space-4) var(--space-4) var(--space-3); }
@@ -751,6 +756,17 @@ a.photo-credit:hover { text-decoration: underline; }
 .trip-card:hover { translate: 0 -2px; }
 .trip-card:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
 .trip-card-photo { display: block; height: 140px; background-color: var(--bg-raised); background-size: cover; background-position: center; }
+/* No photo: the destination's name, large and quiet, with the stops in order under it as dots on a
+   hairline. Same box as the photo, on the card's own surface, tokens only. Decorative (aria-hidden). */
+.trip-cover { display: flex; flex-direction: column; justify-content: flex-end; gap: var(--space-2); box-sizing: border-box; min-width: 0; overflow: hidden; padding: var(--space-4); background: var(--bg-card); color: var(--text-muted); }
+.trip-cover-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 2rem; font-weight: 600; line-height: 1.05; letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.trip-cover-route { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: 0.75rem; line-height: 1.3; }
+.trip-cover-stop { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; }
+.trip-cover-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.trip-cover-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trip-cover-link { flex: 1 1 12px; min-width: 8px; max-width: 40px; height: 1px; background: var(--border-edge); }
+.trip-cover-more { flex: none; }
+.trip-cover.trip-card-route { padding: var(--space-4) var(--space-4) 0; }
 .trip-card-body { display: grid; gap: var(--space-1); padding: var(--space-3) var(--space-4) var(--space-4); }
 .trip-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .trip-card-link { min-width: 0; font-size: 1.625rem; font-weight: 600; line-height: 1.2; text-decoration: none; overflow-wrap: anywhere; }
@@ -778,7 +794,7 @@ a.photo-credit:hover { text-decoration: underline; }
 .trip-row { position: relative; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2); border-radius: var(--radius-inner); }
 .trip-row:hover { background: var(--bg-card-hover); }
 .trip-row:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
-.trip-row-thumb { flex: none; width: 56px; height: 56px; border-radius: var(--radius-inner); background-color: var(--bg-raised); background-size: cover; background-position: center; filter: grayscale(0.6); opacity: 0.85; }
+.trip-row-thumb { flex: none; display: grid; place-items: center; color: var(--text-muted); font-size: 1.375rem; font-weight: 600; line-height: 1; width: 56px; height: 56px; border-radius: var(--radius-inner); background-color: var(--bg-raised); background-size: cover; background-position: center; filter: grayscale(0.6); opacity: 0.85; }
 .trip-row-text { display: grid; gap: 2px; min-width: 0; }
 .trip-row-link { color: var(--text-primary); font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .trip-row-link::after { content: ""; position: absolute; inset: 0; }

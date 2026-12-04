@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Booking, LinkedPlace, TripDetail, TripStop } from "../api";
-import { onlyNamesDay, repeatsTitle, stopColor, stopOfDay, stopsOf, suggestLabel } from "./TripBits";
+import { ROUTE_MAX, onlyNamesDay, repeatsTitle, routeStops, stopColor, stopOfDay, stopsOf, suggestLabel, tripInitial } from "./TripBits";
 
 // Made-up places and notes.
 describe("lines that only repeat what's shown", () => {
@@ -110,5 +110,34 @@ describe("the trip's stops", () => {
   it("have a colour each by order, repeating after the palette", () => {
     expect(stopColor(0)).not.toBe(stopColor(1));
     expect(stopColor(4)).toBe(stopColor(0));
+  });
+});
+
+describe("routeStops", () => {
+  const stop = (name: string) => ({ name });
+  it("keeps the order and each stop's place in it", () => {
+    const { shown, more } = routeStops([stop("Tokyo"), stop("Kyoto")]);
+    expect(shown).toEqual([{ name: "Tokyo", index: 0 }, { name: "Kyoto", index: 1 }]);
+    expect(more).toBe(0);
+  });
+  it("is empty with no stops", () => {
+    expect(routeStops([])).toEqual({ shown: [], more: 0 });
+    expect(routeStops(undefined)).toEqual({ shown: [], more: 0 });
+  });
+  it("skips blank names but keeps colours by the full order", () => {
+    expect(routeStops([stop(" "), stop("Osaka")]).shown).toEqual([{ name: "Osaka", index: 1 }]);
+  });
+  it("shows the first few and counts the rest", () => {
+    const stops = ["A", "B", "C", "D", "E", "F"].map(stop);
+    const { shown, more } = routeStops(stops);
+    expect(shown.map((s) => s.name)).toEqual(["A", "B", "C", "D"].slice(0, ROUTE_MAX));
+    expect(more).toBe(6 - ROUTE_MAX);
+  });
+});
+
+describe("tripInitial", () => {
+  it("is the destination's first letter, capitalised", () => {
+    expect(tripInitial("  japan")).toBe("J");
+    expect(tripInitial("")).toBe("");
   });
 });

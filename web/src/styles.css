@@ -1134,7 +1134,7 @@ table.ledger tbody tr.day-row:hover { background: none; }
 }
 @keyframes trip-slim-in { from { opacity: 0; } to { opacity: 1; } }
 .trip-hero-photo { position: relative; z-index: 1; height: 190px; background-color: var(--bg-raised); background-size: cover; background-position: center; }
-.trip-hero-photo.no-photo { height: 120px; }
+.trip-hero-photo.no-photo { height: 120px; background-color: var(--bg-card); }
 @media (min-width: 901px) {
   .trip-hero-photo { height: 240px; border-radius: var(--radius) var(--radius) 0 0; }
   .trip-hero-photo.no-photo { height: 140px; }
