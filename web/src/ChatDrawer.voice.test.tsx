@@ -58,11 +58,12 @@ describe("ChatDrawer voice notes", () => {
     mockApi({ "GET /chat/history": () => ({ lines: [], more: false, pending: null }) });
     renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={() => {}} />);
     const user = userEvent.setup();
-    expect(screen.getByRole("button", { name: "Record a voice note" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Talk to Prime" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Talk to Prime" })).toHaveClass("chat-mic");
     await user.type(screen.getByLabelText("Message"), "hi");
     expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Record a voice note" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Talk to Prime" })).not.toBeInTheDocument();
   });
 
   it("records, counts the seconds, and sends the note as a webm upload", async () => {
@@ -72,14 +73,17 @@ describe("ChatDrawer voice notes", () => {
     const onChanged = vi.fn();
     renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={onChanged} />);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    await user.click(screen.getByRole("button", { name: "Record a voice note" }));
-    expect(await screen.findByRole("button", { name: "Stop and send" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Talk to Prime" }));
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel recording" })).toBeInTheDocument();
     expect(screen.getByLabelText("Message")).toBeDisabled();
     expect(screen.getByText("0:00")).toBeInTheDocument();
+    // The mark in the header listens, and the stop button shows four bars that move.
+    expect(document.querySelector("#chat-title")!.parentElement!.querySelector(".nexus-mark")).toHaveClass("nexus-mark-listening");
+    expect(screen.getByRole("button", { name: "Stop" }).querySelectorAll(".wave i")).toHaveLength(4);
     act(() => vi.advanceTimersByTime(3200));
     expect(screen.getByText("0:03")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Stop and send" }));
+    await user.click(screen.getByRole("button", { name: "Stop" }));
 
     expect(await screen.findByText("Delete Grab 12.00?")).toBeInTheDocument();
     expect(screen.getByText("🎙 Voice note…")).toBeInTheDocument();
@@ -101,8 +105,8 @@ describe("ChatDrawer voice notes", () => {
     const calls = mockApi({ "POST /chat/voice": () => CONFIRM });
     renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={() => {}} />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Record a voice note" }));
-    await user.click(await screen.findByRole("button", { name: "Stop and send" }));
+    await user.click(screen.getByRole("button", { name: "Talk to Prime" }));
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
     await screen.findByText("Delete Grab 12.00?");
     expect(((calls.find((c) => c.path === "/chat/voice")?.body as FormData).get("audio") as File).name).toBe("voice.m4a");
   });
@@ -113,8 +117,8 @@ describe("ChatDrawer voice notes", () => {
     const calls = mockApi({ "POST /chat/voice": () => CONFIRM });
     renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={() => {}} />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Record a voice note" }));
-    await user.click(await screen.findByRole("button", { name: "Stop and send" }));
+    await user.click(screen.getByRole("button", { name: "Talk to Prime" }));
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
     await screen.findByText("Delete Grab 12.00?");
     expect(((calls.find((c) => c.path === "/chat/voice")?.body as FormData).get("audio") as File).name).toBe("voice.ogg");
   });
@@ -124,9 +128,9 @@ describe("ChatDrawer voice notes", () => {
     const calls = mockApi({ "POST /chat/voice": () => CONFIRM });
     renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={() => {}} />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Record a voice note" }));
+    await user.click(screen.getByRole("button", { name: "Talk to Prime" }));
     await user.click(await screen.findByRole("button", { name: "Cancel recording" }));
-    expect(await screen.findByRole("button", { name: "Record a voice note" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Talk to Prime" })).toBeInTheDocument();
     expect(track.stop).toHaveBeenCalled();
     expect(calls.filter((c) => c.path === "/chat/voice")).toHaveLength(0);
     expect(screen.queryByText("🎙 Voice note…")).not.toBeInTheDocument();
@@ -138,8 +142,8 @@ describe("ChatDrawer voice notes", () => {
     const calls = mockApi({ "POST /chat/voice": () => CONFIRM });
     renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={() => {}} />);
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    await user.click(screen.getByRole("button", { name: "Record a voice note" }));
-    await screen.findByRole("button", { name: "Stop and send" });
+    await user.click(screen.getByRole("button", { name: "Talk to Prime" }));
+    await screen.findByRole("button", { name: "Stop" });
     act(() => vi.advanceTimersByTime(119_000));
     expect(calls.filter((c) => c.path === "/chat/voice")).toHaveLength(0);
     act(() => vi.advanceTimersByTime(1_500));
@@ -155,11 +159,11 @@ describe("ChatDrawer voice notes", () => {
     });
     renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={() => {}} />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Record a voice note" }));
-    await user.click(await screen.findByRole("button", { name: "Stop and send" }));
+    await user.click(screen.getByRole("button", { name: "Talk to Prime" }));
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
     expect(await screen.findByText("That's too long — keep voice notes under 2 minutes.")).toBeInTheDocument();
     expect(screen.queryByText("🎙 Voice note…")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Record a voice note" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Talk to Prime" })).toBeEnabled();
   });
 
   it("falls back to a plain line when the refusal has no words", async () => {
@@ -167,8 +171,8 @@ describe("ChatDrawer voice notes", () => {
     mockApi({ "POST /chat/voice": () => new Response("", { status: 503 }) });
     renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={() => {}} />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Record a voice note" }));
-    await user.click(await screen.findByRole("button", { name: "Stop and send" }));
+    await user.click(screen.getByRole("button", { name: "Talk to Prime" }));
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
     expect(await screen.findByText(/Voice notes aren't available right now/)).toBeInTheDocument();
   });
 
@@ -177,10 +181,10 @@ describe("ChatDrawer voice notes", () => {
     const calls = mockApi({});
     renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={() => {}} />);
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Record a voice note" }));
+    await user.click(screen.getByRole("button", { name: "Talk to Prime" }));
     expect(await screen.findByText("Mic isn't available here — send a voice note in the Telegram chat instead.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Record a voice note" })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.queryByRole("button", { name: "Stop and send" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Talk to Prime" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
     expect(calls.filter((c) => c.path === "/chat/voice")).toHaveLength(0);
   });
 
@@ -195,12 +199,12 @@ describe("ChatDrawer voice notes", () => {
     mockApi({});
     renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={() => {}} />);
     const user = userEvent.setup();
-    const button = screen.getByRole("button", { name: "Record a voice note" });
+    const button = screen.getByRole("button", { name: "Talk to Prime" });
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByText(/Mic isn't available here/)).not.toBeInTheDocument();
     await user.click(button);
     expect(screen.getByText("Mic isn't available here — send a voice note in the Telegram chat instead.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Stop and send" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText("Message")).toBeEnabled());
   });
 });

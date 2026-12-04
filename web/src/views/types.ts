@@ -23,7 +23,8 @@ export type OutlookFigures = {
 export type BudgetsFigures = {
   count: number;
   over: number;
-  budgets: { name: string; spent: Money | null; limit: Money | null; percent: number }[];
+  // `left` is negative when the budget is over; an older server sends none.
+  budgets: { name: string; spent: Money | null; limit: Money | null; left?: Money | null; percent: number }[];
 };
 export type SpendingFigures = { spent: Money | null; count: number; categories: { name: string; total: Money | null }[] };
 export type TripFigures = {
@@ -40,6 +41,8 @@ export type PortfolioFigures = {
   gain: Money | null;
   day_change: Money | null;
   as_of: string | null;
+  /** The holdings that moved most in the last session, biggest first; `change_pct` is signed ("-8.23"). An older server sends none. */
+  movers?: { symbol: string; change_pct: string; price: Money | null }[];
 };
 export type WorkoutFigures = {
   state: "suggested" | "open" | "planned" | "rest";

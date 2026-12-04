@@ -60,27 +60,51 @@ describe("a card for each kind of view", () => {
     expect(await screen.findByText("Short at month end")).toBeInTheDocument();
   });
 
-  it("shows budgets with how much of each is used, over ones in words", async () => {
+  it("shows budgets as what is left to spend, close ones in rust and over ones in words", async () => {
     draw(
       { kind: "finance.budgets", params: NOV, focus: false },
       {
         "GET /views/finance.budgets": () =>
           answer("finance.budgets", "Your budgets for November 2026", {
-            count: 4,
+            count: 6,
             over: 1,
             budgets: [
-              { name: "Dining", spent: sgd("240"), limit: sgd("200"), percent: 120 },
-              { name: "Transport", spent: sgd("50"), limit: sgd("100"), percent: 50 },
-              { name: "Fun", spent: sgd("10"), limit: sgd("100"), percent: 10 },
-              { name: "Gifts", spent: sgd("0"), limit: sgd("100"), percent: 0 },
+              { name: "Dining", spent: sgd("240"), limit: sgd("200"), left: sgd("-40"), percent: 120 },
+              { name: "Groceries", spent: sgd("341.80"), limit: sgd("375"), left: sgd("33.20"), percent: 91 },
+              { name: "Transport", spent: sgd("50"), limit: sgd("100"), left: sgd("50"), percent: 50 },
+              { name: "Fun", spent: sgd("10"), limit: sgd("100"), left: sgd("90"), percent: 10 },
+              { name: "Gifts", spent: sgd("0"), limit: sgd("100"), left: sgd("100"), percent: 0 },
+              { name: "Health", spent: sgd("0"), limit: sgd("100"), left: sgd("100"), percent: 0 },
             ],
           }),
       },
     );
     const card = await screen.findByRole("region", { name: "Your budgets for November 2026" });
-    expect(await within(card).findByText("120% used")).toBeInTheDocument();
-    expect(within(card).queryByText("Gifts")).toBeNull(); // compact: the top three
-    expect(within(card).getByText("1 more")).toBeInTheDocument();
+    expect(await within(card).findByText("Left to spend")).toBeInTheDocument();
+    expect(within(card).getByText(/SGD\s?40(\.00)? over/)).toHaveClass("vc-over");
+    expect(within(card).getByText(/SGD\s?33\.20 left/)).toHaveClass("vc-warn");
+    expect(within(card).getByText(/SGD\s?50(\.00)? left/)).not.toHaveClass("vc-warn", "vc-over");
+    expect(within(card).getByText(/SGD\s?341\.80 of SGD\s?375/)).toBeInTheDocument();
+    expect(within(card).getAllByRole("meter")).toHaveLength(4);
+    // Each budget's track is filled in its own earth colour, in order.
+    expect([...card.querySelectorAll(".vc-track i")].map((i) => i.className)).toEqual(["sw-1", "sw-2", "sw-3", "sw-4"]);
+    expect(within(card).queryByText("Gifts")).toBeNull(); // compact: the first four
+    expect(within(card).getByText(/2 more/)).toBeInTheDocument();
+  });
+
+  it("says a budget's share used when an older server sends no left", async () => {
+    draw(
+      { kind: "finance.budgets", params: NOV, focus: false },
+      {
+        "GET /views/finance.budgets": () =>
+          answer("finance.budgets", "Your budgets", {
+            count: 1,
+            over: 0,
+            budgets: [{ name: "Dining", spent: sgd("100"), limit: sgd("200"), percent: 50 }],
+          }),
+      },
+    );
+    expect(await screen.findByText("50% used")).toBeInTheDocument();
   });
 
   it("shows spending by category, a bar and its rows", async () => {
@@ -102,6 +126,8 @@ describe("a card for each kind of view", () => {
     expect(await within(card).findByText("12 entries")).toBeInTheDocument();
     expect(within(card).getByRole("list", { name: "Spending by category" })).toBeInTheDocument();
     expect(card.querySelectorAll(".split-bar span")).toHaveLength(2);
+    // The legend names each category with its swatch, in the earth order.
+    expect([...card.querySelectorAll(".vc-legend .swatch")].map((i) => i.className)).toEqual(["swatch sw-1", "swatch sw-2"]);
   });
 
   it("shows a trip's budget", async () => {
@@ -128,6 +154,38 @@ describe("a card for each kind of view", () => {
     const card = await screen.findByRole("region", { name: "Your portfolio" });
     expect(await within(card).findByText(/\+SGD\s?1,000/)).toBeInTheDocument();
     expect(within(card).getByText(/−SGD\s?50/)).toBeInTheDocument();
+  });
+
+  it("shows the day's change big and a bar for each mover, to one scale", async () => {
+    draw(
+      { kind: "invest.portfolio", params: {}, focus: false },
+      {
+        "GET /views/invest.portfolio": () =>
+          answer("invest.portfolio", "Your portfolio", {
+            holdings: 5,
+            value: sgd("20000"),
+            cost: sgd("19000"),
+            gain: sgd("1000"),
+            day_change: sgd("-544.52"),
+            as_of: "2026-11-27",
+            movers: [
+              { symbol: "NVDA", change_pct: "-8.23", price: { amount: "120.5", currency: "USD" } },
+              { symbol: "MSFT", change_pct: "-2.59", price: { amount: "410", currency: "USD" } },
+              { symbol: "VOO", change_pct: "-2.28", price: { amount: "500", currency: "USD" } },
+              { symbol: "AAPL", change_pct: "1.4", price: { amount: "200", currency: "USD" } },
+            ],
+          }),
+      },
+    );
+    const card = await screen.findByRole("region", { name: "Your portfolio" });
+    expect(await within(card).findByText(/−SGD\s?544\.52/)).toBeInTheDocument();
+    const movers = within(within(card).getByRole("list", { name: "Biggest moves" })).getAllByRole("listitem");
+    expect(movers).toHaveLength(3); // compact: the top three
+    expect(movers[0]).toHaveTextContent("NVDA");
+    expect(movers[0]).toHaveTextContent("−8.23%");
+    expect(movers[0].querySelector("i")).toHaveStyle({ width: "100%" });
+    expect(movers[1].querySelector("i")).toHaveStyle({ width: `${(2.59 / 8.23) * 100}%` });
+    expect(movers[1].querySelector("i")).toHaveClass("vc-down-bar");
   });
 
   it("shows today's food and workout", async () => {
