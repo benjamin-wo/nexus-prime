@@ -65,6 +65,25 @@
   .vc-track i, .vc-mv-track i { animation: none; }
 }
 
+/* A logged entry: one soft row that confirms, not a page. Merchant in Newsreader and a muted "Category · today"
+   on the left; the amount (Bricolage, tabular) and a small Undo on the right. Undone: the amount is struck through,
+   the row goes quiet and "Undone" takes the button's place. */
+.vc-logged {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-1) var(--space-3);
+  margin: 0; padding: var(--space-2) var(--space-4); min-height: 56px; background: var(--bg-card); border-radius: var(--radius-section);
+}
+.vc-logged-wait { color: var(--text-muted); font-size: 0.8125rem; }
+.vc-logged-what { display: grid; gap: 2px; min-width: 0; flex: 1 1 8rem; }
+.vc-logged-title { font-family: var(--font-body); font-size: 1rem; line-height: 1.25; overflow-wrap: anywhere; color: var(--text-strong); }
+.vc-logged-sub { font-size: 0.75rem; line-height: 1.2; color: var(--text-muted); overflow-wrap: anywhere; }
+.vc-logged-end { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
+.vc-logged-amt { font-family: var(--font-ui); font-weight: 600; font-size: 0.9375rem; white-space: nowrap; color: var(--text-strong); }
+.vc-logged-undone { font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
+.vc-logged-error { flex: 1 1 100%; margin: 0; font-size: 0.8125rem; }
+.vc-logged[data-undone="true"] .vc-logged-amt { text-decoration: line-through; font-weight: 500; color: var(--text-muted); }
+.vc-logged[data-undone="true"] .vc-logged-title { color: var(--text-muted); }
+.view-card .vc-logged .btn { justify-self: auto; }
+
 .back-to-chat {
   position: sticky; top: 0; z-index: 5; display: flex; align-items: center; min-height: 40px;
   padding: 0 var(--space-3); background: var(--bg-frame); background-image: var(--grain); border-bottom: 1px solid var(--border-subtle);

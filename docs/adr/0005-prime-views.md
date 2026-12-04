@@ -44,6 +44,8 @@ The research behind ADR 0001 still holds: every production system binds the mode
 
 8. **Spoken replies and the full canvas are later.** ADR 0006 is the spoken part and the canvas, and follows this one.
 
+9. **A logged expense brings a card of its own.** `finance.entry` (params: the transaction's id) is the one catalogue view for a write: `log_expense` opens it through the safety net, one card for each entry logged, so it needs no `present` (and Prime is told never to present it). The card is one row, not a page: merchant, category and day, the amount, and an Undo. Its figures (merchant, note, category, amount, direction, day, who it was split with, `undone`, `undoable`) are read by `GET /api/views/finance.entry?transaction_id=` from the user's own transaction (anything else is 404); a deleted entry still reads, as undone, so a card from the history shows the truth. The card's Undo is the Ledger's own delete (`DELETE /api/transactions/{id}`, soft, so it can be restored) and removes that entry, not "the last change"; a second tap does nothing more. On the web a turn whose writes are all entries with a card does not get the shared `act:undo` button under Prime's line; any other write in the turn, and Telegram, which has no cards, keep it. Income and receipts are not wired yet.
+
 ## Consequences
 
 - **Good:** one idea for every surface and size; the agent decides, code supplies the figures; a view is stored with its reply, so history, voice and Telegram work without a second mechanism; and a baseline exists before any card is built.

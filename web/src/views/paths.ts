@@ -1,5 +1,5 @@
 // Where each view's page lives in the web app, and how a card's params reach it. The catalogue in
-// `agent/views.py` is the source of truth for the kinds; `paths.test.ts` keeps this list to its nine live ones.
+// `agent/views.py` is the source of truth for the kinds; `paths.test.ts` keeps this list to its live ones.
 
 type Params = Record<string, unknown>;
 
@@ -20,6 +20,8 @@ export function viewPath(kind: string, params: Params): string | null {
       return withQuery("/accounting", { month: text(params.month) });
     case "finance.spending":
       return withQuery("/accounting", { month: text(params.month) });
+    case "finance.entry":
+      return "/accounting/ledger";
     case "finance.budgets":
       return withQuery("/accounting/budgets", { month: text(params.month) });
     case "travel.trip_budget": {
@@ -46,6 +48,7 @@ export function viewPath(kind: string, params: Params): string | null {
 /** What a card is called before its caption arrives (a stored ref has none). */
 export const KIND_LABEL: Record<string, string> = {
   "finance.month_outlook": "Your month",
+  "finance.entry": "Logged entry",
   "finance.budgets": "Your budgets",
   "finance.spending": "Where your money went",
   "travel.trip_budget": "Your trip's budget",

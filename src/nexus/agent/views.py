@@ -33,6 +33,7 @@ from nexus.application.nutrition import DaySummary
 from nexus.application.transactions import HomeSummary
 from nexus.application.trips import TripView
 from nexus.domain.coach import WorkoutSuggestion
+from nexus.domain.ledger import Split, Transaction
 from nexus.domain.money import Money, minor_units
 
 # The shape of a view's params. Bump a view's version only when a param is renamed or
@@ -72,6 +73,7 @@ type Summary = dict[str, Any]
 
 class ViewKind(StrEnum):
     MONTH_OUTLOOK = "finance.month_outlook"
+    ENTRY = "finance.entry"
     BUDGETS = "finance.budgets"
     SPENDING = "finance.spending"
     TRANSACTIONS = "finance.transactions"
@@ -170,6 +172,10 @@ class SpendingParams(ViewParams):
 
 class TripBudgetParams(ViewParams):
     trip_id: str = Field(description="an id from an earlier tool result")
+
+
+class EntryParams(ViewParams):
+    transaction_id: str = Field(description="the id of a transaction the user logged")
 
 
 class DayParams(ViewParams):
@@ -282,6 +288,41 @@ def _portfolio_summary(result: Valuation) -> Summary:
         "day_change": _money(result.day_change),
         "as_of": result.as_of.isoformat() if result.as_of else None,
         "movers": _movers(result),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class EntryFacts:
+    """What ``finance.entry`` is built from: one of the user's transactions, the name of its
+    category, the shares it was split into, and how many days ago it was (in their time zone)."""
+
+    transaction: Transaction
+    category: str | None
+    shares: Sequence[Split]
+    days_ago: int
+    day: date
+
+
+def _entry_summary(result: EntryFacts) -> Summary:
+    tx = result.transaction
+    undone = tx.is_deleted
+    return {
+        "id": str(tx.id),
+        "merchant": tx.counterparty or None,
+        "note": tx.notes or None,
+        "category": result.category,
+        "amount": _money(tx.amount),
+        "direction": tx.direction.value,
+        "date": result.day.isoformat(),
+        "days_ago": result.days_ago,
+        "split": None
+        if not result.shares
+        else {
+            "people": [s.participant_name for s in result.shares],
+            "owed": [{"name": s.participant_name, "share": _money(s.share)} for s in result.shares],
+        },
+        "undone": undone,
+        "undoable": not undone,
     }
 
 
@@ -448,6 +489,18 @@ _SPECS: tuple[ViewSpec, ...] = (
         ShowText("Here's your month.", "Open month outlook", "Finance, under Overview"),
     ),
     ViewSpec(
+        ViewKind.ENTRY,
+        "One entry the user just logged: the merchant, category, amount and date, with its own "
+        "Undo. It opens by itself when an expense is logged, so never present it.",
+        EntryParams,
+        "/accounting/ledger",
+        lambda _: "Logged entry",
+        _entry_summary,
+        ViewStatus.LIVE,
+        ("log_expense",),
+        key=lambda p: f"{ViewKind.ENTRY.value}:{p.transaction_id}",
+    ),
+    ViewSpec(
         ViewKind.BUDGETS,
         "Each budget for a month with what is spent against it. Use it for how the user's "
         "budgets stand.",
@@ -601,7 +654,7 @@ NON_SURFACING = frozenset(
         "forward_email",
         "keep_plan_fresh", "label_trip_day", "last_time", "list_bills", "list_categories",
         "list_category_rules", "list_ious", "list_split_habits", "list_subscriptions",
-        "list_trips", "list_wallets", "load_skill", "log_expense", "log_move",
+        "list_trips", "list_wallets", "load_skill", "log_move",
         "log_receipt_expense", "mark_as_move", "mark_bill_paid", "merge_category",
         "money_history", "place_info", "plan_record", "product_prices",
         "record_income", "record_trade", "remove_bill", "remove_budget", "remove_category_rule",

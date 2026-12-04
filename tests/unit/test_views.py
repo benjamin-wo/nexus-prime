@@ -58,6 +58,7 @@ def test_the_first_views_and_their_tools() -> None:
     assert SURFACING == {
         "month_outlook": ViewKind.MONTH_OUTLOOK,
         "list_budgets": ViewKind.BUDGETS,
+        "log_expense": ViewKind.ENTRY,
         "query_ledger": ViewKind.SPENDING,
         "trip_status": ViewKind.TRIP_BUDGET,
         "show_portfolio": ViewKind.PORTFOLIO,
@@ -87,7 +88,7 @@ def test_every_view_has_a_spec_and_only_the_unbuilt_are_planned() -> None:
 
 
 def test_writes_and_lookups_open_nothing() -> None:
-    for tool in ("log_expense", "set_budget", "create_trip", "calculate", "web_search"):
+    for tool in ("log_move", "set_budget", "create_trip", "calculate", "web_search"):
         assert tool in NON_SURFACING
         assert is_classified(tool)
     assert not is_classified("some_new_tool")
@@ -98,7 +99,7 @@ def test_show_opens_the_view_it_names() -> None:
     assert surfaced("show", {"view": "nope"}) is None
     assert surfaced("show", {}) is None
     assert surfaced("month_outlook") is ViewKind.MONTH_OUTLOOK
-    assert surfaced("log_expense") is None
+    assert surfaced("log_expense") is ViewKind.ENTRY
     assert surfaced("query_ledger", {"group_by": "category"}) is ViewKind.SPENDING
     assert surfaced("query_ledger", {"group_by": "merchant"}) is None
     assert surfaced("query_ledger", {}) is None
@@ -246,6 +247,61 @@ def test_the_spending_summary_is_the_total_and_top_categories() -> None:
             {"name": "Uncategorised", "total": json("20.00")},
         ],
     }
+
+
+def _entry(**over: Any) -> SimpleNamespace:
+    tx = SimpleNamespace(
+        id="7c1f0000-0000-4000-8000-000000000001",
+        counterparty="Kopi Corner",
+        notes=None,
+        amount=sgd("5.5"),
+        direction=SimpleNamespace(value="out"),
+        is_deleted=False,
+    )
+    facts = SimpleNamespace(
+        transaction=tx, category="Dining Out", shares=[], days_ago=0, day=date(2026, 11, 27)
+    )
+    for key, value in over.items():
+        setattr(tx if key in vars(tx) else facts, key, value)
+    return facts
+
+
+def test_the_entry_summary_is_the_logged_transaction() -> None:
+    assert summary(ViewKind.ENTRY, _entry()) == {
+        "id": "7c1f0000-0000-4000-8000-000000000001",
+        "merchant": "Kopi Corner",
+        "note": None,
+        "category": "Dining Out",
+        "amount": json("5.50"),
+        "direction": "out",
+        "date": "2026-11-27",
+        "days_ago": 0,
+        "split": None,
+        "undone": False,
+        "undoable": True,
+    }
+
+
+def test_an_entry_says_who_it_was_split_with_and_when_it_was_undone() -> None:
+    share = SimpleNamespace(participant_name="Ann", share=sgd("2.75"))
+    out = summary(ViewKind.ENTRY, _entry(shares=[share], is_deleted=True, counterparty=None))
+    assert out is not None and out["merchant"] is None
+    assert out["split"] == {
+        "people": ["Ann"],
+        "owed": [{"name": "Ann", "share": json("2.75")}],
+    }
+    assert (out["undone"], out["undoable"]) == (True, False)
+
+
+def test_an_entry_view_is_one_per_transaction_and_takes_only_its_id() -> None:
+    spec = CATALOG[ViewKind.ENTRY]
+    one = spec.validate({"transaction_id": "a"})
+    assert spec.view_id(one) == "finance.entry:a"
+    assert spec.view_id(spec.validate({"transaction_id": "b"})) != spec.view_id(one)
+    with pytest.raises(ValidationError):
+        spec.validate({"transaction_id": "a", "user_id": "x"})
+    with pytest.raises(ValidationError):
+        spec.validate({})
 
 
 def test_the_trip_summary_is_its_money() -> None:

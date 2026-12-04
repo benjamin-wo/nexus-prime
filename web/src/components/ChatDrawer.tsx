@@ -567,7 +567,7 @@ export function ChatDrawer({
           </div>
           {viewsOn && m.from === "bot" && m.views && m.views.length > 0 && (
             <Suspense fallback={null}>
-              <ViewCards views={orderViews(m.views)} lazy={m.stored} rise={!m.stored} onOpen={openView} />
+              <ViewCards views={orderViews(m.views)} lazy={m.stored} rise={!m.stored} onOpen={openView} onChanged={onChanged} />
             </Suspense>
           )}
           </Fragment>

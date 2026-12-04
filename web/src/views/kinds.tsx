@@ -1,14 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
-import type { Money } from "../api";
+import { api, type Money } from "../api";
 import { Button, Figure, Row, RowList } from "../components/ui";
-import { formatChange, formatMoney, formatPercent } from "../format";
+import { formatChange, formatMoney, formatPercent, formatShortDate } from "../format";
 import { healthApi, healthKey } from "../health/api";
 import { inUnit } from "../health/bodyFormat";
 import { useWeight, useWeightUnit } from "../health/bodyHooks";
 import type {
   BudgetsFigures,
+  EntryFigures,
   OutlookFigures,
   PortfolioFigures,
   RecordsFigures,
@@ -347,5 +348,68 @@ export function TripsCard({ open }: { open: () => void }) {
     <RowList aria-label="Trips">
       <Row title="All your trips" onClick={open} />
     </RowList>
+  );
+}
+
+const entryTitle = (f: EntryFigures) => f.merchant || f.note || (f.direction === "in" ? "Income" : f.category) || "Entry";
+
+/** When an entry is for, as the server counted it in the user's own day: "today", "yesterday", else "5 Sep". */
+const entryDay = (f: EntryFigures) => (f.days_ago === 0 ? "today" : f.days_ago === 1 ? "yesterday" : formatShortDate(f.date, "UTC"));
+
+/** An entry Prime just logged: one row, as a confirmation and not a page (no heading, no Open). The merchant and
+ * "Category · today" on the left, the amount and a small Undo on the right. Undo removes this entry (the same call
+ * as the ledger's delete, which the server can restore) and the card then shows it struck through as undone. */
+export function LoggedCard({ figures: f, onChanged }: { figures: EntryFigures; onChanged?: () => void }) {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const title = entryTitle(f);
+  const sub = [
+    f.category ?? (f.direction === "in" ? "Money in" : null),
+    entryDay(f),
+    f.split && f.split.people.length > 0 ? `split with ${f.split.people.join(", ")}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  async function undo() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/transactions/${f.id}`, { method: "DELETE" });
+      await client.invalidateQueries({ queryKey: ["view"] });
+      onChanged?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't undo that");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="vc-logged" aria-label={`Logged: ${title}`} data-undone={f.undone ? "true" : "false"}>
+      <div className="vc-logged-what">
+        <span className="vc-logged-title">{title}</span>
+        <span className="vc-logged-sub">{sub}</span>
+      </div>
+      <div className="vc-logged-end" aria-live="polite">
+        <span className="vc-logged-amt">
+          {f.direction === "in" ? "+" : ""}
+          {money(f.amount)}
+        </span>
+        {f.undone ? (
+          <span className="vc-logged-undone">Undone</span>
+        ) : (
+          f.undoable && (
+            <Button variant="text" size="xs" aria-label={`Undo ${title}`} disabled={busy} onClick={() => void undo()}>
+              Undo
+            </Button>
+          )
+        )}
+      </div>
+      {error && (
+        <p className="error-text vc-logged-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
