@@ -42,6 +42,12 @@
   .btn-full { min-height: 52px; }
 }
 
+/* Extra small: the compact pill or text button on a row (Today's Mark paid). 26px to look at; the ::after box
+   makes the hit area 44px tall and a little wider than the label, so a finger still lands (tap-targets.spec.ts). */
+.btn-xs { position: relative; min-height: 26px; padding: 0 var(--space-3); font-size: 0.71875rem; white-space: nowrap; }
+.btn-xs::after { content: ""; position: absolute; inset: -9px -4px; }
+@media (pointer: coarse) { .btn-xs { min-height: 26px; min-width: 0; } }
+
 @media (prefers-reduced-motion: reduce) {
   .btn:active:not(:disabled) { transform: none; }
 }
