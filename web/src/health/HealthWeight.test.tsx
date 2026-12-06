@@ -78,10 +78,10 @@ describe("Health today", () => {
     renderWithProviders(<HealthHome />);
     const workout = await screen.findByRole("link", { name: /Push day/ });
     expect(workout).toHaveAttribute("href", "/health/gym");
-    expect(await screen.findByText("about 600–750 kcal", { selector: ".row-item:first-child span" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Log food" })).toBeInTheDocument();
+    expect(await screen.findByText("about 600–750 kcal · about 30–40 g protein", { selector: ".row-item:first-child span" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add food" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Log weight" })).toBeInTheDocument();
-    expect(await screen.findByText("Slowly down")).toBeInTheDocument();
+    expect(await screen.findByText(/, slowly down$/)).toBeInTheDocument();
   });
 
   it("offers Resume when a workout is open", async () => {
