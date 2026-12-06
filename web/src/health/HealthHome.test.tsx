@@ -167,7 +167,8 @@ describe("opened from a card in the chat", () => {
   it("shows the day in the address, asking for that day's food", async () => {
     const calls = home();
     renderWithProviders(<HealthHome />, "/health?day=2026-11-20");
-    expect(await screen.findByText("Food on 20 Nov 2026")).toBeInTheDocument();
+    // The date is in the reader's locale: "20 Nov 2026" (en-SG, en-GB) or "Nov 20, 2026" (en-US, as on CI).
+    expect(await screen.findByText(/^Food on (20 Nov 2026|Nov 20, 2026)$/)).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/health/day")).toBeDefined();
     await waitFor(() => expect(calls.some((c) => c.path === "/health/day")).toBe(true));
   });
