@@ -20,7 +20,7 @@ from nexus.channels.web import (
     ops_api,
     plan_api,
     settings_api,
-    travel_api,
+    travel,
 )
 
 ROUTERS: tuple[APIRouter, ...] = (
@@ -36,7 +36,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     data_api.router,
     email_api.router,
     investments_api.router,
-    travel_api.router,
-    travel_api.shared_router,
+    travel.router,
+    travel.shared_router,
     ops_api.router,
 )

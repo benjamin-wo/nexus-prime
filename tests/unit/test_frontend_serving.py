@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from nexus.channels.web.frontend import mount_frontend
-from nexus.channels.web.travel_api import map_key
+from nexus.channels.web.travel import map_key
 from nexus.settings import Settings
 
 
