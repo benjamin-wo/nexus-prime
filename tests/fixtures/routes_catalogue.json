@@ -3298,15 +3298,5 @@
   "dependencies": [],
   "response_model": "dict",
   "status_code": null
- },
- {
-  "methods": [
-   "GET"
-  ],
-  "path": "/{path:path}",
-  "endpoint": "spa",
-  "dependencies": [],
-  "response_model": null,
-  "status_code": null
  }
 ]
