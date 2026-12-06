@@ -55,14 +55,13 @@ test("the chat offers suggestions that send, and counts the messages left", asyn
   const state = await fakeApi(page, { demo: true, demoMessages: 3 });
   await page.goto("/");
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
+  const chat = page.getByRole("dialog", { name: "Prime" });
   await expect(chat.getByText("3 messages left")).toBeVisible();
   const chips = chat.getByRole("group", { name: "Suggestions" });
   await expect(chips.getByRole("button")).toHaveText([
     "How's my dining budget?",
-    "Plan Saturday in Kyoto",
-    "I spent 12.50 on lunch at Kopi Corner",
     "What moved in my portfolio today?",
+    "I spent 12.50 on lunch at Kopi Corner",
   ]);
   await chips.getByRole("button", { name: "How's my dining budget?" }).click();
   await expect(chat.getByText("Here's what I found in the demo data.")).toBeVisible();
@@ -75,8 +74,8 @@ test("when the messages run out, the reply says so", async ({ page }) => {
   await fakeApi(page, { demo: true, demoMessages: 1 });
   await page.goto("/");
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
-  await chat.getByRole("button", { name: "Plan Saturday in Kyoto" }).click();
+  const chat = page.getByRole("dialog", { name: "Prime" });
+  await chat.getByRole("button", { name: "What moved in my portfolio today?" }).click();
   await expect(chat.getByText("1 message left")).toHaveCount(0);
   await expect(chat.getByText("0 messages left")).toBeVisible();
   await chat.getByLabel("Message").fill("one more");
@@ -89,7 +88,7 @@ test("the suggestions are there for a real user too, without a banner or a count
   await page.goto("/");
   await expect(banner(page)).toHaveCount(0);
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
+  const chat = page.getByRole("dialog", { name: "Prime" });
   await expect(chat.getByRole("button", { name: "What moved in my portfolio today?" })).toBeVisible();
   await expect(chat.getByText(/messages? left/)).toHaveCount(0);
 });
