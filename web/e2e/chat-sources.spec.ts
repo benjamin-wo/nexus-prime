@@ -16,7 +16,7 @@ test("a web answer's sources show as link chips that open the page", async ({ pa
   });
   await page.goto("/");
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
+  const chat = page.getByRole("dialog", { name: "Prime" });
   await chat.getByLabel("Message").fill("How much is a PS6 in Singapore?");
   await chat.getByRole("button", { name: "Send" }).click();
   await expect(chat.getByText(/About 500 SGD/)).toBeVisible();
