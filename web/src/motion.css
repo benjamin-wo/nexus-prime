@@ -19,6 +19,10 @@
   display: inline-block; height: 1.2em; height: 1lh; vertical-align: top; white-space: pre;
 }
 .roll-c::before { content: attr(data-c); }
+/* The point and comma between digits: a little room each side and a hair higher, so at headline size with
+   tight tracking they don't tuck under the next digit and read as dropped. Transform only: the line and
+   the digits don't move. */
+.roll-c[data-c="."], .roll-c[data-c=","] { margin-inline: 0.04em; transform: translateY(-0.05em); }
 /* Clipped to the column, with room for the glyph's overhang (tight letter-spacing) at each side. */
 .roll-d { overflow: hidden; padding-inline: 0.08em; margin-inline: -0.08em; font-variant-numeric: tabular-nums lining-nums; }
 .roll-d::before {
