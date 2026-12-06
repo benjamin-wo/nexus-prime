@@ -447,7 +447,7 @@ test("chat asks before deleting and confirms", async ({ page }) => {
   const state = await fakeApi(page);
   await page.goto("/accounting");
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
+  const chat = page.getByRole("dialog", { name: "Prime" });
   await chat.getByLabel("Message").fill("delete the grab ride");
   await chat.getByRole("button", { name: "Send" }).click();
   // Asserting on the whole bot message makes a failure print what was shown instead.
@@ -464,7 +464,7 @@ test("the chat opens on the running conversation, from the web and Telegram", as
   await fakeApi(page, { chatHistory: true });
   await page.goto("/");
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
+  const chat = page.getByRole("dialog", { name: "Prime" });
   await expect(chat.locator(".msg-user").first()).toHaveText(/kopi 4\.20/);
   await expect(chat.locator(".msg-bot").first()).toContainText("Logged SGD 4.20 at Kopi.");
   await expect(chat.locator(".msg-bot").first()).toContainText("on Telegram");
@@ -485,7 +485,7 @@ test("the app never throws while chatting", async ({ page }) => {
   await fakeApi(page);
   await page.goto("/accounting");
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
+  const chat = page.getByRole("dialog", { name: "Prime" });
   for (const message of ["one", "two"]) {
     await chat.getByLabel("Message").fill(message);
     await chat.getByRole("button", { name: "Send" }).click();
@@ -1047,7 +1047,7 @@ test("the Nexus mark sits in the middle of the bar on a phone, in the rail on a 
     await expect(ask.locator("svg.nexus-mark")).toHaveCount(1);
   }
   await ask.click();
-  await expect(page.getByRole("dialog", { name: "Chat" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Prime" })).toBeVisible();
 });
 
 test("merge one category into another from Settings", async ({ page }) => {
@@ -1159,7 +1159,7 @@ test("a suggested question in the empty chat sends it", async ({ page }) => {
   await fakeApi(page);
   await page.goto("/");
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
+  const chat = page.getByRole("dialog", { name: "Prime" });
   await chat.getByRole("group", { name: "Suggestions" }).getByRole("button").first().click();
   await expect(chat.locator(".msg-user").first()).toHaveText("How's my dining budget?");
 });
@@ -1170,7 +1170,7 @@ test("home has no ask panel or typing box; the Nexus button opens the chat", asy
   await expect(page.getByRole("region", { name: "Just ask Nexus" })).toHaveCount(0);
   await expect(page.locator("#ask-input, .ask-input")).toHaveCount(0);
   await openChat(page);
-  await expect(page.getByRole("dialog", { name: "Chat" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Prime" })).toBeVisible();
 });
 
 test("departments have their own pages, and old links still work", async ({ page, isMobile }) => {
@@ -2129,7 +2129,7 @@ test("where to next hands a place and a time to Nexus to research", async ({ pag
   const where = page.getByRole("region", { name: "Where to next?" });
   await where.getByLabel("Where and when").fill("Hokkaido in February");
   await where.getByRole("button", { name: "Research it" }).click();
-  const chat = page.getByRole("dialog", { name: "Chat" });
+  const chat = page.getByRole("dialog", { name: "Prime" });
   await expect(chat.locator(".msg-user").last()).toHaveText("I'm thinking of a trip: Hokkaido in February. Can you research it?");
 });
 
@@ -4283,15 +4283,15 @@ test("a voice note in the chat is sent and answered like a typed message", async
   const state = await fakeApi(page);
   await page.goto("/accounting");
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
+  const chat = page.getByRole("dialog", { name: "Prime" });
   // The mic stands where Send does while the box is empty.
   await expect(chat.getByRole("button", { name: "Send" })).toHaveCount(0);
-  await chat.getByRole("button", { name: "Record a voice note" }).click();
+  await chat.getByRole("button", { name: "Talk to Prime" }).click();
   await expect(chat.getByRole("status").filter({ hasText: "Recording" })).toBeVisible();
   await expect(chat.getByLabel("Message")).toBeDisabled();
   await expect(chat.getByRole("button", { name: "Cancel recording" })).toBeVisible();
   await expect(chat.getByText(/^0:0[1-9]$/)).toBeVisible(); // the timer is running
-  await chat.getByRole("button", { name: "Stop and send" }).click();
+  await chat.getByRole("button", { name: "Stop", exact: true }).click();
 
   await expect(chat.locator(".msg-user").last()).toHaveText("🎙 Voice note…");
   await expect(chat.locator(".msg-bot").first()).toContainText("Delete 2026-09-27");
@@ -4311,13 +4311,13 @@ test("a voice note that is too long is refused in the server's words", async ({ 
   const state = await fakeApi(page, { voiceFails: 413 });
   await page.goto("/accounting");
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
-  await chat.getByRole("button", { name: "Record a voice note" }).click();
-  await chat.getByRole("button", { name: "Stop and send" }).click();
+  const chat = page.getByRole("dialog", { name: "Prime" });
+  await chat.getByRole("button", { name: "Talk to Prime" }).click();
+  await chat.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(chat.getByRole("alert")).toHaveText("That's too long — keep voice notes under 2 minutes.");
   await expect(chat.getByText("🎙 Voice note…")).toHaveCount(0);
   expect(state.voiceSent).toHaveLength(1);
-  await expect(chat.getByRole("button", { name: "Record a voice note" })).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Talk to Prime" })).toBeVisible();
 });
 
 test("cancelling a recording sends nothing", async ({ page }) => {
@@ -4325,10 +4325,10 @@ test("cancelling a recording sends nothing", async ({ page }) => {
   const state = await fakeApi(page);
   await page.goto("/accounting");
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
-  await chat.getByRole("button", { name: "Record a voice note" }).click();
+  const chat = page.getByRole("dialog", { name: "Prime" });
+  await chat.getByRole("button", { name: "Talk to Prime" }).click();
   await chat.getByRole("button", { name: "Cancel recording" }).click();
-  await expect(chat.getByRole("button", { name: "Record a voice note" })).toBeVisible();
+  await expect(chat.getByRole("button", { name: "Talk to Prime" })).toBeVisible();
   expect(state.voiceSent).toHaveLength(0);
   expect(await page.evaluate(() => (window as unknown as { __recording: { on: boolean } }).__recording.on)).toBe(false);
 });
@@ -4338,8 +4338,8 @@ test("without a microphone the chat says so and still types", async ({ page }) =
   await fakeApi(page);
   await page.goto("/accounting");
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
-  const mic = chat.getByRole("button", { name: "Record a voice note" });
+  const chat = page.getByRole("dialog", { name: "Prime" });
+  const mic = chat.getByRole("button", { name: "Talk to Prime" });
   await expect(mic).toHaveAttribute("aria-disabled", "true");
   await mic.click({ force: true }); // aria-disabled, not disabled: a tap still explains
   await expect(chat.getByText("Mic isn't available here — send a voice note in the Telegram chat instead.")).toBeVisible();
