@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type { PanelEvent } from "../panels/types";
+import type { ViewEvent } from "../panels/types";
 import { PanelStageProvider, usePanelStageContext, type PanelStage as Stage } from "../panels/usePanelStage";
 import { mockApi } from "../testing";
 import { PanelStage } from "./PanelStage";
@@ -29,11 +29,11 @@ const tripDetail = (role: "owner" | "member") => ({
   spending: role === "owner" ? { spent: sgd(900), left: sgd(2100), percent: 30, before: sgd(0), today: null, per_day: sgd(180), per_day_left: null, categories: [{ name: "Food", planned: null, spent: sgd(400) }], unconverted: 0 } : null,
 });
 
-const event = (over: Partial<PanelEvent> & Pick<PanelEvent, "kind" | "params" | "panel_id">): PanelEvent =>
-  ({ version: 1, topic: "your dining budget", as_of: "2026-11-15T10:02:00Z", message_id: "m1", ...over }) as PanelEvent;
-const budgets = event({ panel_id: "finance.budgets", kind: "finance.budgets", params: { month: "2026-11" } });
-const month = event({ panel_id: "finance.month_outlook", kind: "finance.month_outlook", params: { month: "2026-11" }, topic: "this month" });
-const trip = event({ panel_id: "travel.trip_budget:5", kind: "travel.trip_budget", params: { trip_id: "5" }, topic: "the Tokyo trip" });
+const event = (over: Partial<ViewEvent> & Pick<ViewEvent, "view" | "params" | "view_id">): ViewEvent =>
+  ({ version: 1, focus: true, summary: null, topic: "your dining budget", as_of: "2026-11-15T10:02:00Z", message_id: "m1", ...over }) as ViewEvent;
+const budgets = event({ view_id: "finance.budgets", view: "finance.budgets", params: { month: "2026-11" } });
+const month = event({ view_id: "finance.month_outlook", view: "finance.month_outlook", params: { month: "2026-11" }, topic: "this month" });
+const trip = event({ view_id: "travel.trip_budget:5", view: "travel.trip_budget", params: { trip_id: "5" }, topic: "the Tokyo trip" });
 
 let stage: Stage;
 function Probe() {
@@ -134,7 +134,7 @@ describe("PanelStage", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Transactions" }));
     expect(stage.state.panels[0].touched).toBe(true);
-    act(() => stage.upsert(event({ panel_id: "finance.budgets", kind: "finance.budgets", params: { month: "2026-10" } })));
+    act(() => stage.upsert(event({ view_id: "finance.budgets", view: "finance.budgets", params: { month: "2026-10" } })));
     expect(stage.state.panels.map((p) => p.id)).toEqual(["finance.budgets", "finance.budgets#2"]);
   });
 
@@ -142,7 +142,7 @@ describe("PanelStage", () => {
     renderStage();
     act(() =>
       stage.upsert(
-        event({ panel_id: "finance.transactions", kind: "finance.transactions", params: { direction: "out", category_id: "c1", start: "2026-11-01", end: "2026-11-30" }, topic: "Dining Out, 1–30 Nov" }),
+        event({ view_id: "finance.transactions", view: "finance.transactions", params: { direction: "out", category_id: "c1", start: "2026-11-01", end: "2026-11-30" }, topic: "Dining Out, 1–30 Nov" }),
       ),
     );
     const card = await screen.findByRole("article", { name: "Transactions" });

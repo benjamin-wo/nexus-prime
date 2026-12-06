@@ -2,8 +2,8 @@
 // doing while the turn runs ("step" events), then the replies, exactly as POST /api/chat gives them.
 // EventSource can't POST or send the CSRF header, so this reads the response body by hand.
 
-import { ApiError, csrfHeader, type ChatHistory, type Reply } from "./api";
-import { parsePanelEvent, type PanelEvent } from "./panels/types";
+import { ApiError, csrfHeader, NETWORK_ERROR_MESSAGE, type ChatHistory, type Reply } from "./api";
+import { parseViewEvent, type ViewEvent } from "./panels/types";
 
 export type ChatStep = { label: string; state: "running" | "done" };
 
@@ -69,14 +69,109 @@ async function refusal(response: Response): Promise<ApiError> {
   return new ApiError(response.status, typeof detail === "string" ? detail : response.statusText);
 }
 
+/** `heard`: what speech to text made of the recording, sent before Prime answers (a spoken turn). */
+export type HeardEvent = { text: string };
+/** `view.close`: a view the turn takes off the canvas. Typed for the canvas; nothing reads it yet. */
+export type ViewCloseEvent = { view_id: string };
+/** `confirm`: a write waiting for the person's yes. Typed for the canvas; nothing reads it yet. */
+export type ConfirmEvent = { confirm_id: string; action: string; summary: string };
+
+/** What to do with each kind of frame while a turn runs. Only `onStep` is needed: a frame with no
+ * handler is read and dropped. */
+export type TurnHandlers = {
+  onStep: (step: ChatStep) => void;
+  onPanel?: (panel: ViewEvent) => void;
+  onHeard?: (heard: HeardEvent) => void;
+  onViewClose?: (close: ViewCloseEvent) => void;
+  onConfirm?: (confirm: ConfirmEvent) => void;
+};
+
+const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
+const strings = (x: unknown, keys: string[]): boolean => isRecord(x) && keys.every((k) => typeof x[k] === "string");
+
+/** The handler call for a side-effect frame (one that isn't the turn's own progress), or null for any other
+ * frame. A malformed one is skipped. */
+function sideEffect(frame: SseFrame, on: TurnHandlers): (() => void) | null {
+  switch (frame.event) {
+    case "view.show":
+      return () => {
+        const panel = parseViewEvent(JSON.parse(frame.data));
+        if (panel) on.onPanel?.(panel);
+      };
+    case "heard":
+      return () => {
+        const data: unknown = JSON.parse(frame.data);
+        if (strings(data, ["text"])) on.onHeard?.({ text: (data as HeardEvent).text });
+      };
+    case "view.close":
+      return () => {
+        const data: unknown = JSON.parse(frame.data);
+        if (strings(data, ["view_id"])) on.onViewClose?.({ view_id: (data as ViewCloseEvent).view_id });
+      };
+    case "confirm":
+      return () => {
+        const data: unknown = JSON.parse(frame.data);
+        if (strings(data, ["confirm_id", "action", "summary"])) {
+          const { confirm_id, action, summary } = data as ConfirmEvent;
+          on.onConfirm?.({ confirm_id, action, summary });
+        }
+      };
+    default:
+      return null;
+  }
+}
+
+/** Follow a turn whose stream has begun (a 200 `text/event-stream` response): calls the handlers as frames
+ * come and resolves with the replies. Rejects with an ApiError for the `error` event and StreamInterrupted
+ * when the stream breaks or ends before the replies. */
+export async function readTurn(response: Response, on: TurnHandlers): Promise<Reply[]> {
+  const started = Date.parse(response.headers.get("Date") ?? "") || Date.now();
+  if (!response.body) throw new StreamInterrupted(started);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const parser = new SseParser();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      for (const frame of parser.push(decoder.decode(value, { stream: true }))) {
+        const effect = sideEffect(frame, on);
+        if (effect) {
+          // A view, a caption or a card is a side effect of the turn: a bad one, or a handler that throws,
+          // must not break the turn.
+          try {
+            effect();
+          } catch {
+            // ignored
+          }
+          continue;
+        }
+        const data: unknown = JSON.parse(frame.data);
+        if (frame.event === "step") on.onStep(data as ChatStep);
+        else if (frame.event === "replies") return data as Reply[];
+        else if (frame.event === "error") {
+          const detail = (data as { detail?: unknown }).detail;
+          throw new ApiError(0, typeof detail === "string" ? detail : "Something went wrong");
+        }
+      }
+    }
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    throw new StreamInterrupted(started);
+  } finally {
+    await reader.cancel().catch(() => undefined);
+  }
+  throw new StreamInterrupted(started);
+}
+
 /** Send `message` and follow the turn. Calls `onStep` as Nexus works and `onPanel` for each valid
- * `panel.upsert` (malformed ones, unknown kinds and unknown versions are ignored), and resolves with the replies.
+ * `view.show` (malformed ones, unknown kinds and unknown versions are ignored), and resolves with the replies.
  * Rejects with StreamNotStarted (send it the usual way), StreamInterrupted (do not send it again;
  * look in the chat history), or an ApiError (the server refused, or the turn failed: show it). */
 export async function streamChat(
   message: string,
   onStep: (step: ChatStep) => void,
-  onPanel?: (panel: PanelEvent) => void,
+  onPanel?: (panel: ViewEvent) => void,
 ): Promise<Reply[]> {
   if (typeof ReadableStream === "undefined") throw new StreamNotStarted();
   let response: Response;
@@ -100,43 +195,35 @@ export async function streamChat(
     await response.body?.cancel().catch(() => undefined);
     throw new StreamNotStarted();
   }
-
   // From here the server is running the turn.
-  const started = Date.parse(response.headers.get("Date") ?? "") || Date.now();
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  const parser = new SseParser();
+  return readTurn(response, { onStep, onPanel });
+}
+
+/** Send a recording (multipart field `audio`, as POST /api/chat/voice takes it) to POST /api/chat/talk and
+ * follow the spoken turn: `heard` first, then the usual frames. There is no other way to send a recording, so
+ * every failure is an error to show: an ApiError (a refusal, with the server's words, or no connection) or
+ * StreamInterrupted (the turn ran; its replies will be in the chat history). */
+export async function streamTalk(audio: Blob, filename: string, on: TurnHandlers): Promise<Reply[]> {
+  const form = new FormData();
+  form.append("audio", audio, filename);
+  let response: Response;
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      for (const frame of parser.push(decoder.decode(value, { stream: true }))) {
-        if (frame.event === "panel.upsert") {
-          // A panel is a side effect of the turn: a bad one, or a handler that throws, must not break the turn.
-          try {
-            const panel = parsePanelEvent(JSON.parse(frame.data));
-            if (panel) onPanel?.(panel);
-          } catch {
-            // ignored
-          }
-          continue;
-        }
-        const data: unknown = JSON.parse(frame.data);
-        if (frame.event === "step") onStep(data as ChatStep);
-        else if (frame.event === "replies") return data as Reply[];
-        else if (frame.event === "error") {
-          const detail = (data as { detail?: unknown }).detail;
-          throw new ApiError(0, typeof detail === "string" ? detail : "Something went wrong");
-        }
-      }
-    }
-  } catch (e) {
-    if (e instanceof ApiError) throw e;
-    throw new StreamInterrupted(started);
-  } finally {
-    await reader.cancel().catch(() => undefined);
+    response = await fetch("/api/chat/talk", {
+      method: "POST",
+      headers: { Accept: "text/event-stream", ...csrfHeader() },
+      credentials: "same-origin",
+      body: form,
+    });
+  } catch {
+    throw new ApiError(0, NETWORK_ERROR_MESSAGE);
   }
-  throw new StreamInterrupted(started);
+  if (!response.ok) throw await refusal(response);
+  const streaming = (response.headers.get("Content-Type") ?? "").startsWith("text/event-stream");
+  if (!streaming || !response.body) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new ApiError(response.status, "Something went wrong");
+  }
+  return readTurn(response, on);
 }
 
 /** How the chat waits for a turn whose stream broke: look at the history this often, this many times. */

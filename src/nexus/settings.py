@@ -28,6 +28,14 @@ class LlmProvider(StrEnum):
 
 DEFAULT_STT_MODEL = "openai/gpt-4o-mini-transcribe"
 DEFAULT_STT_FALLBACK_MODEL = "openai/whisper-large-v3-turbo"
+# OpenRouter refuses speech model slugs without their date suffix. Each model has its own
+# voices, so the fallback carries its own.
+DEFAULT_TTS_MODEL = (
+    "heygen/heygen-voice-1-turbo:free"  # free until 30 Nov 2026; then the fallback speaks
+)
+DEFAULT_TTS_VOICE = "nadine"
+DEFAULT_TTS_FALLBACK_MODEL = "mistralai/voxtral-mini-tts-2603"
+DEFAULT_TTS_FALLBACK_VOICE = "en_paul_neutral"
 
 
 class Settings(BaseSettings):
@@ -62,7 +70,7 @@ class Settings(BaseSettings):
     demo_enabled: bool = False
     trusted_proxy_hops: int = Field(1, ge=0, le=5)
 
-    # --- Domain panels (ADR 0001, prototype): the web chat streams panel.upsert events from
+    # --- Views (ADR 0001/0002, prototype): the web chat streams view.show events from
     # the tools Prime calls, and wide screens show them beside the chat. Off by default. ---
     panels_enabled: bool = False
 
@@ -167,6 +175,15 @@ class Settings(BaseSettings):
     # on). The fallback answers when STT_MODEL fails; blank = no fallback. ---
     stt_model: str = Field(default=DEFAULT_STT_MODEL, min_length=1)
     stt_fallback_model: str | None = DEFAULT_STT_FALLBACK_MODEL
+    # --- Spoken replies (text to speech through OpenRouter, also on with its key). The
+    # fallback answers when TTS_MODEL fails; blank = no fallback. The daily caps count the
+    # characters spoken per user per day (proposals until the listening test). ---
+    tts_model: str = Field(default=DEFAULT_TTS_MODEL, min_length=1)
+    tts_voice: str = Field(default=DEFAULT_TTS_VOICE, min_length=1)
+    tts_fallback_model: str | None = DEFAULT_TTS_FALLBACK_MODEL
+    tts_fallback_voice: str = Field(default=DEFAULT_TTS_FALLBACK_VOICE, min_length=1)
+    tts_daily_characters: int = Field(default=20_000, ge=0)
+    tts_demo_daily_characters: int = Field(default=3_000, ge=0)
     llm_request_timeout_seconds: float = Field(default=30.0, gt=0)
     llm_max_retries: int = Field(default=2, ge=0)
 
@@ -241,6 +258,7 @@ class Settings(BaseSettings):
         "gemini_api_key",
         "openrouter_api_key",
         "stt_fallback_model",
+        "tts_fallback_model",
         "deepseek_api_key",
         "openai_api_key",
         "google_client_id",
@@ -310,6 +328,11 @@ class Settings(BaseSettings):
     @property
     def speech_enabled(self) -> bool:
         """Voice notes need OpenRouter's key; without it they are politely declined."""
+        return self.openrouter_api_key is not None
+
+    @property
+    def speaking_enabled(self) -> bool:
+        """Spoken replies need OpenRouter's key too; without it replies stay text."""
         return self.openrouter_api_key is not None
 
     @property

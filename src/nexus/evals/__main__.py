@@ -10,6 +10,7 @@ never printed. Every case uses made-up data only.
 
     python -m nexus.evals ... --repeat 3            # every case 3 times: pass rates, flaky cases
     python -m nexus.evals compare main.json branch.json   # two result files, side by side
+    python -m nexus.evals --area views --dry-run   # list the cases a run would use; no keys
 
 Web search (the web_search tool) is canned by default: offline, free, the same every time.
 
@@ -36,7 +37,7 @@ from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 
-from nexus.evals.cases import CASES, Case
+from nexus.evals.cases import CASES, Case, expected_views, is_spoken
 from nexus.evals.compare import main as compare_main
 from nexus.evals.live_web import live_lookup, live_settings
 from nexus.evals.runner import CaseResult, Pricing, Summary, run_cases
@@ -151,6 +152,23 @@ def _pick(ids: list[str], areas: list[str]) -> list[Case]:
     return cases
 
 
+def _listing(cases: list[Case]) -> str:
+    """The selected cases, one a line with the views each turn expects, for --dry-run."""
+    lines = []
+    for case in cases:
+        wanted = expected_views(case)
+        parts = []
+        for n, turn in enumerate(case.turns):
+            views = wanted[n]
+            shown = "unscored" if views is None else ", ".join(sorted(views)) or "none"
+            said = " (spoken)" if is_spoken(case, n) else ""
+            text = turn.text or f"[{turn.audio or turn.photo}]"
+            parts.append(f"{text!r}{said} -> {shown}")
+        lines.append(f"{case.id} [{case.area}]: " + " | ".join(parts))
+    lines.append(f"{len(cases)} cases")
+    return "\n".join(lines)
+
+
 def _as_json(result: CaseResult, *, rounds: bool = False) -> dict[str, object]:
     return {
         **({"round": result.round_no} if rounds else {}),
@@ -173,8 +191,14 @@ def _as_json(result: CaseResult, *, rounds: bool = False) -> dict[str, object]:
                 "memory_input_tokens": t.memory_input_tokens,
                 "memory_output_tokens": t.memory_output_tokens,
                 "memory_failed": t.memory_failed,
+                "views": t.views,
+                "expected_views": None if want is None else sorted(want),
+                "present": {"calls": t.present_calls, "refused": t.present_refused},
+                "spoken": None
+                if (said := t.spoken_checks()) is None
+                else {"brief": said[0], "grounded": not said[1], "ungrounded": said[1]},
             }
-            for t in result.turns
+            for t, want in zip(result.turns, expected_views(result.case), strict=False)
         ],
     }
 
@@ -184,7 +208,7 @@ async def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["compare"]:
         return compare_main(argv[1:])
     parser = argparse.ArgumentParser(prog="python -m nexus.evals", description=__doc__)
-    parser.add_argument("--model", action="append", required=True, help="OpenRouter model id")
+    parser.add_argument("--model", action="append", default=[], help="OpenRouter model id")
     parser.add_argument("--case", action="append", default=[], help="case id or id prefix")
     parser.add_argument("--area", action="append", default=[])
     parser.add_argument("--concurrency", type=int, default=4)
@@ -228,7 +252,18 @@ async def main(argv: list[str] | None = None) -> int:
         "time, so 'today' is the day the web is on (the other cases stay on 28 September "
         "2026). Default: a canned answer citing one made-up page",
     )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="list the selected cases and the views each turn expects, then stop (no model, "
+        "database or keys needed)",
+    )
     args = parser.parse_args(argv)
+    if args.dry_run:
+        print(_listing(_pick(args.case, args.area)))
+        return 0
+    if not args.model:
+        parser.error("--model is required")
     reasoning = REASONING[args.reasoning]
 
     api_key = os.environ.get("OPENROUTER_API_KEY")

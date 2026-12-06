@@ -15,6 +15,7 @@ from nexus.infra.db.notification_repository import SqlNotificationRepository
 from nexus.infra.db.planning_repository import SqlJobQueue, SqlPlanningRepository
 from nexus.infra.db.rate_repository import SqlRateRepository
 from nexus.infra.db.runs_repository import SqlRunRepository
+from nexus.infra.db.speech_repository import SqlSpeechRepository
 from nexus.infra.db.statement_repository import SqlStatementRepository
 from nexus.infra.db.trip_repository import SqlTripRepository
 from nexus.infra.db.user_data import SqlUserData
@@ -44,6 +45,7 @@ class SqlUnitOfWork:
         self._web: SqlWebRepository | None = None
         self._external_cache: SqlExternalCacheRepository | None = None
         self._user_data: SqlUserData | None = None
+        self._speech: SqlSpeechRepository | None = None
 
     @property
     def ledger(self) -> SqlLedgerRepository:
@@ -129,6 +131,12 @@ class SqlUnitOfWork:
             raise RuntimeError("unit of work is not active")
         return self._user_data
 
+    @property
+    def speech(self) -> SqlSpeechRepository:
+        if self._speech is None:
+            raise RuntimeError("unit of work is not active")
+        return self._speech
+
     async def __aenter__(self) -> Self:
         if self._used:
             raise RuntimeError("a unit of work can only be used once")
@@ -154,6 +162,7 @@ class SqlUnitOfWork:
         self._web = SqlWebRepository(self._connection)
         self._external_cache = SqlExternalCacheRepository(self._connection)
         self._user_data = SqlUserData(self._connection)
+        self._speech = SqlSpeechRepository(self._connection)
         return self
 
     async def _begin(self) -> None:

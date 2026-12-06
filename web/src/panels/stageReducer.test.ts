@@ -1,39 +1,47 @@
 import { describe, expect, it } from "vitest";
 
 import { initialStageState, MAX_VISIBLE, stageReducer, type StageAction, type StageState } from "./stageReducer";
-import type { PanelEvent } from "./types";
+import type { ViewEvent } from "./types";
 
-const outlook = (month: string, topic = `Outlook ${month}`): PanelEvent => ({
-  panel_id: "finance.month_outlook",
-  kind: "finance.month_outlook",
+const outlook = (month: string, topic = `Outlook ${month}`): ViewEvent => ({
+  view_id: "finance.month_outlook",
+  view: "finance.month_outlook",
   version: 1,
+  focus: true,
+  summary: null,
   params: { month },
   topic,
   as_of: "2026-11-15T10:00:00Z",
   message_id: `m-${month}`,
 });
-const budgets = (month = "2026-11"): PanelEvent => ({
-  panel_id: "finance.budgets",
-  kind: "finance.budgets",
+const budgets = (month = "2026-11"): ViewEvent => ({
+  view_id: "finance.budgets",
+  view: "finance.budgets",
   version: 1,
+  focus: true,
+  summary: null,
   params: { month },
   topic: `Budgets ${month}`,
   as_of: "2026-11-15T10:00:00Z",
   message_id: `m-b-${month}`,
 });
-const transactions = (category = "dining"): PanelEvent => ({
-  panel_id: "finance.transactions",
-  kind: "finance.transactions",
+const transactions = (category = "dining"): ViewEvent => ({
+  view_id: "finance.transactions",
+  view: "finance.transactions",
   version: 1,
+  focus: true,
+  summary: null,
   params: { category },
   topic: `Transactions ${category}`,
   as_of: "2026-11-15T10:00:00Z",
   message_id: `m-${category}`,
 });
-const trip = (id: string): PanelEvent => ({
-  panel_id: `travel.trip_budget:${id}`,
-  kind: "travel.trip_budget",
+const trip = (id: string): ViewEvent => ({
+  view_id: `travel.trip_budget:${id}`,
+  view: "travel.trip_budget",
   version: 1,
+  focus: true,
+  summary: null,
   params: { trip_id: id },
   topic: `Trip ${id}`,
   as_of: "2026-11-15T10:00:00Z",
@@ -41,7 +49,7 @@ const trip = (id: string): PanelEvent => ({
 });
 
 let clock = 0;
-const up = (event: PanelEvent): StageAction => ({ type: "upsert", event, now: ++clock });
+const up = (event: ViewEvent): StageAction => ({ type: "upsert", event, now: ++clock });
 const restore = (id: string): StageAction => ({ type: "restore", id, now: ++clock });
 const run = (...actions: StageAction[]): StageState => actions.reduce(stageReducer, initialStageState);
 
@@ -74,7 +82,7 @@ describe("upsert", () => {
     expect(ids(s)).toEqual(["finance.month_outlook", "finance.month_outlook#2"]);
     expect(get(s, "finance.month_outlook").event.params).toEqual({ month: "2026-11" });
     expect(get(s, "finance.month_outlook#2").event.params).toEqual({ month: "2026-10" });
-    expect(get(s, "finance.month_outlook#2").event.panel_id).toBe("finance.month_outlook");
+    expect(get(s, "finance.month_outlook#2").event.view_id).toBe("finance.month_outlook");
   });
 
   it("a pinned panel is not changed: the new one opens beside it", () => {

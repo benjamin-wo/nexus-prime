@@ -51,6 +51,7 @@ from nexus.application.ports import (
     ForwardingInboxes,
     ReceiptStore,
     SignInMailbox,
+    Speaker,
     SpeechToText,
     StatementPageReader,
 )
@@ -112,6 +113,7 @@ from nexus.infra.search.openrouter_web import OpenRouterWebSearch
 from nexus.infra.search.serpapi import SerpApiClient, SerpApiPrices, SerpApiTravel
 from nexus.infra.search.tavily import TavilyReader, TavilySearch
 from nexus.infra.speech.openrouter import OpenRouterSpeech
+from nexus.infra.speech.openrouter_tts import OpenRouterSpeaker
 from nexus.infra.storage.s3 import S3ReceiptStore
 from nexus.infra.weather.open_meteo import OpenMeteo
 from nexus.jobs import ops_tickets as ops_ticket_job
@@ -153,6 +155,7 @@ class Overrides:
     live_prices: PriceLooker | None = None  # live fares, product prices and flight status
     statement_pages: StatementPageReader | None = None
     speech: SpeechToText | None = None
+    speaker: Speaker | None = None
 
 
 def _receipt_store(settings: Settings, overrides: Overrides) -> ReceiptStore | None:
@@ -262,6 +265,25 @@ def _statement_pages(
     if models.vision is None:
         return None
     return LlmStatementReader(build_screenshot_reader(settings, models.vision))
+
+
+async def _speaker(
+    settings: Settings, overrides: Overrides, stack: AsyncExitStack
+) -> Speaker | None:
+    """Spoken replies through OpenRouter; None without its key (replies stay text)."""
+    if overrides.speaker is not None:
+        return overrides.speaker
+    key = settings.openrouter_api_key
+    if key is None:
+        return None
+    return OpenRouterSpeaker(
+        await stack.enter_async_context(timed_client()),
+        key.get_secret_value(),
+        settings.tts_model,
+        settings.tts_voice,
+        settings.tts_fallback_model,
+        settings.tts_fallback_voice,
+    )
 
 
 async def _weather_source(overrides: Overrides, stack: AsyncExitStack) -> WeatherSource:
@@ -838,6 +860,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
                         weather=weather,
                         scans=_statement_pages(resolved, extra, models),
                         demo=demo,
+                        speaker=await _speaker(resolved, extra, stack),
                     )
                     menu = asyncio.create_task(_set_menu_button(telegram.client, origin))
                     stack.push_async_callback(_finish, menu)

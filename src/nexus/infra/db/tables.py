@@ -1500,6 +1500,19 @@ serp_searches = Table(
     CheckConstraint("searches >= 0", name="not_negative"),
 )
 
+# How many characters of spoken replies each user had each day, for the daily cap per user
+# (``POST /api/speech``): a count, never the text or the audio (migration 0072).
+speech_characters = Table(
+    "speech_characters",
+    metadata,
+    Column("user_id", UUID(as_uuid=True), nullable=False),
+    Column("day", Date, nullable=False),
+    Column("characters", Integer, nullable=False, server_default=text("0")),
+    PrimaryKeyConstraint("user_id", "day"),
+    ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+    CheckConstraint("characters >= 0", name="not_negative"),
+)
+
 # What the app did and how it went, for finding failures and slow spots: kinds,
 # names, timings, status codes and error types, and a keyed hash for the user. Never
 # what anyone said, wrote or spent. Kept 30 days (migration 0040).

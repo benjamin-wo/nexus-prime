@@ -7,8 +7,11 @@ passes a sink to ``AgentService.handle_text``; the graph reports to whichever si
 running turn has (a context variable, so the graph's own state and replies are untouched).
 With no sink, reporting does nothing: Telegram and every other caller never notice.
 
-Panels (ADR 0001) go the same way, on a sink of their own: a tool that answered reports
-the panels it opened, and the graph passes each to ``report_panel`` once the tool is done.
+Views (ADR 0002) go the same way, on a sink of their own: a tool that answered reports
+the views it opened, and the graph passes each to ``report_view`` once the tool is done.
+``present`` (Prime choosing a view) goes the same way, and the turn keeps a note of what it
+has shown (``TurnViews``): the same view twice is sent once, and ``present`` is held to its
+limits. With no view sink (Telegram, or views switched off) there is no note and no view.
 
 A stop request is read the same way: the graph asks ``stop_requested()`` between steps.
 """
@@ -17,10 +20,10 @@ import logging
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, field, replace
+from typing import Any, Literal
 
-from nexus.agent.panels import PanelRef
+from nexus.agent.views import MAX_PRESENTED, ViewRef
 
 log = logging.getLogger(__name__)
 
@@ -36,7 +39,7 @@ class Step:
 
 
 type StepSink = Callable[[Step], Awaitable[None]]
-type PanelSink = Callable[[PanelRef], Awaitable[None]]
+type ViewSink = Callable[[ViewRef], Awaitable[None]]
 
 GENERIC = "Working on it"
 
@@ -148,6 +151,7 @@ LABELS: dict[str, str] = {
     "set_voice": "Changing how I talk",
     "show_voice": "Checking how I talk",
     "load_skill": "Getting ready",
+    "present": "Putting it on screen",
 }
 
 
@@ -156,8 +160,50 @@ def label_for(tool: str) -> str:
     return LABELS.get(tool, GENERIC)
 
 
+@dataclass
+class TurnViews:
+    """What one turn has put on screen so far. ``sent`` is each view id's params, focus and
+    summary as last sent, so a view sent again unchanged is skipped; ``presented`` and
+    ``focused`` count the ``present`` calls that were let through."""
+
+    sent: dict[str, tuple[dict[str, Any], bool, Any]] = field(default_factory=dict)
+    presented: int = 0
+    focused: bool = False
+
+    def claim(self, focus: bool) -> str | None:
+        """Let one more ``present`` through, or say why not (for the model)."""
+        if self.presented >= MAX_PRESENTED:
+            return (
+                f"you've already presented {MAX_PRESENTED} views this turn, the most a turn "
+                "can show. Answer with what is on screen."
+            )
+        if focus and self.focused:
+            return (
+                "a view is already the focus this turn. Present this one with focus false, "
+                "or leave it out."
+            )
+        self.presented += 1
+        self.focused = self.focused or focus
+        return None
+
+    def fresh(self, view: ViewRef) -> ViewRef | None:
+        """The view to send, or None when the turn already sent it as it is. A view
+        presented after a tool opened it keeps the tool's summary (``present`` has no
+        figures of its own); one whose params changed is sent again without it."""
+        before = self.sent.get(view.view_id)
+        if before is not None:
+            params, focus, summary = before
+            if view.summary is None and params == view.query:
+                view = replace(view, summary=summary)
+            if (params, focus, summary) == (view.query, view.focus, view.summary):
+                return None
+        self.sent[view.view_id] = (view.query, view.focus, view.summary)
+        return view
+
+
 _sink: ContextVar[StepSink | None] = ContextVar("turn_step_sink", default=None)
-_panel_sink: ContextVar[PanelSink | None] = ContextVar("turn_panel_sink", default=None)
+_view_sink: ContextVar[ViewSink | None] = ContextVar("turn_view_sink", default=None)
+_turn_views: ContextVar[TurnViews | None] = ContextVar("turn_views", default=None)
 _stop: ContextVar[Callable[[], bool] | None] = ContextVar("turn_stop", default=None)
 
 
@@ -165,19 +211,28 @@ _stop: ContextVar[Callable[[], bool] | None] = ContextVar("turn_stop", default=N
 def watching(
     sink: StepSink | None,
     stop: Callable[[], bool] | None = None,
-    panels: PanelSink | None = None,
+    views: ViewSink | None = None,
 ) -> Iterator[None]:
-    """For the turn run inside: report its steps to ``sink``, its panels to ``panels`` and
+    """For the turn run inside: report its steps to ``sink``, its views to ``views`` and
     ask ``stop`` whether the user wants it ended."""
     steps = _sink.set(sink)
-    shown = _panel_sink.set(panels)
+    shown = _view_sink.set(views)
+    # A mutable note, not a value per node: LangGraph runs each node in a copy of this
+    # context, and the copies must all see (and add to) the same turn's views.
+    noted = _turn_views.set(TurnViews() if views is not None else None)
     stopper = _stop.set(stop)
     try:
         yield
     finally:
         _stop.reset(stopper)
-        _panel_sink.reset(shown)
+        _turn_views.reset(noted)
+        _view_sink.reset(shown)
         _sink.reset(steps)
+
+
+def turn_views() -> TurnViews | None:
+    """The running turn's views so far; None when the turn shows none (no view sink)."""
+    return _turn_views.get()
 
 
 async def report(tool: str, state: StepState) -> None:
@@ -192,15 +247,22 @@ async def report(tool: str, state: StepState) -> None:
         log.exception("could not report a step")
 
 
-async def report_panel(panel: PanelRef) -> None:
-    """Tell the turn's panel sink a tool opened a panel. Never raises, for the same reason."""
-    sink = _panel_sink.get()
+async def report_view(view: ViewRef) -> None:
+    """Tell the turn's view sink a tool opened a view, unless the turn already sent it as
+    it is. Never raises, for the same reason."""
+    sink = _view_sink.get()
     if sink is None:
         return
+    noted = _turn_views.get()
+    if noted is not None:
+        fresh = noted.fresh(view)
+        if fresh is None:
+            return  # already on screen as it is
+        view = fresh
     try:
-        await sink(panel)
+        await sink(view)
     except Exception:
-        log.exception("could not report a panel")
+        log.exception("could not report a view")
 
 
 def stop_requested() -> bool:

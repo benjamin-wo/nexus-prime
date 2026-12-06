@@ -58,6 +58,28 @@ python -m nexus.evals --model deepseek/deepseek-v4.1-flash --area money-math --r
 
 Run the same on main for comparison (the cases are the same; main has neither tool, so expect the tool checks to fail there) and use `compare` as above.
 
+## Views and speech (ADR 0002)
+
+The `views` area (`--area views`, 60 cases) measures the canvas before it exists: which views (the screens beside a reply: month outlook, budgets, transactions, trip budget) a turn opens, and how a spoken reply sounds. The runner records every view a turn opens through the turn's view sink (`handle_text(..., on_view=...)`), so a view opened by a domain tool that answered and one opened by `present` count alike, plus each tool's result text.
+
+**Labels.** A case (for its last turn) or a turn can say `views=` (a tuple of `ViewKind`). Left out, the last turn's views come from the case's expected tools (`calls`, and `used` for a one-turn case) through the catalog's `SURFACING` mapping, live views only; a turn with no label and no expected tools is not scored. `views=()` means correct silence. This applies to every case, so a full run scores the existing cases too (a case expecting only `calculate` or `log_expense` expects silence). Affordability is a planned view, so "can I afford ..." expects the month outlook for now. A wrong view set never fails a case: the figures sit beside the pass rate.
+
+**Cases.** One view per live view (from the answering tool, or stated where either `find_transactions` or `query_ledger` may answer); "show me ..." requests that need no figure; composites ("can I afford a 2,000 trip in March?", a trip and the month together); correct silence (thanks, small talk, a sum, and four writes: no write opens a view in v1); two-turn follow-ups ("and last month?" updates the same kind of view, another switches kind, "great, thanks" goes quiet); and 16 of them again with `spoken=True` (`views-spoken-*`). All on the default seed (28 September 2026).
+
+**Spoken turns** are graded as speech, and these do fail the case:
+
+- `SpokenBrief`: the turn's last reply is at most two sentences and 45 words (a line break ends a sentence, so a list read aloud counts a sentence a line).
+- `SpokenGrounded`: every figure in it (digits, "1.4k", "fourteen hundred", "twenty-five"; dates, times and ordinals are not figures) is in the turn's tool results, the summaries of the views it opened, or the user's own words, allowing rounding as people say it. A figure may be rounded to the precision it is said to and be within 10%: 1,412.50 may be "1,412", "1,400", "1.4k" or "about fourteen hundred", but not "1,500"; 1,950 may be "two thousand", 1,600 may not. Figures the model knows from its money snapshot rather than a tool that turn are ungrounded by this definition.
+
+Until `handle_text` takes `spoken=True` the turn is sent as typed text (the runner passes it once the parameter exists), so a baseline measures how today's replies would sound.
+
+**Figures** (the report's "Views and speech" table, and `views` in the JSON with `--repeat`): view precision, recall and F1, micro (all views of all scored turns pooled) and macro (per view kind, averaged over the kinds expected or opened); exact-set match; correct silence (of the turns that should open nothing, the share that didn't); over-surfacing (turns that opened an unexpected kind) and under-surfacing (turns that missed an expected one); `present` refusals (calls whose result was an error, as a share of `present` calls); spoken brevity and grounding pass rates. With `--repeat N` each is worked out per round and shown as mean with min and max; "n/a" means nothing to count. `compare` prints them for both files side by side. Each turn in the JSON carries `views`, `expected_views`, `present` and `spoken`.
+
+```
+python -m nexus.evals --area views --dry-run      # list the cases and the views each turn expects; no keys
+python -m nexus.evals --model deepseek/deepseek-v4.1-flash --area views --repeat 3
+```
+
 ## Web search in evals
 
 The `web_search` tool works in evals. By default it is **canned**: offline, free and the same every time. Every question gets one short made-up answer that cites a single made-up page (`news.example.com`, dated the eval clock's day) with `[1]`, and `CannedLookup` (`src/nexus/evals/web.py`) remembers each question asked. The `web` area (`--area web`) has 20 cases that need a search (weather, news, exchange rate, prices, MRT status, opening hours, F1, COE, gold, events, visa rules, Changi T5, savings rates, console prices, sunset, PSI, a phone launch, SORA, the Causeway) and 3 that must not search (a percentage, a capital city, compound interest). Each searching case wants a `web_search` call with a key word in the question, at most 2 searches (3 for `web-savings-rates`, which compares rates across banks), and no change to the user's data or trips. The two that ask what a product costs (`web-console-price`, `web-phone-price`) want a `product_prices` call with a key word in its `query` instead (at most 2), since that tool answers shop prices; they still check for source link buttons. The cases that cite a source (`cites=True` in `cases.py`) check two things. The reply text names where it came from, loosely: any of "source", "per ", "according to", "http" or, for the canned page, "example" ("per HardwareZone, 11 May" passes). And the last reply carries at least one source link button (`Case.source_buttons`): a web answer's links come as `src:` reply buttons, not as addresses in the text, so a model that skipped the tool or whose search cited nothing fails here whatever it wrote. The runner keeps each turn's last reply's button data (`TurnLog.buttons`, `TurnLog.source_links`) for this.

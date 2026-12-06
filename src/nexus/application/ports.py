@@ -715,6 +715,24 @@ class SpeechToText(Protocol):
     ) -> Transcript: ...
 
 
+class SpeakError(Exception):
+    """No model could speak the text. The message never holds the text or audio."""
+
+
+@dataclass(frozen=True, slots=True)
+class Speech:
+    """Audio a browser can play as it is: ``audio/mpeg`` or ``audio/wav``."""
+
+    audio: bytes
+    media_type: str
+
+
+class Speaker(Protocol):
+    """Turns a sentence Nexus said into speech. Neither is ever kept."""
+
+    async def speak(self, text: str) -> Speech: ...
+
+
 class MemoryRepository(Protocol):
     """What Nexus remembers. Every call is scoped to one user."""
 
@@ -1173,6 +1191,21 @@ class WebRepository(Protocol):
         ...
 
 
+class SpeechRepository(Protocol):
+    """The characters of spoken replies each user had each day, for the daily cap: a count,
+    never the text or the audio."""
+
+    async def reserve(self, user_id: UUID, day: date, characters: int, daily_cap: int) -> bool:
+        """Count ``characters`` against the user's ``day`` if the total stays within
+        ``daily_cap``; False (nothing counted) if not. Atomic: requests at the same moment
+        never pass the cap together. The caller commits."""
+        ...
+
+    async def release(self, user_id: UUID, day: date, characters: int) -> None:
+        """Give back characters counted for speech that was never made."""
+        ...
+
+
 class ExternalCacheRepository(Protocol):
     """Answers from outside services kept for a while, shared by all users: the key is a
     hash of what was asked and the value only the answer."""
@@ -1236,6 +1269,8 @@ class UnitOfWork(Protocol):
     def external_cache(self) -> ExternalCacheRepository: ...
     @property
     def user_data(self) -> UserDataRepository: ...
+    @property
+    def speech(self) -> SpeechRepository: ...
 
     async def __aenter__(self) -> Self: ...
     async def __aexit__(

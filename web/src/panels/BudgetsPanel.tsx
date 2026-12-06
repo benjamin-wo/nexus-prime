@@ -3,9 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { api, type Budget } from "../api";
 import { PastBudgets } from "../components/PastBudgets";
 import { formatMoney } from "../format";
-import type { PanelEvent } from "./types";
+import type { ViewEvent } from "./types";
 
-type Props = { event: Extract<PanelEvent, { kind: "finance.budgets" }>; timezone?: string };
+type Props = { event: Extract<ViewEvent, { view: "finance.budgets" }>; timezone?: string };
 
 /** Each budget against the month's spending (`GET /api/budgets?month=`), the same call the Budgets tab
  * makes for a past month. */

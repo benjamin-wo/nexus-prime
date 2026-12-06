@@ -3,9 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { api, ApiError, type TripDetail } from "../api";
 import { formatMoney } from "../format";
 import { level } from "../components/PastBudgets";
-import type { PanelEvent } from "./types";
+import type { ViewEvent } from "./types";
 
-type Props = { event: Extract<PanelEvent, { kind: "travel.trip_budget" }> };
+type Props = { event: Extract<ViewEvent, { view: "travel.trip_budget" }> };
 
 export const OWNER_ONLY = "Only the trip's owner can see its money";
 

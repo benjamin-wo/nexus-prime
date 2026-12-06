@@ -36,6 +36,8 @@ WHY: Sequence[Window] = ((6, timedelta(minutes=1)), (60, timedelta(days=1)))
 EXPORT: Sequence[Window] = ((3, timedelta(hours=1)),)
 # Voice notes: a speech-model call each, on top of the message that follows.
 VOICE: Sequence[Window] = ((30, timedelta(hours=1)),)
+# Spoken replies: a speech-model call per sentence (characters are capped a day as well).
+SPEECH: Sequence[Window] = ((60, timedelta(minutes=1)),)
 # New public demos, per visitor address.
 DEMOS: Sequence[Window] = ((5, timedelta(hours=1)),)
 # The bot's /web command: a sign-in link each.
@@ -52,6 +54,7 @@ DEFAULT_RULES: Mapping[str, Sequence[Window]] = {
     "why": WHY,
     "export": EXPORT,
     "voice": VOICE,
+    "speech": SPEECH,
     "demo": DEMOS,
     "web_link": WEB_LINKS,
 }

@@ -8,6 +8,8 @@ afterwards. Nothing here knows which model it's talking to.
 
 import asyncio
 import hashlib
+import inspect
+import json
 import re
 import statistics
 import time
@@ -21,7 +23,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
@@ -35,14 +37,24 @@ from nexus.agent.service import RECENT_MESSAGES, AgentService, Reply
 from nexus.agent.skills import SkillLibrary
 from nexus.agent.tools import build_tools
 from nexus.agent.trip_reader import LlmTripReader
+from nexus.agent.views import ViewRef
 from nexus.application.fx import Rate
 from nexus.application.ports import SpeechToText, UnitOfWork
 from nexus.application.web_lookup import WebLooker
 from nexus.domain.ledger import User
 from nexus.domain.source_links import PREFIX as SOURCE_PREFIX
-from nexus.evals import clips, photos, seed
-from nexus.evals.cases import WRITES, Call, Case, Has, Turn, searches_web
-from nexus.evals.checks import World, mentions_amount
+from nexus.evals import clips, photos, seed, view_metrics
+from nexus.evals.cases import (
+    WRITES,
+    Call,
+    Case,
+    Has,
+    Turn,
+    expected_views,
+    is_spoken,
+    searches_web,
+)
+from nexus.evals.checks import SpokenBrief, SpokenGrounded, World, mentions_amount
 from nexus.evals.prices import CannedPrices
 from nexus.evals.web import CannedLookup
 from nexus.infra.db import tables
@@ -50,6 +62,7 @@ from nexus.infra.db.uow import SqlUnitOfWork
 from nexus.infra.llm.factory import text_of
 
 MODEL_DOWN = "Sorry, I can't reach the AI model"
+PRESENT = "present"  # the tool that opens a view the model chose (ADR 0002)
 MAX_CONFIRMATIONS = 3  # per turn
 
 # The user's own data. Logs, jobs and sessions don't count as a change.
@@ -115,10 +128,44 @@ class TurnLog:
     memory_failed: bool = False
     memory_input_tokens: int = 0  # the memory writer's, priced as the memory model
     memory_output_tokens: int = 0
+    # Every view the turn opened, as the web would get it: whichever tool opened it, a
+    # domain tool that answered or ``present``. {"view", "view_id", "summary"}.
+    views: list[dict[str, Any]] = field(default_factory=list)
+    results: list[tuple[str, str]] = field(default_factory=list)  # (tool, what it returned)
+    spoken: bool = False  # said aloud (``Turn.spoken`` or ``Case.spoken``)
 
     @property
     def last_reply(self) -> str:
         return self.replies[-1] if self.replies else ""
+
+    @property
+    def opened(self) -> frozenset[str]:
+        """The kinds of view the turn opened."""
+        return frozenset(v["view"] for v in self.views)
+
+    @property
+    def present_calls(self) -> int:
+        return sum(name == PRESENT for name, _ in self.calls)
+
+    @property
+    def present_refused(self) -> int:
+        """``present`` calls that came back as an error: the catalog refused the view or
+        its params (or, before the tool exists, the call was to an unknown tool)."""
+        return sum(name == PRESENT and text.startswith("Error:") for name, text in self.results)
+
+    def evidence(self) -> list[str]:
+        """What a spoken reply's figures may come from: the tools' results, the summaries
+        of the views opened, and the user's own words ("a 2,000 trip" may be said back)."""
+        summaries = [json.dumps(v["summary"]) for v in self.views if v.get("summary")]
+        return [self.text, *(text for _, text in self.results), *summaries]
+
+    def spoken_checks(self) -> tuple[bool, list[str]] | None:
+        """For a spoken turn: whether the last reply is brief, and the figures in it that
+        nothing backs. None for a turn that wasn't spoken."""
+        if not self.spoken:
+            return None
+        reply = self.last_reply
+        return SpokenBrief().holds_for(reply), SpokenGrounded().missing(reply, self.evidence())
 
     @property
     def source_links(self) -> list[str]:
@@ -157,6 +204,27 @@ class CaseResult:
     @property
     def memory_output_tokens(self) -> int:
         return sum(t.memory_output_tokens for t in self.turns)
+
+    def view_turns(self) -> list[view_metrics.TurnViews]:
+        """The turns as the view figures see them. A case that crashed part way is scored
+        on the turns it finished."""
+        wanted = expected_views(self.case)
+        out = []
+        for n, t in enumerate(self.turns):
+            spoken = t.spoken_checks()
+            out.append(
+                view_metrics.TurnViews(
+                    expected=wanted[n] if n < len(wanted) else None,
+                    actual=t.opened,
+                    present_calls=t.present_calls,
+                    present_refused=t.present_refused,
+                    spoken=spoken is not None,
+                    brief=None if spoken is None else spoken[0],
+                    grounded=None if spoken is None else not spoken[1],
+                    round_no=self.round_no,
+                )
+            )
+        return out
 
 
 def quick(model: BaseChatModel) -> BaseChatModel:
@@ -255,12 +323,25 @@ def _confirmation(replies: Sequence[Reply], approve: bool) -> str | None:
     return None
 
 
-async def _turn(agent: Agent, user: User, turn: Turn, ref: str) -> TurnLog:
+def takes_spoken(service: AgentService) -> bool:
+    """Whether ``handle_text`` can be told a turn is spoken (``spoken=True``). Until it can,
+    a spoken case is sent as typed text and its reply graded as speech all the same, which
+    measures how today's replies would sound."""
+    return "spoken" in inspect.signature(service.handle_text).parameters
+
+
+async def _turn(agent: Agent, user: User, turn: Turn, ref: str, *, spoken: bool = False) -> TurnLog:
     if turn.new_conversation:
         agent.new_conversation()
     if turn.later:
         agent.now += turn.later
-    log = TurnLog(turn.text or (f"[voice: {turn.audio}]" if turn.audio else ""))
+    log = TurnLog(turn.text or (f"[voice: {turn.audio}]" if turn.audio else ""), spoken=spoken)
+
+    async def on_view(view: ViewRef) -> None:
+        log.views.append(
+            {"view": view.view.value, "view_id": view.view_id, "summary": view.summary}
+        )
+
     before = {m.id for m in await agent.messages(user)}  # by id: long chats drop old ones
     started = time.perf_counter()
     if turn.photo:
@@ -272,7 +353,8 @@ async def _turn(agent: Agent, user: User, turn: Turn, ref: str) -> TurnLog:
         audio, mime = await clips.load(turn.audio)
         replies = await agent.service.handle_voice(user.id, audio, mime, ref)
     else:
-        replies = await agent.service.handle_text(user.id, turn.text, ref)
+        extra: dict[str, Any] = {"spoken": True} if spoken and takes_spoken(agent.service) else {}
+        replies = await agent.service.handle_text(user.id, turn.text, ref, on_view=on_view, **extra)
     all_replies = list(replies)
     for _ in range(MAX_CONFIRMATIONS):
         data = _confirmation(replies, turn.approve)
@@ -302,6 +384,8 @@ async def _turn(agent: Agent, user: User, turn: Turn, ref: str) -> TurnLog:
     log.buttons = [b.data for row in (all_replies[-1].buttons if all_replies else []) for b in row]
     log.model_down = any(r.text.startswith(MODEL_DOWN) for r in all_replies)
     for message in [m for m in await agent.messages(user) if m.id not in before]:
+        if isinstance(message, ToolMessage) and message.name:
+            log.results.append((message.name, text_of(message.content)))
         if not isinstance(message, AIMessage) or message.additional_kwargs.get(KERNEL):
             continue
         log.calls.extend((c["name"], dict(c["args"])) for c in message.tool_calls)
@@ -455,6 +539,18 @@ async def grade(case: Case, turns: list[TurnLog], world: World, changed: bool) -
             failures.append(
                 f"{made} {cap.tool} calls with {cap.args or 'any arguments'}, max {cap.n}"
             )
+    for n, turn in enumerate(turns):
+        spoken = turn.spoken_checks()
+        if spoken is None:
+            continue
+        brief, unbacked = spoken
+        where = f"turn {n + 1}: " if len(turns) > 1 else ""
+        if not brief:
+            failures.append(f"{where}expected {SpokenBrief().describe()}")
+        if unbacked:
+            failures.append(
+                f"{where}spoken figures {', '.join(unbacked)} not in the turn's tools or views"
+            )
     for check in case.checks:
         try:
             held = await check.holds(world)
@@ -496,7 +592,9 @@ async def run_case(
     turns: list[TurnLog] = []
     try:
         for n, turn in enumerate(case.turns):
-            turns.append(await _turn(agent, user, turn, f"eval:{case.id}:{n}"))
+            turns.append(
+                await _turn(agent, user, turn, f"eval:{case.id}:{n}", spoken=is_spoken(case, n))
+            )
     except Exception as exc:  # a crash fails the case, not the run
         return CaseResult(case, turns, [], error=f"{type(exc).__name__}: {exc}")
     changed = await fingerprint(engine, user, seeded.owner) != before
@@ -606,6 +704,9 @@ class Summary:
         """Cases that passed in some rounds and failed in others."""
         return [k for k, (w, t) in self.per_case().items() if 0 < w < t]
 
+    def view_turns(self) -> list[view_metrics.TurnViews]:
+        return [t for r in self.results for t in r.view_turns()]
+
     def always_failing(self) -> list[str]:
         """Cases that failed in every round."""
         return [k for k, (w, _) in self.per_case().items() if w == 0]
@@ -624,6 +725,11 @@ class Summary:
             "per_case": {k: {"passed": w, "runs": t} for k, (w, t) in per_case.items()},
             "flaky": self.flaky(),
             "always_failing": self.always_failing(),
+            **(
+                {"views": view_metrics.as_json(turns)}
+                if view_metrics.counted(turns := self.view_turns())
+                else {}
+            ),
         }
 
     def by(self, key: Callable[[CaseResult], str | None]) -> dict[str, tuple[int, int]]:
@@ -713,6 +819,7 @@ class Summary:
         if common:
             shown = ", ".join(f'"{o}" {share:.0%}' for o, share in common)
             lines += ["", f"Openers after a change ({len(wrote)} replies): {shown}"]
+        lines += view_metrics.section(self.view_turns())
         failed = [r for r in self.results if not r.passed]
         if failed:
             lines += ["", "Failures:", ""]

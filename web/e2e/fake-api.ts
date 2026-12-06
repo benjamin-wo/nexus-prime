@@ -3458,8 +3458,8 @@ export async function fakeApi(
       const panelFrames = (): string => {
         if (!panels) return "";
         const month = (today ?? new Date().toISOString().slice(0, 10)).slice(0, 7);
-        const open = (kind: string, panel_id: string, params: unknown, topic: string) =>
-          `event: panel.upsert\ndata: ${JSON.stringify({ panel_id, kind, version: 1, params, topic, as_of: new Date().toISOString(), message_id: `m${state.chatSent.length}` })}\n\n`;
+        const open = (view: string, view_id: string, params: unknown, topic: string) =>
+          `event: view.show\ndata: ${JSON.stringify({ view_id, view, version: 1, params, focus: true, topic, as_of: new Date().toISOString(), summary: null, message_id: `m${state.chatSent.length}` })}\n\n`;
         let frames = "";
         if (/budget/i.test(asked)) frames += open("finance.budgets", "finance.budgets", { month }, "your budgets");
         if (/outlook|afford|month/i.test(asked)) frames += open("finance.month_outlook", "finance.month_outlook", { month }, "how this month ends");

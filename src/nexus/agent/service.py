@@ -41,7 +41,7 @@ from nexus.agent.image_look import (
     route,
 )
 from nexus.agent.ops_timing import TurnTimer
-from nexus.agent.progress import PanelSink, StepSink
+from nexus.agent.progress import StepSink, ViewSink
 from nexus.agent.receipts import ReceiptDraft, ReceiptReader, ReceiptTextReader, caption_date
 from nexus.agent.tools import UowFactory
 from nexus.agent.trip_reader import TripReader, drafts
@@ -110,6 +110,15 @@ class Picture:
 class Reply:
     text: str
     buttons: list[list[Button]] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class Heard:
+    """A recording as words, for a spoken turn: what it said (card numbers cut down to
+    their last four, as they are everywhere), and whether one was."""
+
+    text: str
+    card_hidden: bool = False
 
 
 UNDO = Button("Undo", "act:undo")
@@ -392,11 +401,13 @@ class AgentService:
         actor: UserId,
         payload: Any,
         on_step: StepSink | None = None,
-        on_panel: PanelSink | None = None,
+        on_view: ViewSink | None = None,
+        *,
+        spoken: bool = False,
     ) -> list[Reply]:
         # A turn is chat unless a voice note, photo or PDF started it.
         with costs.scope("chat", user=actor, keep=True):
-            return await self._run_turn(actor, payload, on_step, on_panel)
+            return await self._run_turn(actor, payload, on_step, on_view, spoken=spoken)
 
     def request_stop(self, actor: UserId) -> None:
         """Ask for the user's running turn to end at its next step. A model call already
@@ -412,18 +423,26 @@ class AgentService:
         actor: UserId,
         payload: Any,
         on_step: StepSink | None = None,
-        on_panel: PanelSink | None = None,
+        on_view: ViewSink | None = None,
+        *,
+        spoken: bool = False,
     ) -> list[Reply]:
         await voice_cases.load(self._uow(), actor)  # in the user's turn, so not before the lock
         config = self._config(actor)
+        # For this run only, not the thread's state: the next turn is typed unless it says
+        # otherwise, and a confirmation resumed later is answered as text.
+        run_config: RunnableConfig = {
+            **config,
+            "configurable": {**config["configurable"], "spoken": spoken},
+        }
         # By id, not position: a long conversation drops its oldest messages mid-turn.
         seen = {m.id for m in (await self._graph.aget_state(config)).values.get("messages", [])}
         started = clock.monotonic()
         timer = TurnTimer(self._primary_model)
         self._stops.discard(actor)  # a Stop from before this turn started isn't for it
         try:
-            with progress.watching(on_step, lambda: actor in self._stops, on_panel):
-                await self._graph.ainvoke(payload, {**config, "callbacks": [timer]})
+            with progress.watching(on_step, lambda: actor in self._stops, on_view):
+                await self._graph.ainvoke(payload, {**run_config, "callbacks": [timer]})
         except Exception as exc:
             _record_turn(clock.monotonic() - started, [], timer, error=type(exc).__name__)
             raise
@@ -549,17 +568,21 @@ class AgentService:
         text: str,
         ref: str,
         on_step: StepSink | None = None,
-        on_panel: PanelSink | None = None,
+        on_view: ViewSink | None = None,
+        *,
+        spoken: bool = False,
     ) -> list[Reply]:
         """``on_step``, if given, is told as each tool starts and finishes (a short label,
-        see ``progress``); ``on_panel``, as each tool that answered opens a panel (see
-        ``panels``). The replies are the same with or without them."""
+        see ``progress``); ``on_view``, as each tool that answered opens a view (see
+        ``views``). The replies are the same with or without them. ``spoken``: the user
+        talked and will hear the reply (the web talk loop, ADR 0002), so it is shaped for
+        the ear; a Telegram voice note is read, so it is not a spoken turn."""
         text, hid = _hidden(text)
         refusal = await self._demo_refusal(actor, Use.MESSAGE)
         replies = (
             [Reply(refusal)]
             if refusal
-            else await self._handle_text(actor, text, ref, on_step, on_panel)
+            else await self._handle_text(actor, text, ref, on_step, on_view, spoken=spoken)
         )
         replies = _noted(replies, hid)
         await self._keep(actor, text, replies, ref)
@@ -571,7 +594,9 @@ class AgentService:
         text: str,
         ref: str,
         on_step: StepSink | None = None,
-        on_panel: PanelSink | None = None,
+        on_view: ViewSink | None = None,
+        *,
+        spoken: bool = False,
     ) -> list[Reply]:
         if self._over_limit(actor):
             return [Reply(SLOW_DOWN)]
@@ -583,13 +608,81 @@ class AgentService:
             message = HumanMessage(
                 content=text, additional_kwargs={REF: ref, SENT_AT: self._sent()}
             )
-            replies = await self._run(actor, {"messages": [message]}, on_step, on_panel)
+            replies = await self._run(
+                actor, {"messages": [message]}, on_step, on_view, spoken=spoken
+            )
             await self._remember(actor, ref)
             return replies
 
     @property
     def hears_voice(self) -> bool:
         return self._speech is not None
+
+    async def _hear(self, actor: UserId, audio: bytes, mime: str) -> str | Reply:
+        """What a recording says, tidied as typed text would be, or the reply to give
+        instead (not set up, a type or size that is refused, a demo past its allowance, a
+        failed or empty transcription). Raises RateLimited past 30 notes an hour. The one
+        place a recording is checked and transcribed, for voice notes and spoken turns
+        alike. The audio is never kept or logged."""
+        speech = self._speech
+        if speech is None:
+            return Reply(speech_rules.NOT_SET_UP)
+        audio_format = speech_rules.audio_format(mime)
+        if audio_format is None:
+            return Reply(speech_rules.UNSUPPORTED)
+        if len(audio) > speech_rules.MAX_BYTES:
+            return Reply(speech_rules.TOO_LONG)
+        refusal = await self._demo_refusal(actor, Use.VOICE)
+        if refusal:
+            return Reply(refusal)
+        if self._limiter is not None and not self._limiter.allow("voice", actor):
+            raise RateLimited(TOO_MANY_VOICE_NOTES)
+        names = await known_people(self._uow(), actor)  # helps the model spell them
+        try:
+            heard = await speech.transcribe(audio, audio_format, names)
+        except SpeechError as exc:
+            log.warning("could not transcribe a voice note: %s", exc)
+            return Reply(NOT_HEARD)
+        finally:
+            del audio  # nothing after this needs the recording
+        user = await get_user(self._uow(), actor)
+        transcript = tidy_transcript(heard.text, user.home_currency)
+        return transcript or Reply(speech_rules.UNCLEAR)
+
+    @as_actor
+    @in_voice
+    @costs.as_feature("voice")
+    async def hear_voice(self, actor: UserId, audio: bytes, mime: str) -> Heard | Reply:
+        """The first half of a spoken turn (the web talk loop): the recording as words, with
+        the same checks, allowances and wordings as a voice note, or the reply that says
+        why not. Raises RateLimited past 30 notes an hour. No turn runs here."""
+        heard = await self._hear(actor, audio, mime)
+        if isinstance(heard, Reply):
+            return heard
+        # After tidying, which would read a lone "1111" in a spending sentence as 11.11.
+        text, hid = _hidden(heard)
+        return Heard(text, hid)
+
+    @as_actor
+    @in_voice
+    @costs.as_feature("chat")
+    async def handle_heard(
+        self,
+        actor: UserId,
+        heard: Heard,
+        ref: str,
+        on_step: StepSink | None = None,
+        on_view: ViewSink | None = None,
+    ) -> list[Reply]:
+        """The second half of a spoken turn: what ``hear_voice`` heard, handled as typed
+        words that the user will hear answered (see ``handle_text``'s ``spoken``). Kept in
+        the chat as a voice note's words are, with the mark. The recording was counted as a
+        voice note by ``hear_voice``, so it is not counted again as a message. No
+        ``heard:`` line is added: the web already showed what was heard."""
+        replies = await self._handle_text(actor, heard.text, ref, on_step, on_view, spoken=True)
+        replies = _noted(replies, heard.card_hidden)
+        await self._keep(actor, f"{HEARD_MARK} {heard.text}", replies, ref)
+        return replies
 
     @as_actor
     @in_voice
@@ -602,33 +695,12 @@ class AgentService:
         an image, so nothing is changed from it unless the user then asks. Raises
         RateLimited past 30 notes an hour. The audio is only transcribed: it is never kept
         or logged, and only the text goes on."""
-        speech = self._speech
-        if speech is None:
-            return [Reply(speech_rules.NOT_SET_UP)]
-        audio_format = speech_rules.audio_format(mime)
-        if audio_format is None:
-            return [Reply(speech_rules.UNSUPPORTED)]
-        if len(audio) > speech_rules.MAX_BYTES:
-            return [Reply(speech_rules.TOO_LONG)]
-        refusal = await self._demo_refusal(actor, Use.VOICE)
-        if refusal:
-            return [Reply(refusal)]
-        if self._limiter is not None and not self._limiter.allow("voice", actor):
-            raise RateLimited(TOO_MANY_VOICE_NOTES)
-        names = await known_people(self._uow(), actor)  # helps the model spell them
-        try:
-            heard = await speech.transcribe(audio, audio_format, names)
-        except SpeechError as exc:
-            log.warning("could not transcribe a voice note: %s", exc)
-            return [Reply(NOT_HEARD)]
-        finally:
-            del audio  # nothing after this needs the recording
-        user = await get_user(self._uow(), actor)
-        transcript = tidy_transcript(heard.text, user.home_currency)
-        if not transcript:
-            return [Reply(speech_rules.UNCLEAR)]
+        heard = await self._hear(actor, audio, mime)
+        del audio
+        if isinstance(heard, Reply):
+            return [heard]
         # After tidying, which would read a lone "1111" in a spending sentence as 11.11.
-        transcript, hid = _hidden(transcript)
+        transcript, hid = _hidden(heard)
         if forwarded:
             look = ImageLook(
                 ImageKind.OTHER, None, "A forwarded voice note, written out by speech-to-text",

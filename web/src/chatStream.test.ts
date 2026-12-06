@@ -1,8 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, type ChatHistory } from "./api";
-import { repliesAfter, SseParser, streamChat, StreamInterrupted, StreamNotStarted, type ChatStep } from "./chatStream";
-import type { PanelEvent } from "./panels/types";
+import {
+  repliesAfter,
+  SseParser,
+  streamChat,
+  StreamInterrupted,
+  StreamNotStarted,
+  streamTalk,
+  type ChatStep,
+  type ConfirmEvent,
+  type HeardEvent,
+  type ViewCloseEvent,
+} from "./chatStream";
+import type { ViewEvent } from "./panels/types";
 
 describe("SseParser", () => {
   it("reads whole frames", () => {
@@ -129,32 +140,35 @@ describe("streamChat", () => {
 
 describe("streamChat panels", () => {
   const panel = {
-    panel_id: "finance.month_outlook",
-    kind: "finance.month_outlook",
+    view_id: "finance.month_outlook",
+    view: "finance.month_outlook",
     version: 1,
+    focus: true,
+    summary: null,
     params: { month: "2026-11" },
     topic: "November outlook",
     as_of: "2026-11-15T10:00:00Z",
     message_id: "m1",
   };
 
-  it("passes valid panel.upsert events to onPanel and ignores the rest", async () => {
+  it("passes valid view.show events to onPanel and ignores the rest", async () => {
     const stream = sseBody();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(stream.response);
-    const panels: PanelEvent[] = [];
+    const panels: ViewEvent[] = [];
     const steps: ChatStep[] = [];
     const done = streamChat("outlook", (s) => steps.push(s), (p) => panels.push(p));
-    stream.send(frame("panel.upsert", panel));
-    stream.send(frame("panel.upsert", { ...panel, kind: "finance.nope" }));
-    stream.send(frame("panel.upsert", { ...panel, version: 2 }));
-    stream.send(frame("panel.upsert", { ...panel, params: { month: "soon" } }));
-    stream.send("event: panel.upsert\ndata: {not json\n\n");
-    stream.send(frame("panel.upsert", "nope"));
-    stream.send(frame("panel.upsert", { ...panel, panel_id: "finance.budgets", kind: "finance.budgets" }));
+    stream.send(frame("view.show", panel));
+    stream.send(frame("view.show", { ...panel, view: "finance.nope" }));
+    stream.send(frame("view.show", { ...panel, version: 2 }));
+    stream.send(frame("view.show", { ...panel, params: { month: "soon" } }));
+    stream.send("event: view.show\ndata: {not json\n\n");
+    stream.send(frame("view.show", "nope"));
+    stream.send(frame("panel.upsert", panel)); // the old event name: no longer read
+    stream.send(frame("view.show", { ...panel, view_id: "finance.budgets", view: "finance.budgets" }));
     stream.send(frame("step", { label: "Working", state: "running" }));
     stream.send(frame("replies", [{ text: "Done.", buttons: [] }]));
     expect(await done).toEqual([{ text: "Done.", buttons: [] }]);
-    expect(panels.map((p) => p.panel_id)).toEqual(["finance.month_outlook", "finance.budgets"]);
+    expect(panels.map((p) => p.view_id)).toEqual(["finance.month_outlook", "finance.budgets"]);
     expect(steps).toHaveLength(1);
   });
 
@@ -162,7 +176,7 @@ describe("streamChat panels", () => {
     const quiet = sseBody();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(quiet.response);
     const first = streamChat("outlook", () => {});
-    quiet.send(frame("panel.upsert", panel) + frame("replies", []));
+    quiet.send(frame("view.show", panel) + frame("replies", []));
     expect(await first).toEqual([]);
 
     const loud = sseBody();
@@ -170,8 +184,96 @@ describe("streamChat panels", () => {
     const second = streamChat("outlook", () => {}, () => {
       throw new Error("ui bug");
     });
-    loud.send(frame("panel.upsert", panel) + frame("replies", []));
+    loud.send(frame("view.show", panel) + frame("replies", []));
     expect(await second).toEqual([]);
+  });
+});
+
+describe("streamChat with spoken-turn events", () => {
+  it("reads heard, view.close and confirm without changing anything for a caller that doesn't ask", async () => {
+    const stream = sseBody();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(stream.response);
+    const steps: ChatStep[] = [];
+    const done = streamChat("hi", (s) => steps.push(s));
+    stream.send(frame("heard", { text: "hi" }));
+    stream.send(frame("view.close", { view_id: "finance.budgets" }));
+    stream.send(frame("confirm", { confirm_id: "c1", action: "set_budget", summary: "Dining to 400" }));
+    stream.send(frame("step", { label: "Working", state: "running" }));
+    stream.send(frame("replies", [{ text: "Hello.", buttons: [] }]));
+    expect(await done).toEqual([{ text: "Hello.", buttons: [] }]);
+    expect(steps).toHaveLength(1);
+  });
+});
+
+describe("streamTalk", () => {
+  const recording = new Blob(["voice"], { type: "audio/webm" });
+
+  it("sends the recording as form field audio and reports heard first, then the turn", async () => {
+    const stream = sseBody();
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(stream.response);
+    const heard: HeardEvent[] = [];
+    const closed: ViewCloseEvent[] = [];
+    const confirms: ConfirmEvent[] = [];
+    const panels: ViewEvent[] = [];
+    const done = streamTalk(recording, "voice.webm", {
+      onStep: () => {},
+      onHeard: (h) => heard.push(h),
+      onViewClose: (c) => closed.push(c),
+      onConfirm: (c) => confirms.push(c),
+      onPanel: (p) => panels.push(p),
+    });
+    stream.send(frame("heard", { text: "set dining to 400" }));
+    stream.send(frame("heard", { nope: 1 })); // malformed: skipped
+    stream.send(frame("view.close", { view_id: "finance.budgets" }));
+    stream.send(frame("view.close", {}));
+    stream.send(frame("confirm", { confirm_id: "c1", action: "set_budget", summary: "Dining to 400", extra: true }));
+    stream.send(frame("confirm", { confirm_id: "c2" }));
+    stream.send(frame("replies", [{ text: "Set it?", buttons: [] }]));
+    expect(await done).toEqual([{ text: "Set it?", buttons: [] }]);
+    expect(heard).toEqual([{ text: "set dining to 400" }]);
+    expect(closed).toEqual([{ view_id: "finance.budgets" }]);
+    expect(confirms).toEqual([{ confirm_id: "c1", action: "set_budget", summary: "Dining to 400" }]);
+    expect(panels).toEqual([]);
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("/api/chat/talk");
+    expect(init).toMatchObject({ method: "POST", credentials: "same-origin" });
+    const form = init?.body as FormData;
+    expect(form.get("audio")).toBeInstanceOf(Blob);
+    expect((form.get("audio") as File).name).toBe("voice.webm");
+    expect((init?.headers as Record<string, string>)["X-CSRF-Token"]).toBeDefined();
+  });
+
+  it("a throwing handler doesn't break the turn", async () => {
+    const stream = sseBody();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(stream.response);
+    const done = streamTalk(recording, "voice.webm", {
+      onStep: () => {},
+      onHeard: () => {
+        throw new Error("ui bug");
+      },
+    });
+    stream.send(frame("heard", { text: "hi" }) + frame("replies", []));
+    expect(await done).toEqual([]);
+  });
+
+  it("every failure is an error to show: no connection, a refusal, a page that isn't a stream, a broken stream", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+    await expect(streamTalk(recording, "v.webm", { onStep: () => {} })).rejects.toBeInstanceOf(ApiError);
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ detail: "That's too long." }), { status: 413, headers: { "Content-Type": "application/json" } }),
+    );
+    await expect(streamTalk(recording, "v.webm", { onStep: () => {} })).rejects.toMatchObject({ status: 413, message: "That's too long." });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("<html>", { status: 200, headers: { "Content-Type": "text/html" } }));
+    await expect(streamTalk(recording, "v.webm", { onStep: () => {} })).rejects.toBeInstanceOf(ApiError);
+
+    const broken = sseBody();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(broken.response);
+    const turn = streamTalk(recording, "v.webm", { onStep: () => {} });
+    broken.send(frame("heard", { text: "hi" }));
+    broken.fail();
+    await expect(turn).rejects.toBeInstanceOf(StreamInterrupted);
   });
 });
 

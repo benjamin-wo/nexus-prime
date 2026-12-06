@@ -4,12 +4,12 @@
 import { createContext, createElement, useContext, useMemo, useReducer, type ReactNode } from "react";
 
 import { initialStageState, stageReducer, type StageState } from "./stageReducer";
-import type { PanelEvent } from "./types";
+import type { ViewEvent } from "./types";
 
 export type PanelStage = {
   state: StageState;
-  /** A panel.upsert from the chat. */
-  upsert: (event: PanelEvent) => void;
+  /** A view.show from the chat. */
+  upsert: (event: ViewEvent) => void;
   pin: (id: string) => void;
   unpin: (id: string) => void;
   dismiss: (id: string) => void;
@@ -27,7 +27,7 @@ export function usePanelStage(): PanelStage {
   // The actions never change, so a handler that holds one (the chat's stream callback) stays valid.
   const actions = useMemo(
     () => ({
-      upsert: (event: PanelEvent) => dispatch({ type: "upsert", event, now: Date.now() }),
+      upsert: (event: ViewEvent) => dispatch({ type: "upsert", event, now: Date.now() }),
       pin: (id: string) => dispatch({ type: "pin", id }),
       unpin: (id: string) => dispatch({ type: "unpin", id }),
       dismiss: (id: string) => dispatch({ type: "dismiss", id }),

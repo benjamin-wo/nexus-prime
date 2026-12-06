@@ -35,7 +35,7 @@ from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, interrupt
 
-from nexus.agent import kernel, open_items, panels, progress
+from nexus.agent import kernel, open_items, progress, views
 from nexus.agent.confirmation import combine
 from nexus.agent.image_look import acts
 from nexus.agent.open_items import OpenItem
@@ -118,6 +118,10 @@ CORE_TOOLS = (
     "flight_prices",
     "product_prices",
     "flight_status",
+    # Choosing what the web screen shows is part of any answer (ADR 0002). Bound on every
+    # channel, Telegram too, where it does nothing: one tool list for all keeps the cached
+    # prefix shared, and the prompt that tells the model about it is the same for everyone.
+    "present",
     "load_skill",
 )
 SKILL_TURNS = 5
@@ -169,6 +173,29 @@ STYLE_EMOJI = (
     "limit, 🎉 a win); none in questions or bad news. "
 )
 NEUTRAL_STYLE_EMOJI = "Emoji only as the voice block allows, and none in questions or bad news. "
+# When to put a view on the web screen (ADR 0002), in the fixed part of the prompt.
+PRESENT_RULE = (
+    "- The web app has a screen beside the chat. Call present to put a view on it when the "
+    'answer is better seen than read: a "show me ..." request, how a month or the budgets '
+    "stand, or a question with several parts. Not for chit-chat, thanks or confirmations. "
+    "Call the tool that answers first, then present; the figures are in your reply, never "
+    "in present. One view is the focus (the one that answers); any others (at most two) "
+    'get focus false. E.g. "how\'s this month?": month_outlook, then present '
+    'finance.month_outlook with this month. "show me my budgets": list_budgets, then present '
+    'finance.budgets with this month. "can I afford a 2,000 trip in March?": month_outlook '
+    "for March with -2000 as an adjustment, then present finance.month_outlook for March. "
+    "Where there is no screen, present says so: just answer.\n"
+)
+# Appended, only on a spoken turn (the user talked and hears the reply), after everything
+# else, so a typed turn's prompt and its cached prefix are exactly what they were. It sets
+# the reply's shape for the ear; tone is still the voice block's.
+SPOKEN_STYLE = (
+    "This reply will be spoken aloud, and the details are on the screen. Say it in one or "
+    "two short sentences: no lists, bullets, emoji, tables or markdown. Round figures the "
+    'way people say them ("about fourteen hundred", "just under three thousand"), and only '
+    "figures a tool gave you this turn. State facts; never advise on products, investments "
+    "or trades."
+)
 _ID = re.compile(r"\s*\[id [0-9a-f-]{36}\]")
 
 WROTE = "nexus_wrote"
@@ -487,11 +514,12 @@ class AgentGraph:
             zones=self.deps.zones,
         )
 
-    async def _prompt(self, ctx: ToolContext, state: AgentState) -> str:
+    async def _prompt(self, ctx: ToolContext, state: AgentState, *, spoken: bool = False) -> str:
         """The system message. What is the same for every user and every turn comes first (the
         persona, the rules, the skills), up to ``ABOUT_THE_USER``; what is theirs or changes
         follows, most stable first. Providers cache a request only up to its first difference
-        from an earlier one, so the order decides how much of it is cached."""
+        from an earlier one, so the order decides how much of it is cached. A ``spoken`` turn
+        adds the spoken style near the end, so nothing before it changes."""
         local = ctx.now.astimezone(ctx.tz)
         cats = await list_categories(ctx.uow(), ctx.user.id)
         rules = await list_rules(ctx.uow(), ctx.user.id)
@@ -650,8 +678,9 @@ class AgentGraph:
             "in a line "
             "what it is and offer the one useful next step (log the payment, add the bill, "
             "record the income). Never log, record or change anything from an image unless "
-            "the user asks; when they do, use the usual tools, which confirm first.\n\n"
-            "Skills: you start with the core tools. Each skill below lists the tools it "
+            "the user asks; when they do, use the usual tools, which confirm first.\n"
+            + PRESENT_RULE
+            + "\nSkills: you start with the core tools. Each skill below lists the tools it "
             "adds; call load_skill to get them and the skill's instructions, then carry on "
             "in the same turn. Never tell the user something can't be done before loading "
             "the skill that covers it.\n"
@@ -700,6 +729,7 @@ class AgentGraph:
             )
             # It changes every minute, so anything after it would never be cached.
             + f"\n\nNow: {local:%A %Y-%m-%d %H:%M} ({ctx.user.timezone}{home_zone})."
+            + (f"\n\n{SPOKEN_STYLE}" if spoken else "")
             # Last, where a small model still hears it: the voice again, in a line, for any
             # voice but the default (whose prompt ends at the line above, as it always did).
             + (f"\n\n{end}" if (end := state.get("voice_end", "")) else "")
@@ -999,7 +1029,8 @@ class AgentGraph:
                 "Sorry, that's taking too many steps. Could you break it into smaller requests?"
             )
         ctx = await self._context(config)
-        system = await self._prompt(ctx, state)
+        spoken = bool((config.get("configurable") or {}).get("spoken"))
+        system = await self._prompt(ctx, state, spoken=spoken)
         prompt = [SystemMessage(content=system), *_history(state["messages"], ctx.now, ctx.tz)]
         model = self._model(self.offered(state))
         # An empty reply (no text, no tool calls) is a model hiccup: ask once more, in this
@@ -1099,7 +1130,7 @@ class AgentGraph:
                 if "user_id" in call["args"]:
                     log.warning("dropped model-supplied user_id on %s", call["name"])
                 started = time.monotonic()
-                opened: list[panels.PanelRef] = []
+                opened: list[views.ViewRef] = []
                 await progress.report(call["name"], "running")
                 try:
                     result = await run_tool(spec, ctx, dict(call["args"]))
@@ -1114,9 +1145,9 @@ class AgentGraph:
                     refused = content.startswith("Error:")
                     if not refused:
                         name = call["name"]
-                        # Only a tool that answered opens a panel, and only a kind the
-                        # registry gives it.
-                        opened = [p for p in result.panels or [] if panels.opened_by(name, p)]
+                        # Only a tool that answered opens a view, and only a live one the
+                        # catalog gives it.
+                        opened = [v for v in result.views or [] if views.opened_by(name, v)]
                     if not refused and call["name"] in MENU_OF:
                         menu_added = await self._show_in_menu(ctx, MENU_OF[call["name"]])
                     ops.emit(
@@ -1143,8 +1174,8 @@ class AgentGraph:
                         mistakes.tool_error(call["name"], type(exc).__name__, crashed=True)
                     content, wrote, opened = "Error: something went wrong running that.", False, []
                 await progress.report(call["name"], "done")
-                for panel in opened:
-                    await progress.report_panel(panel)
+                for view in opened:
+                    await progress.report_view(view)
             kwargs: dict[str, Any] = {WROTE: wrote}
             if buttons:
                 kwargs[BUTTONS] = [[list(b) for b in row] for row in buttons]

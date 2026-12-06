@@ -3,12 +3,14 @@ import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { PanelStageProvider, useOptionalPanelStage, usePanelStage, usePanelStageContext } from "./usePanelStage";
-import type { PanelEvent } from "./types";
+import type { ViewEvent } from "./types";
 
-const event = (month: string): PanelEvent => ({
-  panel_id: "finance.budgets",
-  kind: "finance.budgets",
+const event = (month: string): ViewEvent => ({
+  view_id: "finance.budgets",
+  view: "finance.budgets",
   version: 1,
+  focus: true,
+  summary: null,
   params: { month },
   topic: "Budgets",
   as_of: "2026-11-15T10:00:00Z",

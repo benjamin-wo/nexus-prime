@@ -66,6 +66,7 @@ EXCLUDED_TABLES: dict[str, str] = {
     "external_cache": "expiring cache of external API answers",
     "web_credits": "monthly search-credit counters, rebuilt by use",
     "serp_searches": "search log kept for rate accounting only",
+    "speech_characters": "spoken-reply character counts kept for the daily cap only",
     "ops_events": "operations telemetry, not user data",
     "model_costs": "LLM spend telemetry, not user data",
     "demo_costs": "demo spend telemetry, not user data",

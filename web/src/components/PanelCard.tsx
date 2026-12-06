@@ -11,7 +11,7 @@ import type { PanelEntry } from "../panels/stageReducer";
 import { TransactionsHeadline, TransactionsPanel } from "../panels/TransactionsPanel";
 import { TripBudgetHeadline, TripBudgetPanel, useTripDetail } from "../panels/TripBudgetPanel";
 import type { PanelStage } from "../panels/usePanelStage";
-import type { PanelEvent } from "../panels/types";
+import type { ViewEvent } from "../panels/types";
 
 /** The user's own time zone, once /me is known (the stage only shows for a signed-in user). */
 export function useTimezone(): string | undefined {
@@ -20,10 +20,10 @@ export function useTimezone(): string | undefined {
 
 /** The query in plain words: "Transactions: money out, in Dining, 1 Oct to 31 Oct". Names a category or a
  * trip once their own queries (the ones the tabs make) have answered. */
-function QueryLine({ event }: { event: PanelEvent }) {
-  const categoryId = event.kind === "finance.transactions" ? event.params.category_id : undefined;
+function QueryLine({ event }: { event: ViewEvent }) {
+  const categoryId = event.view === "finance.transactions" ? event.params.category_id : undefined;
   const categories = useQuery({ queryKey: ["categories", "all"], queryFn: () => api<Category[]>("/categories"), enabled: Boolean(categoryId) });
-  const trip = useTripDetail(event.kind === "travel.trip_budget" ? event.params.trip_id : "", event.kind === "travel.trip_budget");
+  const trip = useTripDetail(event.view === "travel.trip_budget" ? event.params.trip_id : "", event.view === "travel.trip_budget");
   return (
     <>
       {queryWords(event, {
@@ -34,8 +34,8 @@ function QueryLine({ event }: { event: PanelEvent }) {
   );
 }
 
-function Body({ event, timezone }: { event: PanelEvent; timezone?: string }) {
-  switch (event.kind) {
+function Body({ event, timezone }: { event: ViewEvent; timezone?: string }) {
+  switch (event.view) {
     case "finance.month_outlook":
       return <MonthOutlookPanel event={event} />;
     case "finance.budgets":
@@ -47,8 +47,8 @@ function Body({ event, timezone }: { event: PanelEvent; timezone?: string }) {
   }
 }
 
-function Headline({ event }: { event: PanelEvent }) {
-  switch (event.kind) {
+function Headline({ event }: { event: ViewEvent }) {
+  switch (event.view) {
     case "finance.month_outlook":
       return <MonthOutlookHeadline event={event} />;
     case "finance.budgets":
@@ -64,7 +64,7 @@ function Headline({ event }: { event: PanelEvent }) {
  * and close it, and its read-only body. Working in the body marks it touched, so Prime stops replacing it. */
 export function PanelCard({ entry, stage, timezone }: { entry: PanelEntry; stage: PanelStage; timezone?: string }) {
   const { event } = entry;
-  const title = PANEL_TITLES[event.kind];
+  const title = PANEL_TITLES[event.view];
   const titleId = useId();
   const pinned = entry.status === "pinned";
   const touch = () => {

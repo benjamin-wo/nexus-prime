@@ -1,21 +1,21 @@
 // The panel stage's state, as a pure reducer. Prime opens panels (upsert); the person pins, touches,
 // dismisses and restores them. Rules (docs/plans/domain-panels.md, step 2.2):
-//  - the same slot (panel_id) updates an open, unpinned, untouched panel in place, keeping its position;
-//  - a pinned or touched panel is never changed by Prime: the new one opens beside it as `<panel_id>#2`, `#3`...;
+//  - the same slot (view_id) updates an open, unpinned, untouched panel in place, keeping its position;
+//  - a pinned or touched panel is never changed by Prime: the new one opens beside it as `<view_id>#2`, `#3`...;
 //  - a slot the person dismissed is not reopened by an upsert (the newest data is kept in history);
 //    only `restore` reopens it;
 //  - budget: at most one expanded and at most four visible panels. The newest upsert is the expanded one
 //    unless the expanded one is pinned; past four, the oldest unpinned panel goes to history. A panel
 //    pushed out by the budget (not dismissed) is reopened by a later upsert of its slot.
 
-import type { PanelEvent } from "./types";
+import type { ViewEvent } from "./types";
 
 export type PanelStatus = "open" | "pinned" | "dismissed";
 
 export type PanelEntry = {
-  /** Unique on the stage: the event's panel_id, or `<panel_id>#n` for a panel opened beside a pinned or touched one. */
+  /** Unique on the stage: the event's view_id, or `<view_id>#n` for a panel opened beside a pinned or touched one. */
   id: string;
-  event: PanelEvent;
+  event: ViewEvent;
   status: PanelStatus;
   expanded: boolean;
   /** ms; when it opened (or was last restored). Decides which panel the budget pushes out first. */
@@ -41,7 +41,7 @@ export const MAX_HISTORY = 20;
 export const initialStageState: StageState = { panels: [], history: [] };
 
 export type StageAction =
-  | { type: "upsert"; event: PanelEvent; now: number }
+  | { type: "upsert"; event: ViewEvent; now: number }
   | { type: "pin"; id: string }
   | { type: "unpin"; id: string }
   | { type: "dismiss"; id: string }
@@ -51,7 +51,7 @@ export type StageAction =
   | { type: "touch"; id: string }
   | { type: "reset" };
 
-const slotOf = (entry: PanelEntry) => entry.event.panel_id;
+const slotOf = (entry: PanelEntry) => entry.event.view_id;
 const isUpdatable = (entry: PanelEntry) => entry.status === "open" && !entry.touched;
 
 function withHistory(history: PanelEntry[], entry: PanelEntry): PanelEntry[] {
@@ -88,8 +88,8 @@ function nextBesideId(slot: string, state: StageState): string {
   for (let n = 2; ; n++) if (!taken.has(`${slot}#${n}`)) return `${slot}#${n}`;
 }
 
-function upsert(state: StageState, event: PanelEvent, now: number): StageState {
-  const slot = event.panel_id;
+function upsert(state: StageState, event: ViewEvent, now: number): StageState {
+  const slot = event.view_id;
   const sameSlot = state.panels.filter((p) => slotOf(p) === slot);
 
   // 1. An open, unpinned, untouched panel of this slot: update in place.

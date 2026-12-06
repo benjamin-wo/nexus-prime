@@ -17,11 +17,11 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from nexus.agent import panels as panel_cases
-from nexus.agent import price_text
+from nexus.agent import price_text, progress
+from nexus.agent import views as view_cases
 from nexus.agent.confirmation import Ask, entry_text
 from nexus.agent.outlook_text import describe_calculation, describe_outlook
-from nexus.agent.panels import PanelRef
+from nexus.agent.views import ViewRef
 from nexus.application import bills as bill_cases
 from nexus.application import bookings as booking_cases
 from nexus.application import budgets as budget_cases
@@ -179,10 +179,10 @@ class ToolResult:
     buttons: list[list[tuple[str, str]]] | None = None
     # For an expected failure (run_tool): its coarse class, like "NotFound". Never the message.
     error: str | None = None
-    # The panels this answer opens on the web (ADR 0001), from what the tool resolved. Only
-    # a tool that answered sets it, never one that failed; the registry decides which kinds
-    # a tool may open (see ``agent.panels``).
-    panels: list[PanelRef] | None = None
+    # The views this answer opens on the web (ADR 0002), from what the tool resolved. Only
+    # a tool that answered sets it, never one that failed; the catalog decides which views
+    # a tool may open (see ``agent.views``).
+    views: list[ViewRef] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,7 +281,7 @@ async def category_map(ctx: ToolContext) -> dict[UUID, Category]:
 
 
 async def _category_name(ctx: ToolContext, category_id: UUID | None) -> str | None:
-    """The name of a category the tool already resolved, for a panel's caption."""
+    """The name of a category the tool already resolved, for a view's caption."""
     if category_id is None:
         return None
     category = (await category_map(ctx)).get(category_id)
@@ -653,7 +653,7 @@ async def _find(ctx: ToolContext, a: FindArgs) -> ToolResult:
             limit=a.limit,
         ),
     )
-    panel = panel_cases.transactions_panel(
+    view = view_cases.transactions_view(
         today=ctx.today(),
         start=start.date() if start else None,
         end=end.date() - timedelta(days=1) if end else None,
@@ -662,13 +662,14 @@ async def _find(ctx: ToolContext, a: FindArgs) -> ToolResult:
         category_name=await _category_name(ctx, category_id),
         search=a.search,
         include_deleted=a.include_deleted,
+        result=page,
     )
-    shown = [panel] if panel else None
+    shown = [view] if view else None
     if not page.items:
-        return ToolResult("No matching transactions.", panels=shown)
+        return ToolResult("No matching transactions.", views=shown)
     lines = await show_all(ctx, page.items)
     more = f"\n({page.total - len(lines)} more not shown)" if page.total > len(lines) else ""
-    return ToolResult("\n".join(lines) + more, panels=shown)
+    return ToolResult("\n".join(lines) + more, views=shown)
 
 
 class EditArgs(Args):
@@ -972,19 +973,21 @@ async def _query_ledger(ctx: ToolContext, a: QueryArgs) -> ToolResult:
             for g in now.groups:
                 was = earlier.get(g.key.casefold(), zero)
                 lines.append(f"  {g.key}: {was} before, {_change(g.total, was)}")
-    panel = await _ledger_panel(ctx, q)
-    return ToolResult("\n".join(lines), panels=[panel] if panel else None)
+    view = await _ledger_view(ctx, q, now)
+    return ToolResult("\n".join(lines), views=[view] if view else None)
 
 
-async def _ledger_panel(ctx: ToolContext, q: question_cases.LedgerQuestion) -> PanelRef | None:
+async def _ledger_view(
+    ctx: ToolContext, q: question_cases.LedgerQuestion, figures: question_cases.Figures
+) -> ViewRef | None:
     """The transactions behind a question, filtered as the question was. None when the ledger
     page can't show the same rows (a wallet, an amount range or days of the week), since a
-    panel with other rows than the answer is worse than none."""
+    view with other rows than the answer is worse than none."""
     if q.wallet_id or q.from_wallet_id or q.to_wallet_id or q.weekdays:
         return None
     if q.min_amount is not None or q.max_amount is not None:
         return None
-    return panel_cases.transactions_panel(
+    return view_cases.transactions_view(
         today=ctx.today(),
         start=q.start.date(),
         end=q.end.date() - timedelta(days=1),
@@ -994,6 +997,7 @@ async def _ledger_panel(ctx: ToolContext, q: question_cases.LedgerQuestion) -> P
         uncategorized=q.uncategorised,
         search=q.search,
         source=q.source.value if q.source else None,
+        result=figures,
     )
 
 
@@ -2178,7 +2182,8 @@ async def _month_outlook(ctx: ToolContext, a: MonthOutlookArgs) -> ToolResult:
         adjustments=[(x.amount, x.label) for x in a.adjustments],
     )
     return ToolResult(
-        describe_outlook(outlook), panels=[panel_cases.month_outlook_panel(outlook.month)]
+        describe_outlook(outlook),
+        views=[view_cases.month_outlook_view(outlook.month, outlook)],
     )
 
 
@@ -2398,16 +2403,16 @@ async def _set_budget(ctx: ToolContext, a: BudgetArgs) -> ToolResult:
 async def _budgets(ctx: ToolContext, _: NoArgs) -> ToolResult:
     statuses = await budget_cases.budget_statuses(ctx.uow, _rates(ctx), ctx.user, now=ctx.now)
     # The month the figures are for: this one, in the user's own days.
-    panel = [panel_cases.budgets_panel(ctx.today())]
+    shown = [view_cases.budgets_view(ctx.today(), statuses)]
     if not statuses:
-        return ToolResult("No budgets set.", panels=panel)
+        return ToolResult("No budgets set.", views=shown)
     lines = []
     for s in statuses:
         line = f"{s.name}: {s.spent} of {s.budget.limit} this month ({s.percent}%)"
         if s.unconverted:
             line += f"; not counted, no exchange rate: {', '.join(map(str, s.unconverted))}"
         lines.append(line)
-    return ToolResult("\n".join(lines), panels=panel)
+    return ToolResult("\n".join(lines), views=shown)
 
 
 async def _find_budget(ctx: ToolContext, category: str | None) -> UUID:
@@ -2846,6 +2851,7 @@ def _owner(name: str | None) -> str:
 async def _trip_status(ctx: ToolContext, a: TripNameArgs) -> ToolResult:
     found = await _found(ctx, a.trip)
     trip = found.trip
+    money: trip_cases.TripView | None = None
     if found.shared:
         # The plan as a member sees it: nothing is worked out from the owner's ledger.
         plan = await access_cases.plan_view(
@@ -2859,9 +2865,9 @@ async def _trip_status(ctx: ToolContext, a: TripNameArgs) -> ToolResult:
             "(quote it as it is):"
         )
     else:
-        view = await trip_cases.trip_view(ctx.uow, _rates(ctx), ctx.user, trip.id, now=ctx.now)
-        lines = trip_cases.describe_view(view)
-        bookings = view.bookings
+        money = await trip_cases.trip_view(ctx.uow, _rates(ctx), ctx.user, trip.id, now=ctx.now)
+        lines = trip_cases.describe_view(money)
+        bookings = money.bookings
         head = "Trip figures, worked out in code (quote them as they are):"
     watch = [
         f"{day:%a %d %b}: {note.text}"
@@ -2872,9 +2878,11 @@ async def _trip_status(ctx: ToolContext, a: TripNameArgs) -> ToolResult:
     ]
     if watch:
         lines += ["Worth a look on the itinerary (worked out in code):", *watch]
-    # A trip's money is the owner's: a member's answer has none, so it opens no panel.
-    panel = None if found.shared else [panel_cases.trip_budget_panel(trip.id, trip.destination)]
-    return ToolResult(head + "\n" + "\n".join(lines), panels=panel)
+    # A trip's money is the owner's: a member's answer has none, so it opens no view.
+    shown = (
+        None if money is None else [view_cases.trip_budget_view(trip.id, trip.destination, money)]
+    )
+    return ToolResult(head + "\n" + "\n".join(lines), views=shown)
 
 
 class TripExpenseArgs(TripNameArgs):
@@ -4272,6 +4280,51 @@ async def _show_voice(ctx: ToolContext, _: NoArgs) -> ToolResult:
     return ToolResult(f"Voice: {voice.describe()}.")
 
 
+class PresentArgs(Args):
+    view: str = Field(description="The view's name, one of those listed above")
+    params: dict[str, Any] = Field(
+        default_factory=dict,
+        description="What the view is opened with, as listed beside it. Never figures",
+    )
+    focus: bool = Field(
+        True,
+        description="True for the view that answers the question (one a turn); false "
+        "for a supporting view beside it",
+    )
+
+
+async def _present(ctx: ToolContext, a: PresentArgs) -> ToolResult:
+    # Checked first, so a bad call is the model's to fix wherever the turn runs.
+    view = view_cases.resolve(a.view, a.params, today=ctx.today(), focus=a.focus)
+    shown = progress.turn_views()
+    if shown is None:
+        # Telegram, or views switched off: there is no screen. Not an error, so the model
+        # doesn't retry; it just answers in words.
+        return ToolResult("Nothing to show here: this chat has no screen. Answer in words.")
+    refused = shown.claim(a.focus)
+    if refused is not None:
+        raise InvalidInput(refused)
+    where = "as the focus" if a.focus else "beside the focus"
+    return ToolResult(f"On screen {where}: {view.topic}.", views=[view])
+
+
+def _present_description() -> str:
+    """``present``'s description, with the live views from their specs, so a view added to
+    the catalog is offered without editing this."""
+    listed = "\n".join(
+        f"- {spec.name.value}: {spec.description} Params: {view_cases.describe_params(spec)}."
+        for spec in view_cases.live_views()
+    )
+    return (
+        "Put a view on the user's screen beside your reply (the web app only; elsewhere it "
+        "does nothing). The view's figures come from Nexus's own data: pass only which "
+        "view and its params, never amounts. Up to "
+        f"{view_cases.MAX_PRESENTED} views a turn, and only one with focus true. Ids "
+        "(trip_id, category_id) must be ones a tool result gave you; a trip's money opens "
+        "by itself when you call trip_status. Views:\n" + listed
+    )
+
+
 class SkillArgs(Args):
     name: str
 
@@ -4293,7 +4346,7 @@ READ_ONLY = frozenset(
         "find_ideas", "find_places",
         "find_transactions", "list_bills", "list_budgets", "list_categories",
         "list_category_rules", "list_ious", "list_subscriptions", "list_trips", "list_wallets",
-        "list_split_habits", "month_outlook", "show_voice",
+        "list_split_habits", "month_outlook", "present", "show_voice",
         "find_likely_moves", "load_skill",
         "place_info", "plan_record", "query_ledger", "show_dividends", "show_pay_schedule",
         "show_plan", "show_portfolio", "show_watchlist", "spending_summary", "stock_levels",
@@ -5098,6 +5151,7 @@ def build_tools(load_skill: Callable[[str], str]) -> dict[str, ToolSpec]:
             NoArgs,
             _show_voice,
         ),
+        ToolSpec("present", _present_description(), PresentArgs, _present),
         _skill_tool(load_skill),
         ToolSpec(
             "log_receipt_expense",

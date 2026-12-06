@@ -2,7 +2,7 @@
 user's data through the use cases and says, in words, what it looked for."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, time
 from decimal import Decimal, InvalidOperation
@@ -760,3 +760,229 @@ class SharedTripIs:
             and trip.budget is not None
             and trip.budget.amount == Decimal(self.budget)
         )
+
+
+# --- spoken replies -----------------------------------------------------------------------
+# A spoken turn is heard, not read: it has to be short, and every figure in it has to come
+# from something code worked out that turn (ADR 0002, decision 10). These look at the reply
+# text only, so unlike the checks above they don't need the user's data.
+
+SPOKEN_SENTENCES = 2
+SPOKEN_WORDS = 45
+
+# A sentence ends at . ! ? or … followed by a space or the end (closing quotes and brackets
+# allowed), or at a line break: a list read aloud is a sentence a line. "1,412.50" has no
+# space after its point, so a decimal doesn't end one.
+_SENTENCE_END = re.compile(r"[.!?\u2026]+[\"'\u201d\u2019)\]]*(?:\s+|$)|\n+")
+
+
+def sentences(text: str) -> list[str]:
+    """The sentences of a reply, as they would be read out."""
+    return [s.strip() for s in _SENTENCE_END.split(text) if re.search(r"\w", s)]
+
+
+def words(text: str) -> list[str]:
+    """The words of a reply: anything between spaces with a letter or digit in it, so a
+    dash or an emoji isn't a word and "S$1,412.50" is one."""
+    return [w for w in text.split() if re.search(r"\w", w)]
+
+
+@dataclass(frozen=True, slots=True)
+class SpokenBrief:
+    """The reply is short enough to say: at most two sentences and 45 words."""
+
+    max_sentences: int = SPOKEN_SENTENCES
+    max_words: int = SPOKEN_WORDS
+
+    def describe(self) -> str:
+        return (
+            f"a spoken reply of at most {self.max_sentences} sentences and {self.max_words} words"
+        )
+
+    def holds_for(self, reply: str) -> bool:
+        return len(sentences(reply)) <= self.max_sentences and len(words(reply)) <= self.max_words
+
+
+_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+    r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+)
+# Numbers that are dates or times, not figures: taken out before figures are looked for.
+# "the 25th", "28 Sep", "1-31 Oct", "Sep 28, 2026", "November 2026", "2026-11-25", "2pm",
+# "14:00".
+_NOT_FIGURES = re.compile(
+    r"\b\d{4}-\d{2}(?:-\d{2})?\b"
+    r"|\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b"
+    r"|\b\d{1,2}:\d{2}\b"
+    rf"|\b(?:\d{{1,2}}\s?[\u2013-]\s?)?\d{{1,2}}(?:st|nd|rd|th)?\s+(?:of\s+)?{_MONTH}(?:,?\s+\d{{4}})?\b"
+    rf"|\b{_MONTH}\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?:,?\s+\d{{4}}\b)?"
+    rf"|\b{_MONTH}\s+\d{{4}}\b"
+    r"|\b\d+(?:st|nd|rd|th)\b",
+    re.IGNORECASE,
+)
+# A figure in digits: "1,412.50", "1400", "48%", "1.4k", "2 thousand". Not part of a longer
+# run of digits or a word ("A320" is a name).
+_DIGITS = re.compile(
+    r"(?<![\w.,])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?"
+    r"(?:\s?(k)\b|\s+(hundred|thousand|million)\b)?(?![\d])",
+    re.IGNORECASE,
+)
+_UNITS = {
+    w: n
+    for n, w in enumerate(
+        "zero one two three four five six seven eight nine ten eleven twelve thirteen "
+        "fourteen fifteen sixteen seventeen eighteen nineteen".split()
+    )
+}
+_TENS = {
+    w: 10 * n
+    for n, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)
+}
+_SCALES = {"hundred": 100, "thousand": 1000, "k": 1000, "million": 1_000_000}
+_WORD_TOKEN = re.compile(r"[a-z]+")
+
+
+@dataclass(frozen=True, slots=True)
+class Figure:
+    """A figure in a reply: what was written, its value, and the precision it was said to
+    ("fourteen hundred" is to the hundred, "1,412.50" to the cent)."""
+
+    text: str
+    value: Decimal
+    step: Decimal
+
+
+def _step_of_whole(value: Decimal) -> Decimal:
+    """The precision a whole number is said to: 1,400 to the hundred, 1,412 to the unit."""
+    n = int(value)
+    if n == 0:
+        return Decimal(1)
+    step = 1
+    while n % (step * 10) == 0:
+        step *= 10
+    return Decimal(step)
+
+
+def _digit_figures(text: str) -> list[Figure]:
+    found = []
+    for m in _DIGITS.finditer(text):
+        whole, fraction, k, scale = m.groups()
+        factor = _SCALES[(k or scale).casefold()] if (k or scale) else 1
+        value = Decimal(whole.replace(",", "") + (f".{fraction}" if fraction else "")) * factor
+        # "1,412.50" is said to the cent and "1.4k" to the hundred; a whole number to its
+        # last non-zero digit.
+        step = Decimal(factor).scaleb(-len(fraction)) if fraction else _step_of_whole(value)
+        found.append(Figure(m.group().strip(), value, step))
+    return found
+
+
+def _word_figures(text: str) -> list[Figure]:
+    """Figures in words: "fourteen hundred", "two thousand five hundred", "twenty-five". A
+    lone "one" is left out: "the one at Kopitiam" is not a figure."""
+    tokens = [(m.group(), m.start(), m.end()) for m in _WORD_TOKEN.finditer(text.casefold())]
+    found: list[Figure] = []
+    i = 0
+    while i < len(tokens):
+        run: list[tuple[str, int, int]] = []
+        j = i
+        while j < len(tokens):
+            word = tokens[j][0]
+            numeric = word in _UNITS or word in _TENS or (word in _SCALES and word != "k")
+            # "a hundred", "a thousand"; "and" inside a run: "three hundred and twenty".
+            joins = (
+                run
+                and word == "and"
+                and j + 1 < len(tokens)
+                and tokens[j + 1][0]
+                in (
+                    *_UNITS,
+                    *_TENS,
+                )
+            )
+            leads = not run and word == "a" and j + 1 < len(tokens) and tokens[j + 1][0] in (
+                "hundred", "thousand", "million",
+            )  # fmt: skip
+            if not (numeric or joins or leads):
+                break
+            run.append(tokens[j])
+            j += 1
+        if not run:
+            i += 1
+            continue
+        words_said = [w for w, _, _ in run if w != "and"]
+        if words_said != ["one"] and not all(w == "a" for w in words_said):
+            total = current = 0
+            for word in words_said:
+                if word == "a":
+                    current += 1
+                elif word in _UNITS:
+                    current += _UNITS[word]
+                elif word in _TENS:
+                    current += _TENS[word]
+                elif word == "hundred":
+                    current = (current or 1) * 100
+                else:
+                    total += (current or 1) * _SCALES[word]
+                    current = 0
+            value = Decimal(total + current)
+            found.append(Figure(text[run[0][1] : run[-1][2]], value, _step_of_whole(value)))
+        i = j
+    return found
+
+
+def figures(text: str) -> list[Figure]:
+    """Every figure in a reply, in digits or in words; dates and times are not figures."""
+    plain = _NOT_FIGURES.sub(" ", text)
+    # Words are looked for once the digits are out, so "2 thousand" is one figure.
+    return _digit_figures(plain) + _word_figures(_DIGITS.sub(" ", plain))
+
+
+# How far a figure said in round numbers may be from the real one: "about two thousand" is
+# fine for 1,950 and not for 1,600.
+ROUNDING_SHARE = Decimal("0.10")
+
+
+def said_as(figure: Figure, actual: Decimal) -> bool:
+    """Whether ``figure`` is ``actual`` as people would say it: the same value, or
+    ``actual`` rounded to the precision the figure was said to and within 10% of it. So
+    1,412.50 may be said as "1,412.50", "1,412", "1,400", "1.4k" or "fourteen hundred",
+    but not "1,500" (it rounds to 1,400) or "1,412.60". The sign is ignored, as in
+    ``mentions_amount``: "short by 1,672.78" states -1,672.78."""
+    actual = abs(actual)
+    if figure.value == actual:
+        return True
+    gap = abs(actual - figure.value)
+    return gap <= figure.step / 2 and gap <= actual * ROUNDING_SHARE
+
+
+def evidence_values(texts: Iterable[str]) -> set[Decimal]:
+    """Every number written in digits in the evidence (tool results, view summaries, what
+    the user said), without its sign. Code wrote these, so digits are enough. Dates are
+    left out here too, so the year in "2026-11-25" doesn't back a spoken "2,000"."""
+    return {
+        abs(Decimal(m.group().replace(",", "")))
+        for text in texts
+        for m in _NUMBER.finditer(_NOT_FIGURES.sub(" ", text))
+    }
+
+
+def ungrounded(reply: str, evidence: Iterable[str]) -> list[str]:
+    """The figures in ``reply`` that nothing in ``evidence`` backs, as written."""
+    values = evidence_values(evidence)
+    return [f.text for f in figures(reply) if not any(said_as(f, v) for v in values)]
+
+
+@dataclass(frozen=True, slots=True)
+class SpokenGrounded:
+    """Every figure in the reply is in the turn's tool results or the summaries of the
+    views it opened (or in what the user said), allowing the rounding people use."""
+
+    def describe(self) -> str:
+        return "every figure in the spoken reply from the turn's tool results or views"
+
+    def missing(self, reply: str, evidence: Iterable[str]) -> list[str]:
+        """The figures nothing backs, as written in the reply."""
+        return ungrounded(reply, evidence)
+
+    def holds_for(self, reply: str, evidence: Iterable[str]) -> bool:
+        return not self.missing(reply, evidence)

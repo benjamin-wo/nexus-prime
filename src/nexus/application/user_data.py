@@ -83,6 +83,8 @@ NOT_EXPORTED: dict[str, str] = {
     "trip_reminders": "internal markers that a reminder was already sent",
     "serp_searches": "how many live fare and price searches you ran each day: a count for "
     "the daily limit, never what was searched for",
+    "speech_characters": "how many characters of spoken replies you had each day: a count for "
+    "the daily limit, never the text or the audio",
 }
 
 SHARED: dict[str, str] = {

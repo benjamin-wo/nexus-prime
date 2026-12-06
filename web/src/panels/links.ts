@@ -1,9 +1,9 @@
 // What a panel is called, where its tab is, and how its filters read as words. Pure: no data fetched here.
 
 import { monthLabel } from "../months";
-import type { PanelEvent, PanelKind } from "./types";
+import type { ViewEvent, ViewKind } from "./types";
 
-export const PANEL_TITLES: Record<PanelKind, string> = {
+export const PANEL_TITLES: Record<ViewKind, string> = {
   "finance.month_outlook": "Month outlook",
   "finance.budgets": "Budgets",
   "finance.transactions": "Transactions",
@@ -11,7 +11,7 @@ export const PANEL_TITLES: Record<PanelKind, string> = {
 };
 
 /** The department a panel's tab belongs to. */
-export const PANEL_DEPARTMENT: Record<PanelKind, "Money" | "Travel"> = {
+export const PANEL_DEPARTMENT: Record<ViewKind, "Money" | "Travel"> = {
   "finance.month_outlook": "Money",
   "finance.budgets": "Money",
   "finance.transactions": "Money",
@@ -32,8 +32,8 @@ export function ledgerSearch(filters: Record<string, string>): string {
 }
 
 /** The tab a panel is a view of, with the same params in its address. */
-export function tabLink(event: PanelEvent): string {
-  switch (event.kind) {
+export function tabLink(event: ViewEvent): string {
+  switch (event.view) {
     case "finance.month_outlook":
       return `/accounting?month=${event.params.month}`;
     case "finance.budgets":
@@ -48,7 +48,7 @@ export function tabLink(event: PanelEvent): string {
 }
 
 /** The link at a panel's foot. Transactions go to the Ledger, which is where those filters are read. */
-export const openLabel = (event: PanelEvent): string => (event.kind === "finance.transactions" ? "Open in Ledger" : `Open in ${PANEL_DEPARTMENT[event.kind]}`);
+export const openLabel = (event: ViewEvent): string => (event.view === "finance.transactions" ? "Open in Ledger" : `Open in ${PANEL_DEPARTMENT[event.view]}`);
 
 const longDay = (iso: string) =>
   new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
@@ -74,8 +74,8 @@ export function filterWords(filters: Record<string, string>, categoryName?: stri
 }
 
 /** The query a panel shows, as the part of its line that needs no data. */
-export function queryWords(event: PanelEvent, extra?: { categoryName?: string | null; destination?: string | null }): string {
-  switch (event.kind) {
+export function queryWords(event: ViewEvent, extra?: { categoryName?: string | null; destination?: string | null }): string {
+  switch (event.view) {
     case "finance.month_outlook":
       return `Where ${monthLabel(event.params.month)} ends up`;
     case "finance.budgets":

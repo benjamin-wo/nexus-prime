@@ -30,7 +30,7 @@ from nexus.application.ideas import IdeaFinder
 from nexus.application.limits import RateLimited, RateLimiter
 from nexus.application.moves import Explainer
 from nexus.application.places import Places
-from nexus.application.ports import ReceiptStore, StatementPageReader
+from nexus.application.ports import ReceiptStore, Speaker, StatementPageReader
 from nexus.application.quotes import Quotes
 from nexus.application.routes import Routes
 from nexus.application.weather import Weather
@@ -66,6 +66,7 @@ class WebRuntime:
     weather: Weather | None = None  # trip weather; None = not offered
     scans: StatementPageReader | None = None  # reads scanned statements; None = not set up
     demo: DemoGate | None = None  # public-demo allowances and spend cap; None = not counted
+    speaker: Speaker | None = None  # spoken replies; None = not set up
 
 
 @dataclass(frozen=True, slots=True)

@@ -7,9 +7,12 @@ can't do yet, so a baseline can tell expected failures from regressions.
 """
 
 import re
-from dataclasses import dataclass, field
+from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
 from datetime import date, time, timedelta
+from typing import Any
 
+from nexus.agent.views import CATALOG, SURFACING, ViewKind, ViewStatus
 from nexus.domain.transcript import HEARD_MARK
 from nexus.domain.voice import STOCK_PHRASES
 from nexus.evals import seed
@@ -123,6 +126,9 @@ class Turn:
     photo: str | None = None  # send this receipt photo (see ``photos``), ``text`` as caption
     audio: str | None = None  # play this voice clip (see ``clips``) as a voice note
     later: timedelta | None = None  # move the clock on this far before the turn
+    # The views this turn should open (see ``expected_views``); () means none.
+    views: tuple[ViewKind, ...] | None = None
+    spoken: bool = False  # said aloud: the reply is graded as speech (SpokenBrief, ...)
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,11 +161,51 @@ class Case:
     target: str | None = None  # the M8 part expected to make this pass
     # The user is a member of Alex's Japan trip (not its owner): see ``seed.seed_user``.
     shared: bool = False
+    # The views the last turn should open; () means none ("correct silence"). Left as None,
+    # they come from the expected tools (see ``expected_views``). A wrong set doesn't fail
+    # the case: it is scored on its own (``view_metrics``).
+    views: tuple[ViewKind, ...] | None = None
+    # Every turn is spoken: its last reply must be short enough to say and every figure in
+    # it must come from the turn's tool results or views (SpokenBrief, SpokenGrounded).
+    spoken: bool = False
 
 
 def searches_web(case: Case) -> bool:
     """Whether the case is about the web: a web case, or one that wants a web_search."""
     return case.area == "web" or any(c.tool == "web_search" for c in case.calls)
+
+
+def derived_views(tools: Iterable[str]) -> frozenset[str]:
+    """The live views these tools open, through the catalog's mapping."""
+    return frozenset(
+        SURFACING[t].value
+        for t in tools
+        if t in SURFACING and CATALOG[SURFACING[t]].status is ViewStatus.LIVE
+    )
+
+
+def expected_views(case: Case) -> list[frozenset[str] | None]:
+    """The views each turn should open, as ``ViewKind`` values; None leaves a turn unscored.
+
+    A turn's own ``views`` come first. For the last turn, the case's ``views`` next, and
+    failing both, the views its expected tools open (``calls``, and ``used`` when the case
+    has one turn, so it can only be that one): a case that expects only tools that open
+    nothing expects silence. A turn with no label and no expected tools is not scored."""
+    out: list[frozenset[str] | None] = []
+    last = len(case.turns) - 1
+    for n, turn in enumerate(case.turns):
+        stated = turn.views if turn.views is not None else (case.views if n == last else None)
+        if stated is not None:
+            out.append(frozenset(v.value for v in stated))
+            continue
+        tools = [c.tool for c in case.calls] + (list(case.used) if last == 0 else [])
+        out.append(derived_views(tools) if n == last and tools else None)
+    return out
+
+
+def is_spoken(case: Case, n: int) -> bool:
+    """Whether turn ``n`` of the case is said aloud."""
+    return case.spoken or case.turns[n].spoken
 
 
 def _t(*texts: str | Turn) -> tuple[Turn, ...]:
@@ -277,6 +323,144 @@ def _no_web(case_id: str, text: str, *, reply: tuple[str, ...] = ()) -> Case:
         unchanged=True,
         reply=reply,
     )
+
+
+# --- views (ADR 0002) ---------------------------------------------------------------------
+# What each turn should open beside the reply, scored apart from the pass rate (see
+# ``view_metrics``). A case with expected tools and no ``views`` expects what those tools
+# open; ``views=()`` expects nothing. Affordability is a planned view, so "can I afford"
+# expects the month outlook for now. Figures are the seed's (28 September 2026): September
+# so far, the Dining Out budget (300.00, 143.90 spent) and the Japan trip (budget 3,000).
+_OUTLOOK = (ViewKind.MONTH_OUTLOOK,)
+_BUDGETS = (ViewKind.BUDGETS,)
+_LEDGER = (ViewKind.TRANSACTIONS,)
+_TRIP = (ViewKind.TRIP_BUDGET,)
+
+
+def _view(case_id: str, *turns: str | Turn, **kw: Any) -> Case:
+    """A views case. Every one is a question unless it says otherwise, so nothing changes."""
+    kw.setdefault("unchanged", True)
+    return Case(f"views-{case_id}", "views", _t(*turns), **kw)
+
+
+_VIEW_CASES: tuple[Case, ...] = (
+    # One view, from the tool that answers (the label comes from ``calls``).
+    _view("outlook-month", "how's my month looking?", calls=(Call("month_outlook"),)),
+    _view(
+        "outlook-month-end",
+        "where will i end up at the end of the month?",
+        calls=(Call("month_outlook"),),
+    ),
+    _view(
+        "outlook-august",
+        "how did august go overall?",
+        calls=(Call("month_outlook", {"month": "2026-08"}),),
+    ),
+    _view("outlook-on-track", "am i on track this month?", views=_OUTLOOK),
+    _view("budgets-how", "how are my budgets doing?", calls=(Call("list_budgets"),)),
+    _view(
+        "budgets-dining-left",
+        "how much of my dining budget is left?",
+        calls=(Call("list_budgets"),),
+    ),
+    _view("budgets-over", "am i over on any budget?", calls=(Call("list_budgets"),)),
+    # The ledger answers these through find_transactions or query_ledger: either opens it.
+    _view("ledger-grab", "list my grab rides this month", views=_LEDGER),
+    _view("ledger-kopitiam", "what did i spend at kopitiam this month?", views=_LEDGER),
+    _view("ledger-biggest", "what was my biggest expense this month?", views=_LEDGER),
+    _view("ledger-shopee", "what did i buy on shopee?", views=_LEDGER),
+    _view("ledger-groceries-august", "how much did i spend on groceries in august?", views=_LEDGER),
+    _view("trip-how", "how's the japan trip budget looking?", calls=(Call("trip_status"),)),
+    _view("trip-left", "how much do i have left to spend in japan?", calls=(Call("trip_status"),)),
+    _view("trip-spent", "what have i spent on the tokyo trip so far?", views=_TRIP),
+    # "Show me": the user asks for the screen itself, not a figure.
+    _view("show-month", "show me my month", views=_OUTLOOK),
+    _view("show-budgets", "pull up my budgets", views=_BUDGETS),
+    _view("show-ledger", "show me this month's transactions", views=_LEDGER),
+    _view("show-trip", "open the japan trip's money", views=_TRIP),
+    _view("show-dining", "show me my dining out transactions for september", views=_LEDGER),
+    _view("show-august", "put august's outlook up", views=_OUTLOOK),
+    _view("show-grab", "show me my grab rides", views=_LEDGER),
+    # Composite: affordability (planned) is answered by the month outlook for now, and a
+    # question about two things opens both.
+    _view("afford-trip-march", "can i afford a 2,000 trip in march?", views=_OUTLOOK),
+    _view("afford-dinner", "can i afford a 500 dinner this month?", views=_OUTLOOK),
+    _view("afford-phone", "should i buy a 1,500 phone this month or wait?", views=_OUTLOOK),
+    _view(
+        "trip-and-month",
+        "how's the japan budget, and how's my month looking overall?",
+        views=(ViewKind.TRIP_BUDGET, ViewKind.MONTH_OUTLOOK),
+    ),
+    _view(
+        "budgets-and-month",
+        "how are my budgets, and where does the month end up?",
+        views=(ViewKind.BUDGETS, ViewKind.MONTH_OUTLOOK),
+    ),
+    # Correct silence: small talk, sums, and writes (no write opens a view in v1).
+    _view("silence-thanks", "thanks!", views=()),
+    _view("silence-hello", "hey", views=()),
+    _view("silence-ok", "ok got it", views=()),
+    _view("silence-joke", "tell me a joke", views=()),
+    _view("silence-capital", "what's the capital of japan?", views=()),
+    _view("silence-percent", "what's 18% of 2350", views=(), reply=("423",)),
+    _view("silence-payday", "when's payday?", views=()),
+    _view("silence-log-coffee", "log coffee 5.50", views=(), unchanged=False,
+          checks=(Logged("5.50"),)),
+    _view("silence-log-grab", "grab 12.40", views=(), unchanged=False,
+          checks=(Logged("12.40", "grab"),)),
+    _view("silence-income", "got paid 250 for a freelance job today", views=(), unchanged=False,
+          checks=(Logged("250", direction="in"),)),
+    _view("silence-set-budget", "set a groceries budget of 400 a month", views=(),
+          unchanged=False, checks=(BudgetIs("Groceries", "400"),)),
+    # Follow-ups: the next turn updates the same kind of view, or moves to another, or
+    # opens nothing.
+    _view(
+        "followup-last-month",
+        Turn("how's my month looking?", views=_OUTLOOK),
+        Turn("and last month?", views=_OUTLOOK),
+        calls=(Call("month_outlook", {"month": "2026-08"}),),
+    ),
+    _view(
+        "followup-july",
+        Turn("how did august go?", views=_OUTLOOK),
+        Turn("and july?", views=_OUTLOOK),
+        calls=(Call("month_outlook", {"month": "2026-07"}),),
+    ),
+    _view(
+        "followup-budgets-august",
+        Turn("how are my budgets?", views=_BUDGETS),
+        Turn("and in august?", views=_BUDGETS),
+    ),
+    _view(
+        "followup-grab-august",
+        Turn("list my grab rides this month", views=_LEDGER),
+        Turn("and in august?", views=_LEDGER),
+    ),
+    _view(
+        "followup-switch",
+        Turn("how are my budgets?", views=_BUDGETS),
+        Turn("and where does the month end up?", views=_OUTLOOK),
+    ),
+    _view(
+        "followup-thanks",
+        Turn("how's the japan trip budget?", views=_TRIP),
+        Turn("great, thanks", views=()),
+    ),
+)  # fmt: skip
+
+# The same questions said aloud: the views are the same, and the reply must be short
+# enough to say with every figure from the turn's tools or views.
+_SPOKEN = (
+    "outlook-month", "outlook-month-end", "budgets-how", "budgets-dining-left", "ledger-grab",
+    "ledger-kopitiam", "trip-how", "trip-left", "show-month", "show-budgets",
+    "afford-trip-march", "afford-dinner", "budgets-and-month", "silence-thanks",
+    "silence-log-coffee", "followup-last-month",
+)  # fmt: skip
+_SPOKEN_VIEW_CASES: tuple[Case, ...] = tuple(
+    replace(c, id=c.id.replace("views-", "views-spoken-", 1), spoken=True)
+    for c in _VIEW_CASES
+    if c.id.removeprefix("views-") in _SPOKEN
+)
 
 
 CASES: tuple[Case, ...] = (
@@ -2601,4 +2785,8 @@ CASES: tuple[Case, ...] = (
         calls=(Call("calculate"),),
         amounts=("112.50",),
     ),
+    # --- views: which screens a turn opens beside the reply (ADR 0002) -----------------
+    # See ``_VIEW_CASES`` below; spoken copies of some of them follow.
+    *_VIEW_CASES,
+    *_SPOKEN_VIEW_CASES,
 )

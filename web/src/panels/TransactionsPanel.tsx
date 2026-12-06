@@ -3,9 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { api, type Category, type LedgerFilters, ledgerParams, type Money, type Page, type Transaction } from "../api";
 import { Amount } from "../components/Amount";
 import { formatMoney, formatShortDate, txName } from "../format";
-import type { PanelEvent } from "./types";
+import type { ViewEvent } from "./types";
 
-type Props = { event: Extract<PanelEvent, { kind: "finance.transactions" }>; timezone?: string };
+type Props = { event: Extract<ViewEvent, { view: "finance.transactions" }>; timezone?: string };
 
 /** The most rows the panel lists; the Ledger has the rest. */
 export const MAX_ROWS = 20;

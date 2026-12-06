@@ -14,9 +14,11 @@ const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
 
 const panel = {
-  panel_id: "finance.budgets",
-  kind: "finance.budgets",
+  view_id: "finance.budgets",
+  view: "finance.budgets",
   version: 1,
+  focus: true,
+  summary: null,
   params: { month: "2026-11" },
   topic: "your dining budget",
   as_of: "2026-11-15T10:02:00Z",
@@ -29,7 +31,7 @@ function streamWithPanel() {
     const path = new URL(String(input), "http://localhost").pathname.replace(/^\/api/, "");
     if (path === "/chat/history") return json({ lines: [], more: false, pending: null });
     if (path === "/chat/stream" && init?.method === "POST")
-      return new Response(frame("panel.upsert", panel) + frame("replies", [{ text: "You have used half.", buttons: [] }]), {
+      return new Response(frame("view.show", panel) + frame("replies", [{ text: "You have used half.", buttons: [] }]), {
         status: 200,
         headers: { "Content-Type": "text/event-stream" },
       });

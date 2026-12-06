@@ -22,7 +22,7 @@ function useAnnouncement(panels: PanelEntry[]): string {
     if (before === null) return; // what was there when the stage mounted is not news
     const fresh = [...panels].reverse().find((p) => before.get(p.id) !== stamp(p));
     if (!fresh) return;
-    const title = PANEL_TITLES[fresh.event.kind];
+    const title = PANEL_TITLES[fresh.event.view];
     const said = before.has(fresh.id) && before.get(fresh.id)?.split(":")[0] === String(fresh.openedAt) ? `${title} updated` : `${title} opened`;
     // The same words twice in a row are not read again, so a trailing space alternates.
     setText((previous) => (previous.trim() === said ? `${said} ` : said));
@@ -76,7 +76,7 @@ export function PanelStage({ away = false }: { away?: boolean }) {
             <h3 id="panel-history-title">Recently closed</h3>
             <ul>
               {history.slice(0, 6).map((entry) => {
-                const title = PANEL_TITLES[entry.event.kind];
+                const title = PANEL_TITLES[entry.event.view];
                 return (
                   <li key={entry.id}>
                     <span className="wrap">

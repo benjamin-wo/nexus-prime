@@ -4,7 +4,7 @@ import { fakeApi } from "./fake-api";
 
 // Prime opens domain panels beside the chat (docs/adr/0001-prime-opens-domain-panels.md). On a wide screen with
 // panels on, the chat is a fixed column on the left and the main area shows the panel stage; the fake API's
-// stream sends the same panel.upsert events the server does. Made-up data only.
+// stream sends the same view.show events the server does. Made-up data only.
 test.beforeEach(({}, testInfo) => {
   test.skip(testInfo.project.name !== "desktop", "the docked stage is a desktop layout; a phone keeps the drawer");
 });

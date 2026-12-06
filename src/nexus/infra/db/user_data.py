@@ -91,6 +91,7 @@ ERASE_ORDER: tuple[str, ...] = (
     "department_runs",
     "trip_reminders",
     "serp_searches",
+    "speech_characters",
     # Sign-in state, then the invites the user made or used, then the user.
     "web_sessions",
     "login_links",

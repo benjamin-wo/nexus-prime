@@ -38,9 +38,11 @@ pytestmark = pytest.mark.integration
 # month_outlook): taking those two out gives the text before, hash 833626db... (13513).
 # Then the rule was sharpened after live evals (a plain "1.8k for a new laptop" must be logged,
 # not weighed; a month's net, past ones too; restate the figure on a correction): 72858f9b...
-# (14400) became the text below, the rule's wording being the only difference.
-DEFAULT_PREFIX_SHA256 = "3b544a176da1f06be1a8f2bd00b6871299109fb8e1140701f70e7d08bb13ac12"
-DEFAULT_PREFIX_LENGTH = 14678
+# (14400) became 3b544a17... (14678), the rule's wording being the only difference.
+# Then the rule on when to call present (graph.PRESENT_RULE, 810 characters, before the
+# skills, ADR 0002) made the text below: taking it out gives 3b544a17... (14678) again.
+DEFAULT_PREFIX_SHA256 = "81f3a0cc9fcecd861f24b06143a1e153983dc60fec9a860b0a35f73d8c381ee7"
+DEFAULT_PREFIX_LENGTH = 15488
 
 
 def prefix_of(prompt: str) -> str:

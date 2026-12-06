@@ -1,6 +1,6 @@
 # Domain panels: build plan
 
-Status: proposed, waiting for the owner's approval. Decision: [ADR 0001](../adr/0001-prime-opens-domain-panels.md). Research: [`reports/Agent driven UI for Nexus domains.md`](../../reports/Agent%20driven%20UI%20for%20Nexus%20domains.md).
+Status: proposed; Phases 2 and later are replaced by [`spoken-canvas.md`](spoken-canvas.md) ([ADR 0002](../adr/0002-spoken-canvas.md)). Phase 0 carries over. Decision: [ADR 0001](../adr/0001-prime-opens-domain-panels.md). Research: [`reports/Agent driven UI for Nexus domains.md`](../../reports/Agent%20driven%20UI%20for%20Nexus%20domains.md).
 
 ## Summary
 

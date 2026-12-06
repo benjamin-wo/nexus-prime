@@ -36,6 +36,7 @@ from nexus.application import notifications as notify_cases
 from nexus.application import receipts as receipt_cases
 from nexus.application import salary as salary_cases
 from nexus.application import setup as setup_cases
+from nexus.application import speaking as speaking_cases
 from nexus.application import speech as speech_rules
 from nexus.application import splits as split_cases
 from nexus.application import statements as statement_cases
@@ -46,10 +47,10 @@ from nexus.application import voice as voice_cases
 from nexus.application import wallet_figures as figure_cases
 from nexus.application import wallets as wallet_cases
 from nexus.application import whereabouts as whereabouts_cases
-from nexus.application.ports import LedgerQuery, SortField
+from nexus.application.ports import LedgerQuery, SortField, SpeakError
 from nexus.application.statements import Verdict
 from nexus.application.users import RegisterUser
-from nexus.channels.web.chat_stream import stream_turn
+from nexus.channels.web.chat_stream import stream_refusal, stream_talk, stream_turn
 from nexus.channels.web.csv_export import to_csv
 from nexus.channels.web.security import (
     COOKIE,
@@ -3009,7 +3010,7 @@ async def chat_stream(body: ChatIn, auth: Auth, web: Runtime) -> StreamingRespon
         body.message,
         ref,
         replies=lambda done: [r.model_dump(mode="json") for r in replies_out(done)],
-        panels=web.settings.panels_enabled,
+        views=web.settings.panels_enabled,
     )
 
 
@@ -3024,11 +3025,11 @@ async def chat_stop(auth: Auth, web: Runtime) -> None:
 _VOICE_OVERHEAD = 64 * 1024
 
 
-@router.post("/chat/voice")
-async def chat_voice(request: Request, auth: Auth, web: Runtime) -> list[ReplyOut]:
-    """A voice note (multipart, field ``audio``), handled as if its words were typed.
-    413 over 5 MB, 415 for a type browsers don't record, 429 past 30 an hour, 503 when
-    voice notes aren't set up. Nothing is kept of the recording."""
+async def _recording(request: Request, web: WebRuntime) -> tuple[bytes, str]:
+    """The recording of a request (multipart, field ``audio``) and its type, for a voice
+    note or a spoken turn: 503 when voice isn't set up, 413 over 5 MB (by the declared
+    size before the body is read, then by what arrived), 415 for a type browsers don't
+    record, 422 when it isn't sent as the field ``audio``. The one place these rules live."""
     if not web.service.hears_voice:
         raise HTTPException(status_code=503, detail=speech_rules.NOT_SET_UP)
     too_long = HTTPException(status_code=413, detail=speech_rules.TOO_LONG)
@@ -3051,8 +3052,74 @@ async def chat_voice(request: Request, auth: Auth, web: Runtime) -> list[ReplyOu
     await form.close()
     if len(audio) > speech_rules.MAX_BYTES:
         raise too_long
+    return audio, mime
+
+
+@router.post("/chat/voice")
+async def chat_voice(request: Request, auth: Auth, web: Runtime) -> list[ReplyOut]:
+    """A voice note (multipart, field ``audio``), handled as if its words were typed.
+    413 over 5 MB, 415 for a type browsers don't record, 429 past 30 an hour, 503 when
+    voice notes aren't set up. Nothing is kept of the recording."""
+    audio, mime = await _recording(request, web)
     ref = f"web:{auth.session.token_hash[:16]}:{web.clock().timestamp()}"
     return replies_out(await web.service.handle_voice(auth.user.id, audio, mime, ref))
+
+
+@router.post("/chat/talk")
+async def chat_talk(request: Request, auth: Auth, web: Runtime) -> StreamingResponse:
+    """A spoken turn in one request: a recording (multipart, field ``audio``) answered as
+    ``POST /chat/stream`` answers, with a ``heard`` frame first (the transcript). The same
+    size, type, rate and demo rules as ``/chat/voice``, so the same 413, 415, 429 and 503,
+    before the stream opens. A recording that gives no words ends the stream with
+    ``error`` and runs no turn. The turn is shaped for the ear and kept in the chat as a
+    voice note's words are. Nothing is kept or logged of the recording or what it said."""
+    audio, mime = await _recording(request, web)
+    ref = f"web:{auth.session.token_hash[:16]}:{web.clock().timestamp()}"
+    heard = await web.service.hear_voice(auth.user.id, audio, mime)
+    if isinstance(heard, Reply):
+        return stream_refusal(heard.text)
+    return stream_talk(
+        web.service,
+        auth.user.id,
+        heard,
+        ref,
+        replies=lambda done: [r.model_dump(mode="json") for r in replies_out(done)],
+        views=web.settings.panels_enabled,
+    )
+
+
+class SpeechIn(Model):
+    text: str = Field(min_length=1, max_length=speaking_cases.MAX_CHARACTERS)
+
+
+SPEECH_OFF = "Spoken replies aren't set up."
+SPEECH_FAILED = "Couldn't speak that just now. The reply is still on screen."
+
+
+@router.post("/speech")
+async def speech(body: SpeechIn, auth: Auth, web: Runtime) -> Response:
+    """A sentence of one of Nexus's recent replies, spoken: the audio as it is
+    (``audio/mpeg`` or ``audio/wav``), never cached. 422 over 400 characters, 403 for text
+    Nexus didn't say lately, 429 past the user's characters for the day (or too many at
+    once), 503 when spoken replies aren't set up, 502 when no speech model answered. The
+    text and audio are never logged or kept."""
+    if web.speaker is None:
+        raise HTTPException(status_code=503, detail=SPEECH_OFF)
+    limit(web, auth, "speech")
+    await demo_use(web, auth)  # all demos' daily spend cap; demos' characters are capped below
+    settings = web.settings
+    cap = settings.tts_demo_daily_characters if auth.user.is_demo else settings.tts_daily_characters
+    try:
+        spoken = await speaking_cases.speak_reply(
+            web.uow, web.speaker, auth.user, body.text, now=web.clock(), daily_cap=cap
+        )
+    except SpeakError as exc:
+        raise HTTPException(status_code=502, detail=SPEECH_FAILED) from exc
+    return Response(
+        content=spoken.audio,
+        media_type=spoken.media_type,
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 class PressIn(Model):

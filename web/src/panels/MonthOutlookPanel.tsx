@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api, type Money } from "../api";
 import { formatMoney, formatShortDate } from "../format";
-import type { PanelEvent } from "./types";
+import type { ViewEvent } from "./types";
 
 type OutlookItem = { day: string; kind: string; label: string; direction: "in" | "out"; amount: Money | null };
 
@@ -35,7 +35,7 @@ const positive = (m: Money) => Number(m.amount) > 0;
 const MAX_ITEMS = 6;
 
 /** The one figure a collapsed card shows: where the month ends up. */
-export function MonthOutlookHeadline({ event }: { event: Extract<PanelEvent, { kind: "finance.month_outlook" }> }) {
+export function MonthOutlookHeadline({ event }: { event: Extract<ViewEvent, { view: "finance.month_outlook" }> }) {
   const outlook = useMonthOutlook(event.params.month);
   if (outlook.isLoading) return <span className="caption">Loading…</span>;
   if (!outlook.data) return <span className="caption">Not loaded</span>;
@@ -57,7 +57,7 @@ function Row({ label, value, strong }: { label: string; value: Money; strong?: b
 }
 
 /** What came in and went out, what is still expected and what that leaves. Read-only. */
-export function MonthOutlookPanel({ event }: { event: Extract<PanelEvent, { kind: "finance.month_outlook" }> }) {
+export function MonthOutlookPanel({ event }: { event: Extract<ViewEvent, { view: "finance.month_outlook" }> }) {
   const outlook = useMonthOutlook(event.params.month);
   if (outlook.isLoading) return <p className="state">Loading…</p>;
   if (outlook.isError || !outlook.data) return <p className="state error-text">Couldn't load this month's outlook.</p>;
