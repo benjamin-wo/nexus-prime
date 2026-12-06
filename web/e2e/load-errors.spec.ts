@@ -39,7 +39,9 @@ test("Home says what it could not load, never that there is nothing for today, a
   await summaryUp();
   await money.getByRole("button", { name: "Retry" }).click();
   await expect(money.getByRole("alert")).toHaveCount(0, GIVE_UP);
-  await expect(money.locator(".glance-figure")).toContainText("SGD");
+  // With no budget the hero says what was spent, so the money card shows the comparison and not the figure again.
+  await expect(money).toContainText("Last month by now:");
+  await expect(money.locator(".glance-figure")).toHaveCount(0);
   await expect(hero.getByRole("alert")).toHaveCount(0);
   await expect(hero.locator(".home-figure")).toContainText("37.40");
 });
