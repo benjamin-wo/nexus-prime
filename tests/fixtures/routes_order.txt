@@ -64,6 +64,8 @@ DELETE /api/imports/layouts/{layout_id}
 GET /api/budgets
 GET /api/budgets/month
 PUT /api/budgets
+PUT /api/budgets/{budget_id}/months/{month}
+DELETE /api/budgets/{budget_id}/months/{month}
 DELETE /api/budgets/{budget_id}
 GET /api/bills
 POST /api/bills

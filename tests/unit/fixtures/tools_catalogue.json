@@ -3314,12 +3314,12 @@
     },
     {
       "name": "set_budget",
-      "description": "Set or change a monthly budget, overall or for one category.",
+      "description": "Set or change a monthly budget's usual limit, overall or for one category. (A single month's limit can only be changed in the app.)",
       "schema": {
         "type": "function",
         "function": {
           "name": "set_budget",
-          "description": "Set or change a monthly budget, overall or for one category.",
+          "description": "Set or change a monthly budget's usual limit, overall or for one category. (A single month's limit can only be changed in the app.)",
           "parameters": {
             "properties": {
               "amount": {

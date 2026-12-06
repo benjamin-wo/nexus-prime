@@ -748,8 +748,8 @@ async def test_budgets_can_be_read_for_a_past_month(world: World) -> None:
     assert figures((await owner.get("/api/budgets")).json()) == current
     assert figures((await owner.get("/api/budgets", params={"month": "2026-09"})).json()) == current
 
-    # Not a month, not a real one, or not yet.
-    for bad in ("october", "2026-1", "2026-13", "2026-00", "2026-10", "2027-01"):
+    # Not a month, not a real one, or more than a year ahead.
+    for bad in ("october", "2026-1", "2026-13", "2026-00", "2027-10"):
         refused = await owner.get("/api/budgets", params={"month": bad})
         assert refused.status_code == 422, bad
 

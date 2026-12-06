@@ -41,7 +41,7 @@ The shared language for code, tests and docs. The product and the code share one
 - **Subscription**: a recurring charge with a renewal date and annualised cost. Never cancelled by the app.
 - **Bill**: a due date with an optional amount and recurrence. Each due date is a **bill occurrence** that can be snoozed or marked paid. Never paid by the app.
 - **Salary schedule**: pay cadence and baseline amount, as reported by the user in chat. Never inferred from transactions or statements.
-- **Budget**: a monthly limit, overall or per category, with alerts at 50%, 80% and 100%. No rollover.
+- **Budget**: a monthly limit, overall or per category, with alerts at 50%, 80% and 100%. No rollover. Its **usual limit** applies to every month; a **month override** gives one month (this one or up to 12 ahead) a limit of its own, set and cleared on the Budgets page (not from chat) and independent per budget. Months without an override use the usual limit, changing the usual limit leaves overrides alone, and alerts, Home and the month outlook use the limit of the month they describe. Deleting a budget deletes its overrides.
 - **Cash-flow calendar**: expected money in and out per day and the net movement. Never a predicted balance.
 - **FX rate**: a dated rate from Frankfurter. A conversion uses the latest rate on or before the transaction date and shows that date. If Frankfurter can't answer, the newest kept rate on or before that date stands in, and shows its own date; a missing rate means "conversion unavailable", never a later rate or a guess.
 

@@ -65,7 +65,7 @@ from nexus.domain.news import EarningsDate, NewsItem
 from nexus.domain.notifications import Notification, NotificationSettings, Status
 from nexus.domain.nutrition import Food, MealEntry
 from nexus.domain.packing import PackItem
-from nexus.domain.planning import Bill, BillOccurrence, Budget, SalarySchedule
+from nexus.domain.planning import Bill, BillOccurrence, Budget, BudgetOverride, SalarySchedule
 from nexus.domain.plans import Followed, SavedPlan
 from nexus.domain.prep import Cover, Todo
 from nexus.domain.receipts import Receipt
@@ -458,6 +458,19 @@ class PlanningRepository(Protocol):
     async def get_budget(self, user_id: UserId, budget_id: UUID) -> Budget | None: ...
     async def delete_budget(self, user_id: UserId, budget_id: UUID) -> bool: ...
     async def users_with_budgets(self) -> list[UserId]: ...
+    async def upsert_override(self, override: BudgetOverride) -> BudgetOverride:
+        """Insert, or replace, the limit of one budget for one month."""
+        ...
+
+    async def delete_override(self, user_id: UserId, budget_id: UUID, month: date) -> bool: ...
+    async def overrides_for(self, user_id: UserId, month: date) -> list[BudgetOverride]:
+        """Every override of the user for ``month`` (its first day)."""
+        ...
+
+    async def overrides_of(self, user_id: UserId, budget_id: UUID) -> list[BudgetOverride]:
+        """The months a budget has its own limit for, oldest first."""
+        ...
+
     async def record_alerts(
         self, user_id: UserId, budget_id: UUID, period: date, thresholds: list[int], at: datetime
     ) -> list[int]:

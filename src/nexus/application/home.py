@@ -134,7 +134,7 @@ async def needs_you(
                     "accounting",
                     "budget",
                     f"{status.name} budget {'is over' if over else 'is at'} {status.percent}%"
-                    f" ({status.spent} of {status.budget.limit})",
+                    f" ({status.spent} of {status.limit})",
                     "/accounting/budgets",
                     urgent=over,
                 )

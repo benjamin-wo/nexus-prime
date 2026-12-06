@@ -111,3 +111,109 @@ describe("the Budgets page for this month", () => {
     expect(card).toHaveTextContent(/-SGD.100\.00 after bills due|SGD.-100\.00 after bills due/);
   });
 });
+
+describe("the Budgets page and a month's own limit", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-02T04:00:00Z"));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const budget = (over: Record<string, unknown> = {}) => ({
+    id: "b1",
+    category_id: null,
+    name: "Overall",
+    limit: sgd("600.00"),
+    usual_limit: sgd("600.00"),
+    overridden: false,
+    override_months: [],
+    spent: sgd("0.00"),
+    remaining: sgd("600.00"),
+    percent: 0,
+    unconverted: [],
+    ...over,
+  });
+
+  it("steps up to twelve months ahead and no further", async () => {
+    mockApi({ "GET /budgets": () => [budget()] });
+    const { unmount } = renderWithProviders(<BudgetsPage me={me} />, "/accounting/budgets?month=2027-11");
+    expect(screen.getByRole("group", { name: "Month" })).toHaveTextContent(/November.*2027/);
+    expect(screen.getByRole("button", { name: "Next month" })).toBeDisabled();
+    unmount();
+    // Thirteen months ahead is not a month the page takes: this month instead.
+    renderWithProviders(<BudgetsPage me={me} />, "/accounting/budgets?month=2027-12");
+    expect(screen.getByRole("group", { name: "Month" })).toHaveTextContent(/November.*2026/);
+    expect(screen.getByRole("button", { name: "Next month" })).toBeEnabled();
+  });
+
+  it("shows a coming month's limits and sets one for just that month", async () => {
+    let overridden = false;
+    const calls = mockApi({
+      "GET /budgets": () => [
+        overridden
+          ? budget({ limit: sgd("900.00"), overridden: true, override_months: ["2026-12-01"], remaining: sgd("900.00") })
+          : budget(),
+      ],
+      "PUT /budgets/b1/months/2026-12": () => {
+        overridden = true;
+        return null;
+      },
+    });
+    renderWithProviders(<BudgetsPage me={me} />, "/accounting/budgets?month=2026-12");
+    expect(screen.getByRole("group", { name: "Month" })).toHaveTextContent(/December.*2026/);
+    const list = await screen.findByRole("list", { name: /Budgets for December/ });
+    expect(within(list).getByText(/The usual limit/)).toBeInTheDocument();
+    // Past months' controls are not here; limits of this month are not either.
+    expect(screen.queryByRole("form", { name: "Add a budget" })).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: /Set for December.*2026/ }));
+    const form = screen.getByRole("form", { name: /Limit for December/ });
+    await userEvent.clear(within(form).getByLabelText(/Limit for December/));
+    await userEvent.type(within(form).getByLabelText(/Limit for December/), "900");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+
+    expect(calls.find((c) => c.method === "PUT")).toMatchObject({ path: "/budgets/b1/months/2026-12", body: { amount: "900" } });
+    expect(await screen.findByText(/Usual.*SGD.600\.00.*December.*2026.*SGD.900\.00/s)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Change for December/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use usual" })).toBeInTheDocument();
+  });
+
+  it("clears a month's own limit with Use usual, and names the other months that have one", async () => {
+    let cleared = false;
+    const calls = mockApi({
+      "GET /budgets": () => [
+        cleared
+          ? budget({ override_months: ["2027-02-01"] })
+          : budget({ limit: sgd("900.00"), overridden: true, override_months: ["2026-12-01", "2027-02-01"] }),
+      ],
+      "DELETE /budgets/b1/months/2026-12": () => {
+        cleared = true;
+        return null;
+      },
+    });
+    renderWithProviders(<BudgetsPage me={me} />, "/accounting/budgets?month=2026-12");
+    expect(await screen.findByText(/Own limit also for.*February.*2027/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Use usual" }));
+    expect(calls.some((c) => c.method === "DELETE" && c.path === "/budgets/b1/months/2026-12")).toBe(true);
+    expect(await screen.findByRole("button", { name: /Set for December/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use usual" })).toBeNull();
+  });
+
+  it("offers a limit for this month on its own page, beside the usual Change", async () => {
+    mockApi({
+      "GET /budgets": () => [budget()],
+      "GET /budgets/month": () => ({
+        currency: "SGD", total_out: sgd("0"), left_to_spend: sgd("0"), still_due_out: sgd("0"), income: sgd("0"),
+        budget_left: null, spending_due: sgd("0"), budget_left_after_due: null, tighter: null, plan_warning: null, skipped: [],
+      }),
+      "GET /categories": () => [],
+      "GET /bills": () => [],
+      "GET /salary": () => null,
+      "GET /subscriptions": () => ({ tracked: [], proposed: [], monthly_totals: [] }),
+      "GET /wallets": () => [],
+    });
+    renderWithProviders(<BudgetsPage me={me} />, "/accounting/budgets");
+    expect(await screen.findByRole("button", { name: /Set for November.*2026/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change" })).toBeInTheDocument();
+  });
+});
