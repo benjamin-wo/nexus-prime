@@ -57,8 +57,12 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Same as triage.yml: without it the action falls back to the Claude GitHub
+          # App's token, and `gh issue view` / `gh pr create` fail where the app isn't
+          # installed, so the bot stopped after a few turns with nothing to show (#311).
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           claude_args: |
-            --max-turns 80
+            --max-turns 120
             --permission-mode acceptEdits
             --allowedTools "Read,Glob,Grep,Edit,Write,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git checkout:*),Bash(git switch:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(uv run ruff:*),Bash(uv run mypy:*),Bash(uv run pytest:*),Bash(uv run alembic:*),Bash(npm --prefix web run typecheck:*),Bash(npm --prefix web test:*),Bash(npm --prefix web run build:*),Bash(npm --prefix web run e2e:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr view:*)"
           prompt: |
@@ -97,3 +101,22 @@ jobs:
                If the spec's Risk is `sensitive` (or the issue has the `sensitive` label),
                put `⚠️ sensitive: needs owner review` at the very top of the PR body.
             7. Never merge, never mark the PR ready for review, never push to main.
+            8. If you finish without opening a pull request, for any reason (the spec is
+               missing or unclear, a check you could not make pass, a tool you were not
+               allowed to use, running out of turns), post exactly one `gh issue comment`
+               on #${{ github.event.issue.number }} saying why, then STOP. Never finish silently.
+
+      # Always tell the issue when no PR came out of a run, whatever the bot did, so a
+      # silent stop (as on #311) is never invisible again. Uses GITHUB_TOKEN only.
+      - name: Report a run that opened no pull request
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE: ${{ github.event.issue.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OUTCOME: ${{ job.status }}
+        run: |
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "claude/issue-$ISSUE" --state open --json number --jq 'length')
+          if [ "$open" = "0" ]; then
+            gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body "Build bot finished without a pull request (outcome: $OUTCOME, run: $RUN_URL). Its reason, if it gave one, is in the comment above."
+          fi
