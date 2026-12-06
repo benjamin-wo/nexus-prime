@@ -708,6 +708,19 @@
   "methods": [
    "GET"
   ],
+  "path": "/api/health/day",
+  "endpoint": "day",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "DayOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
   "path": "/api/health/energy",
   "endpoint": "energy",
   "dependencies": [
@@ -773,6 +786,97 @@
   "methods": [
    "GET"
   ],
+  "path": "/api/health/foods",
+  "endpoint": "list_foods",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "list",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
+  "path": "/api/health/foods/{food_id}",
+  "endpoint": "get_food",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "FoodOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
+  "path": "/api/health/meals",
+  "endpoint": "list_meals",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "list",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/health/meals",
+  "endpoint": "log_meal",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "MealOut",
+  "status_code": 201
+ },
+ {
+  "methods": [
+   "DELETE"
+  ],
+  "path": "/api/health/meals/{meal_id}",
+  "endpoint": "delete_meal",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": null,
+  "status_code": 204
+ },
+ {
+  "methods": [
+   "GET"
+  ],
+  "path": "/api/health/meals/{meal_id}",
+  "endpoint": "get_meal",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "MealOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "PATCH"
+  ],
+  "path": "/api/health/meals/{meal_id}",
+  "endpoint": "edit_meal",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "MealOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
   "path": "/api/health/plan",
   "endpoint": "get_plan",
   "dependencies": [
@@ -799,6 +903,32 @@
   "methods": [
    "GET"
   ],
+  "path": "/api/health/preferences",
+  "endpoint": "get_preferences",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "HealthPreferencesOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "PUT"
+  ],
+  "path": "/api/health/preferences",
+  "endpoint": "put_preferences",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "HealthPreferencesOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
   "path": "/api/health/profile",
   "endpoint": "get_profile",
   "dependencies": [
@@ -819,6 +949,32 @@
    "runtime"
   ],
   "response_model": "ProfileOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
+  "path": "/api/health/profile/training",
+  "endpoint": "get_training",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "TrainingIn | None",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "PUT"
+  ],
+  "path": "/api/health/profile/training",
+  "endpoint": "save_training",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "TrainingIn",
   "status_code": null
  },
  {
@@ -1091,7 +1247,7 @@
    "authenticated",
    "runtime"
   ],
-  "response_model": "SetOut",
+  "response_model": "LoggedSetOut",
   "status_code": 201
  },
  {

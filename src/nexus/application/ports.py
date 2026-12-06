@@ -18,6 +18,7 @@ from nexus.domain.access import Invite, Session
 from nexus.domain.alerts import AlertKind, MarketAlert
 from nexus.domain.bookings import Booking, BookingDraft
 from nexus.domain.chat import ChatLine
+from nexus.domain.coach import TrainingProfile
 from nexus.domain.departments import Run, Usage
 from nexus.domain.destination_photos import DestinationPhoto
 from nexus.domain.email import (
@@ -28,7 +29,7 @@ from nexus.domain.email import (
     Screening,
 )
 from nexus.domain.gym import Equipment, Exercise, Level, Muscle
-from nexus.domain.gym_training import Routine, SetEntry, TrainingPlan, Workout
+from nexus.domain.gym_training import Routine, SetEntry, TrainingPlan, WeightUnit, Workout
 from nexus.domain.health import ConsentScope, HealthProfile, Sample, SampleKind
 from nexus.domain.identity import Identity, Provider
 from nexus.domain.investments import (
@@ -62,6 +63,7 @@ from nexus.domain.memory import Memory, MemoryKind
 from nexus.domain.money import Money
 from nexus.domain.news import EarningsDate, NewsItem
 from nexus.domain.notifications import Notification, NotificationSettings, Status
+from nexus.domain.nutrition import Food, MealEntry
 from nexus.domain.packing import PackItem
 from nexus.domain.planning import Bill, BillOccurrence, Budget, BudgetOverride, SalarySchedule
 from nexus.domain.plans import Followed, SavedPlan
@@ -1029,7 +1031,9 @@ class GymRepository(Protocol):
         """Insert new and update changed exercises, never delete; returns rows written."""
         ...
 
-    async def get_exercises(self, ids: Sequence[str]) -> dict[str, Exercise]: ...
+    async def get_exercises(self, ids: Sequence[str]) -> dict[str, Exercise]:
+        """The known ones among ``ids``, in one query; unknown ids are left out."""
+        ...
 
     # Everything below is one user's: every query filters on ``user_id``.
 
@@ -1038,6 +1042,12 @@ class GymRepository(Protocol):
         ...
 
     async def set_health_consent(self, user_id: UserId, at: datetime | None) -> None: ...
+
+    async def weight_unit(self, user_id: UserId) -> WeightUnit | None:
+        """The unit they chose to log weights in; None if they haven't."""
+        ...
+
+    async def set_weight_unit(self, user_id: UserId, unit: WeightUnit) -> None: ...
     async def add_routine(self, routine: Routine) -> None: ...
     async def update_routine(self, routine: Routine) -> bool: ...
     async def get_routine(self, user_id: UserId, routine_id: UUID) -> Routine | None: ...
@@ -1112,6 +1122,42 @@ class GymRepository(Protocol):
         """Sets done in ``[start, end)``, oldest first."""
         ...
 
+    async def get_training_profile(self, user_id: UserId) -> TrainingProfile | None: ...
+    async def save_training_profile(
+        self, user_id: UserId, profile: TrainingProfile, at: datetime
+    ) -> None:
+        """Insert or replace the user's coach inputs."""
+        ...
+
+
+class FoodRepository(Protocol):
+    """Food logging: the shared food database and one user's meals. Every meal query filters
+    on ``user_id``."""
+
+    async def get_food(self, food_id: str) -> Food | None: ...
+    async def get_foods(self, ids: Sequence[str]) -> dict[str, Food]: ...
+    async def find_foods(self, text: str, *, limit: int) -> list[Food]:
+        """Foods whose name or an alias contains every word of ``text``, unranked, at most
+        ``limit`` of them (the shortest names first). The caller ranks them."""
+        ...
+
+    async def upsert_foods(self, foods: Sequence[Food]) -> int:
+        """Insert new and update changed foods, never delete; returns rows written."""
+        ...
+
+    async def add_meal(self, entry: MealEntry) -> None: ...
+    async def replace_meal(self, entry: MealEntry) -> bool:
+        """Overwrite the entry's fields and replace all its items."""
+        ...
+
+    async def delete_meal(self, user_id: UserId, meal_id: UUID) -> bool: ...
+    async def get_meal(self, user_id: UserId, meal_id: UUID) -> MealEntry | None: ...
+    async def list_meals(
+        self, user_id: UserId, *, start: datetime, end: datetime, limit: int
+    ) -> list[MealEntry]:
+        """Meals eaten in ``[start, end)``, oldest first."""
+        ...
+
 
 class HealthRepository(Protocol):
     """Health foundation: one user's samples, profile and consent scopes. Every query filters
@@ -1174,6 +1220,14 @@ class HealthRepository(Protocol):
     async def get_profile(self, user_id: UserId) -> HealthProfile | None: ...
     async def save_profile(self, profile: HealthProfile) -> None:
         """Insert or replace the user's one profile."""
+        ...
+
+    async def last_safety_event(self, user_id: UserId, kind: str) -> datetime | None:
+        """When a signal of this kind was last recorded."""
+        ...
+
+    async def add_safety_event(self, user_id: UserId, kind: str, at: datetime) -> None:
+        """Record that a signal fired (kind and time only)."""
         ...
 
 
@@ -1422,6 +1476,8 @@ class UnitOfWork(Protocol):
     def gym(self) -> GymRepository: ...
     @property
     def health(self) -> HealthRepository: ...
+    @property
+    def food(self) -> FoodRepository: ...
     @property
     def investments(self) -> InvestmentRepository: ...
     @property

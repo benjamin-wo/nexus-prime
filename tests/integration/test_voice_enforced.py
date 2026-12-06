@@ -50,8 +50,17 @@ pytestmark = pytest.mark.integration
 # or should save (money_history, its figures the ground for any suggestion; 194 characters); and
 # never to say how far back the data goes without checking: 27ffdb10... (15013) became the text
 # below, those three sentences being the only difference.
-DEFAULT_PREFIX_SHA256 = "6df52a0b02d8698bb6912e81e6f551eb8193ee50bf22308e97876b35e845a9bc"
-DEFAULT_PREFIX_LENGTH = 15567
+# Then the gym skill (Health department) joined the skill index, its one line of description
+# and tools: 6df52a0b... (15567) became the text below, those 425 characters being the only
+# difference.
+# Then the nutrition skill (Health department) joined it the same way: 81aa710e... (15992)
+# became the text below, its one index line (297 characters) being the only difference.
+# Then the coach skill (Health department) joined it the same way: cea883d3... (16289) became
+# the text below, its one index line (410 characters) being the only difference.
+# Then the nutrition skill's tools gained energy_estimate: 131622c6... (16699) became the text
+# below, those 17 characters (", energy_estimate" in its index line) being the only difference.
+DEFAULT_PREFIX_SHA256 = "c0a4af1eac38ec21d4d4d20725a60916e16e6bfed739be3f134387cd486cb95a"
+DEFAULT_PREFIX_LENGTH = 16716
 
 
 def prefix_of(prompt: str) -> str:

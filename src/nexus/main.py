@@ -18,6 +18,7 @@ from nexus.agent.email_reader import LlmEmailReader
 from nexus.agent.graph import AgentDeps, AgentGraph
 from nexus.agent.holdings_reader import HoldingsReader, LlmHoldingsReader
 from nexus.agent.image_look import ImageLooker, LlmImageLooker
+from nexus.agent.meal_reader import LlmMealReader, MealReader
 from nexus.agent.memory_writer import MemoryWriter
 from nexus.agent.photo_picker import LlmChooser, LlmSpotter
 from nexus.agent.receipts import (
@@ -34,6 +35,7 @@ from nexus.agent.trip_reader import LlmTripReader, TripReader
 from nexus.application import costs, ops
 from nexus.application import email as email_cases
 from nexus.application import gym as gym_cases
+from nexus.application import nutrition as nutrition_cases
 from nexus.application.clock import utcnow
 from nexus.application.departments import Departments, default_registry
 from nexus.application.destination_photos import PhotoFinder
@@ -86,6 +88,7 @@ from nexus.infra.demo_store import DemoStore
 from nexus.infra.email.agentmail import AgentMailInboxes
 from nexus.infra.email.gmail import GmailMailbox
 from nexus.infra.exercises import load_catalogue
+from nexus.infra.foods import load_foods
 from nexus.infra.fx.frankfurter import FrankfurterRates
 from nexus.infra.guides.wikivoyage import Wikivoyage
 from nexus.infra.http import timed_client
@@ -133,6 +136,7 @@ class Overrides:
     departments: Departments | None = None  # the registry, with test run kinds
     receipts: ReceiptReader | None = None
     receipt_text: ReceiptTextReader | None = None
+    meals: MealReader | None = None
     holdings: HoldingsReader | None = None
     trip_reader: TripReader | None = None
     image_looker: ImageLooker | None = None
@@ -444,6 +448,10 @@ async def _telegram_runtime(
     receipt_text: ReceiptTextReader | None = overrides.receipt_text
     if receipt_text is None and models.vision is not None:
         receipt_text = TextReceiptReader(models.primary)
+    # Meal photos are read by the same vision model as receipts (OPENROUTER_VISION_MODEL).
+    meals: MealReader | None = overrides.meals
+    if meals is None and models.vision is not None:
+        meals = LlmMealReader(models.vision)
     holdings: HoldingsReader | None = overrides.holdings
     if holdings is None and models.vision is not None:
         holdings = LlmHoldingsReader(models.vision)
@@ -491,6 +499,7 @@ async def _telegram_runtime(
             speech=speech,
             receipt_text=receipt_text,
             demo=demo,
+            meals=meals,
         ),
         client=client,
     )
@@ -761,6 +770,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
             stack.push_async_callback(engine.dispose)
             await assert_schema_at_head(engine)
             await gym_cases.sync_catalogue(SqlUnitOfWork(engine), load_catalogue())
+            await nutrition_cases.sync_foods(SqlUnitOfWork(engine), load_foods())
             _warn_ai_provider_unnamed(resolved)
             app.state.engine = engine
             app.state.ops = await _ops_store(resolved, engine, stack)
