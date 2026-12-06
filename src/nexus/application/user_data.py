@@ -52,6 +52,12 @@ AREAS: tuple[Area, ...] = (
          ("holdings", "trades", "dividends", "holding_drafts")),
     Area("watchlist.json", "Stocks you follow and the stock alerts Nexus kept.",
          ("watchlist", "market_alerts")),
+    Area("gym.json", "Your workout routines, training plan, workouts and every set you logged.",
+         ("routines", "training_plans", "workouts", "workout_sets")),
+    Area("health.json",
+         "Your body and activity samples (weight, steps, sleep and more, from any source), "
+         "your health profile, and which health consents you gave or withdrew.",
+         ("health_samples", "health_profiles", "health_consents")),
     Area("trade_plans.json", "Your trade plans.", ("plans",)),
     Area("research.json", "Research runs (stocks and trips) and what they found.",
          ("department_runs",)),
@@ -103,6 +109,7 @@ SHARED: dict[str, str] = {
     "inbound_events": "ids of Telegram updates already handled; no user, no content",
     "demo_costs": "what erased demo accounts cost, by day, feature and model: no user, no content",
     "demo_starts": "how many demos were started each day: a count, no user",
+    "exercises": "the exercise catalogue (free-exercise-db), the same for every user",
     "ops_events": "timings and error types with a keyed hash for the user, never what anyone "
     "said or spent; kept 30 days",
 }

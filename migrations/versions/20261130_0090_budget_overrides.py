@@ -1,8 +1,5 @@
 """A budget's limit for a single month: the ``budget_overrides`` table.
 
-NOTE FOR WHOEVER MERGES SECOND: if the Health stack merges first, change down_revision to its
-head (this revision is deliberately numbered clear of the Health migrations, 0074 to 0086).
-
 Expand-only (see deploy/README.md): one new table, nothing existing is touched or backfilled.
 The code that runs before this never reads or writes it, so a rollback of the app is safe.
 
@@ -14,7 +11,7 @@ The code that runs before this never reads or writes it, so a rollback of the ap
 - Row-level security: 0073's pattern for a table tied by ``user_id``.
 
 Revision ID: 0090
-Revises: 0073
+Revises: 0076
 Create Date: 2026-11-30
 """
 
@@ -24,7 +21,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0090"
-down_revision: str | None = "0073"
+down_revision: str | None = "0076"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

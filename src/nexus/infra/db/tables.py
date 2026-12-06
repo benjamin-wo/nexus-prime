@@ -107,6 +107,10 @@ users = Table(
     # until first used in chat. True: shown. False: switched off, never turned on by itself.
     Column("show_invest", Boolean),
     Column("show_travel", Boolean),
+    # Health (migration 0075): the same, and when they agreed to Nexus keeping their health
+    # data (null: not agreed, or withdrawn).
+    Column("show_health", Boolean),
+    Column("health_consent_at", TZ),
     # Their address, lower-case, when they signed up with email (migration 0073); else null.
     Column("email", Text),
     ForeignKeyConstraint(
@@ -1624,6 +1628,213 @@ demo_starts = Table(
     metadata,
     Column("day", Date, primary_key=True),
     Column("starts", Integer, nullable=False, server_default=text("0")),
+)
+
+
+# The shared exercise catalogue (free-exercise-db): the same for every user, so no user_id
+# and no row-level security. Loaded from catalogue.json at startup, not by migrations.
+exercises = Table(
+    "exercises",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("category", Text, nullable=False),
+    Column("level", Text, nullable=False),
+    Column("equipment", Text),
+    Column("force", Text),
+    Column("mechanic", Text),
+    Column("primary_muscles", ARRAY(Text), nullable=False),
+    Column("secondary_muscles", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+    Column("instructions", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+    Column("images", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+)
+
+# Health -> Gym (migration 0075). A routine's slots are JSONB: they are only ever read and
+# written with it. The plan names routines by id inside its JSONB, so deleting a routine
+# takes it out of the plan in the same transaction (``application.gym``).
+routines = Table(
+    "routines",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("name", Text, nullable=False),
+    Column("slots", JSONB, nullable=False),
+    Column("created_at", TZ, nullable=False),
+    Column("updated_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    UniqueConstraint("id", "user_id"),
+    CheckConstraint("jsonb_typeof(slots) = 'array'", name="slots_array"),
+    Index("ix_routines_user_id_created_at", "user_id", "created_at"),
+)
+
+# One per user: weekly maps a weekday ("0" is Monday) to a routine id, rotation is a list.
+training_plans = Table(
+    "training_plans",
+    metadata,
+    _user_fk(),
+    Column("kind", Text, nullable=False),
+    Column("weekly", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("rotation", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("updated_at", TZ, nullable=False),
+    PrimaryKeyConstraint("user_id"),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    CheckConstraint("kind IN ('weekly', 'rotation')", name="kind"),
+)
+
+workouts = Table(
+    "workouts",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("routine_id", UUID(as_uuid=True)),
+    Column("started_at", TZ, nullable=False),
+    Column("finished_at", TZ),
+    Column("note", Text),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    ForeignKeyConstraint(
+        ["routine_id", "user_id"],
+        ["routines.id", "routines.user_id"],
+        ondelete="SET NULL (routine_id)",
+    ),
+    UniqueConstraint("id", "user_id"),
+    CheckConstraint("finished_at IS NULL OR finished_at >= started_at", name="finish_after_start"),
+    Index("ix_workouts_user_id_started_at", "user_id", "started_at"),
+)
+
+# A weight is stored with its unit, to two places; ``rpe`` is 1 to 10 in steps of 0.5.
+workout_sets = Table(
+    "workout_sets",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("workout_id", UUID(as_uuid=True), nullable=False),
+    Column("exercise_id", Text, nullable=False),
+    Column("position", Integer, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("reps", Integer),
+    Column("weight", Numeric(7, 2)),
+    Column("unit", Text, nullable=False),
+    Column("seconds", Integer),
+    Column("rpe", Numeric(3, 1)),
+    Column("done_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    ForeignKeyConstraint(
+        ["workout_id", "user_id"],
+        ["workouts.id", "workouts.user_id"],
+        ondelete="CASCADE",
+    ),
+    ForeignKeyConstraint(["exercise_id"], ["exercises.id"]),
+    CheckConstraint("kind IN ('warmup', 'working')", name="kind"),
+    CheckConstraint("unit IN ('kg', 'lb')", name="unit"),
+    CheckConstraint("reps IS NOT NULL OR seconds IS NOT NULL", name="reps_or_seconds"),
+    CheckConstraint("reps IS NULL OR reps > 0", name="reps_positive"),
+    CheckConstraint("seconds IS NULL OR seconds > 0", name="seconds_positive"),
+    CheckConstraint("weight IS NULL OR weight >= 0", name="weight_not_negative"),
+    CheckConstraint(
+        "rpe IS NULL OR (rpe BETWEEN 1 AND 10 AND rpe * 2 = round(rpe * 2))", name="rpe"
+    ),
+    Index("ix_workout_sets_user_id_exercise_id_done_at", "user_id", "exercise_id", "done_at"),
+    Index("ix_workout_sets_workout_id_position", "workout_id", "position"),
+)
+
+
+# Health foundation (migration 0076). A sample's value is stored as entered, with its unit.
+# Imported samples are unique per (user, source, source name, external id); typed and chat
+# entries have no external id, so they are unique per (user, kind, start) instead: a second
+# entry for the same moment replaces the first.
+health_samples = Table(
+    "health_samples",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("kind", Text, nullable=False),
+    Column("value", Numeric(12, 3), nullable=False),
+    Column("unit", Text, nullable=False),
+    Column("start_at", TZ, nullable=False),
+    Column("end_at", TZ, nullable=False),
+    Column("source", Text, nullable=False),
+    Column("source_name", Text),
+    Column("external_id", Text),
+    Column("created_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    CheckConstraint(
+        "kind IN ('weight', 'body_fat', 'steps', 'active_energy', 'resting_heart_rate', "
+        "'hrv', 'sleep', 'workout')",
+        name="kind",
+    ),
+    CheckConstraint(
+        "unit IN ('kg', 'lb', 'percent', 'count', 'kcal', 'bpm', 'ms', 'min')", name="unit"
+    ),
+    CheckConstraint(
+        "source IN ('manual', 'chat', 'health_connect', 'healthkit', 'oauth')", name="source"
+    ),
+    CheckConstraint("value >= 0", name="value_not_negative"),
+    CheckConstraint("end_at >= start_at", name="end_after_start"),
+    CheckConstraint("(source = 'oauth') = (source_name IS NOT NULL)", name="source_name"),
+    Index("ix_health_samples_user_id_kind_start_at", "user_id", "kind", "start_at"),
+    Index(
+        "uq_health_samples_user_id_source_external_id",
+        "user_id",
+        "source",
+        text("coalesce(source_name, '')"),
+        "external_id",
+        unique=True,
+        postgresql_where=text("external_id IS NOT NULL"),
+    ),
+    Index(
+        "uq_health_samples_manual_user_id_kind_start_at",
+        "user_id",
+        "kind",
+        "start_at",
+        unique=True,
+        postgresql_where=text("source IN ('manual', 'chat') AND external_id IS NULL"),
+    ),
+)
+
+# One per user. ``sex_for_equations`` is used only for energy equations.
+health_profiles = Table(
+    "health_profiles",
+    metadata,
+    _user_fk(),
+    Column("sex_for_equations", Text, nullable=False),
+    Column("birth_year", Integer),
+    Column("height_cm", Numeric(4, 1)),
+    Column("activity_level", Text),
+    Column("goal", Text, nullable=False),
+    Column("target_rate_pct_per_week", Numeric(4, 2)),
+    Column("numbers_free", Boolean, nullable=False, server_default=text("false")),
+    Column("ed_history", Boolean, nullable=False, server_default=text("false")),
+    Column("unit_system", Text, nullable=False),
+    Column("updated_at", TZ, nullable=False),
+    PrimaryKeyConstraint("user_id"),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    CheckConstraint("sex_for_equations IN ('female', 'male', 'unspecified')", name="sex"),
+    CheckConstraint(
+        "activity_level IS NULL OR activity_level IN "
+        "('sedentary', 'light', 'moderate', 'active', 'very_active')",
+        name="activity_level",
+    ),
+    CheckConstraint("goal IN ('lose', 'maintain', 'gain', 'performance')", name="goal"),
+    CheckConstraint("unit_system IN ('metric', 'imperial')", name="unit_system"),
+)
+
+# Separate, withdrawable consents beside ``users.health_consent_at`` (the master one). A row
+# is kept when withdrawn, so the user can see when they agreed and when they took it back.
+health_consents = Table(
+    "health_consents",
+    metadata,
+    _user_fk(),
+    Column("scope", Text, nullable=False),
+    Column("granted_at", TZ, nullable=False),
+    Column("withdrawn_at", TZ),
+    PrimaryKeyConstraint("user_id", "scope"),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    CheckConstraint(
+        "scope IN ('ai_processing', 'source:health_connect', 'source:healthkit', "
+        "'source:oauth', 'model_improvement')",
+        name="scope",
+    ),
+    CheckConstraint("withdrawn_at IS NULL OR withdrawn_at >= granted_at", name="withdrawn_after"),
 )
 
 

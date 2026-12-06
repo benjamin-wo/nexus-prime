@@ -27,6 +27,9 @@ from nexus.domain.email import (
     InboundEmail,
     Screening,
 )
+from nexus.domain.gym import Equipment, Exercise, Level, Muscle
+from nexus.domain.gym_training import Routine, SetEntry, TrainingPlan, Workout
+from nexus.domain.health import ConsentScope, HealthProfile, Sample, SampleKind
 from nexus.domain.identity import Identity, Provider
 from nexus.domain.investments import (
     Dividend,
@@ -180,7 +183,12 @@ class LedgerRepository(Protocol):
         ...
 
     async def set_menu(
-        self, user_id: UserId, *, invest: bool | None = None, travel: bool | None = None
+        self,
+        user_id: UserId,
+        *,
+        invest: bool | None = None,
+        travel: bool | None = None,
+        health: bool | None = None,
     ) -> None:
         """The user's own choice of which sections show in the menu; a section left None is
         not changed. A False sticks: nothing turns it on by itself afterwards."""
@@ -1002,6 +1010,173 @@ class TripRepository(Protocol):
         ...
 
 
+class GymRepository(Protocol):
+    """Gym: the exercise catalogue (shared by every user) and one user's training data."""
+
+    async def get_exercise(self, exercise_id: str) -> Exercise | None: ...
+    async def find_exercises(
+        self,
+        *,
+        text: str | None = None,
+        muscle: Muscle | None = None,
+        equipment: Equipment | None = None,
+        level: Level | None = None,
+    ) -> list[Exercise]:
+        """Everything passing the filters, unranked; the name contains every word of ``text``."""
+        ...
+
+    async def upsert_exercises(self, catalogue: list[Exercise]) -> int:
+        """Insert new and update changed exercises, never delete; returns rows written."""
+        ...
+
+    async def get_exercises(self, ids: Sequence[str]) -> dict[str, Exercise]: ...
+
+    # Everything below is one user's: every query filters on ``user_id``.
+
+    async def health_consent(self, user_id: UserId) -> datetime | None:
+        """When they agreed to Nexus keeping their health data; None if not (or withdrawn)."""
+        ...
+
+    async def set_health_consent(self, user_id: UserId, at: datetime | None) -> None: ...
+    async def add_routine(self, routine: Routine) -> None: ...
+    async def update_routine(self, routine: Routine) -> bool: ...
+    async def get_routine(self, user_id: UserId, routine_id: UUID) -> Routine | None: ...
+    async def list_routines(self, user_id: UserId) -> list[Routine]: ...
+    async def routine_ids(self, user_id: UserId, ids: Sequence[UUID]) -> set[UUID]:
+        """Which of ``ids`` are this user's routines."""
+        ...
+
+    async def delete_routine(self, user_id: UserId, routine_id: UUID) -> bool:
+        """Workouts that followed it stay, with no routine."""
+        ...
+
+    async def get_plan(self, user_id: UserId) -> TrainingPlan | None: ...
+    async def save_plan(self, plan: TrainingPlan, at: datetime) -> None:
+        """Insert or replace the user's one plan."""
+        ...
+
+    async def add_workout(self, workout: Workout) -> None: ...
+    async def get_workout(self, user_id: UserId, workout_id: UUID) -> Workout | None: ...
+    async def update_workout(self, workout: Workout) -> bool:
+        """Change its end and note."""
+        ...
+
+    async def delete_workout(self, user_id: UserId, workout_id: UUID) -> bool:
+        """Its sets go with it."""
+        ...
+
+    async def open_workout(self, user_id: UserId) -> Workout | None:
+        """The newest workout not yet finished."""
+        ...
+
+    async def last_routine_workout(self, user_id: UserId) -> Workout | None:
+        """The newest workout that followed a routine."""
+        ...
+
+    async def list_workouts(
+        self, user_id: UserId, *, start: datetime | None = None, end: datetime | None = None
+    ) -> list[Workout]:
+        """Those that started in ``[start, end)``, newest first."""
+        ...
+
+    async def add_set(self, user_id: UserId, entry: SetEntry) -> None: ...
+    async def get_set(self, user_id: UserId, set_id: UUID) -> SetEntry | None: ...
+    async def update_set(self, user_id: UserId, entry: SetEntry) -> bool:
+        """Change everything but its id, workout and position."""
+        ...
+
+    async def delete_set(self, user_id: UserId, set_id: UUID) -> bool: ...
+    async def sets_of_workouts(
+        self, user_id: UserId, workout_ids: Sequence[UUID]
+    ) -> dict[UUID, list[SetEntry]]:
+        """Each workout's sets in the order logged (an empty list for one with none)."""
+        ...
+
+    async def next_position(self, user_id: UserId, workout_id: UUID) -> int: ...
+    async def last_set(self, user_id: UserId, workout_id: UUID) -> SetEntry | None:
+        """The set with the highest position."""
+        ...
+
+    async def sets_of_exercises(
+        self,
+        user_id: UserId,
+        exercise_ids: Sequence[str],
+        *,
+        before: datetime | None = None,
+        exclude_workout: UUID | None = None,
+    ) -> list[SetEntry]:
+        """Oldest first; ``before`` keeps those done earlier than it."""
+        ...
+
+    async def sets_between(self, user_id: UserId, start: datetime, end: datetime) -> list[SetEntry]:
+        """Sets done in ``[start, end)``, oldest first."""
+        ...
+
+
+class HealthRepository(Protocol):
+    """Health foundation: one user's samples, profile and consent scopes. Every query filters
+    on ``user_id``. The master consent (``users.health_consent_at``) is on ``GymRepository``."""
+
+    async def active_scopes(self, user_id: UserId) -> frozenset[ConsentScope]:
+        """The scopes granted and not withdrawn."""
+        ...
+
+    async def scope_states(
+        self, user_id: UserId
+    ) -> dict[ConsentScope, tuple[datetime, datetime | None]]:
+        """Each scope ever granted: when, and when withdrawn (None while active)."""
+        ...
+
+    async def grant_scope(self, user_id: UserId, scope: ConsentScope, at: datetime) -> None:
+        """Grant it, or grant it again after withdrawing (a scope already active is kept)."""
+        ...
+
+    async def withdraw_scope(self, user_id: UserId, scope: ConsentScope, at: datetime) -> None:
+        """Mark it withdrawn; nothing happens for a scope that isn't active."""
+        ...
+
+    async def get_sample(self, user_id: UserId, sample_id: UUID) -> Sample | None: ...
+    async def find_manual(
+        self, user_id: UserId, kind: SampleKind, start_at: datetime
+    ) -> Sample | None:
+        """The typed or chat entry of this kind at exactly this start."""
+        ...
+
+    async def add_sample(self, sample: Sample) -> None: ...
+    async def upsert_imported(self, sample: Sample) -> Sample:
+        """Insert, or update the value, unit and times of the sample with the same user, source
+        and external id; returns what is stored (keeping the first id and created_at)."""
+        ...
+
+    async def update_sample(self, sample: Sample) -> bool:
+        """Change value, unit and times."""
+        ...
+
+    async def delete_sample(self, user_id: UserId, sample_id: UUID) -> bool: ...
+    async def list_samples(
+        self,
+        user_id: UserId,
+        *,
+        kind: SampleKind | None,
+        start: datetime,
+        end: datetime,
+        limit: int,
+    ) -> list[Sample]:
+        """Those starting in ``[start, end)``, newest first."""
+        ...
+
+    async def latest_sample(
+        self, user_id: UserId, kind: SampleKind, *, until: datetime
+    ) -> Sample | None:
+        """The one with the latest start at or before ``until``."""
+        ...
+
+    async def get_profile(self, user_id: UserId) -> HealthProfile | None: ...
+    async def save_profile(self, profile: HealthProfile) -> None:
+        """Insert or replace the user's one profile."""
+        ...
+
+
 class InvestmentRepository(Protocol):
     async def list_holdings(self, user_id: UserId) -> list[Holding]: ...
     async def save_position(self, user_id: UserId, position: Position, at: datetime) -> None:
@@ -1243,6 +1418,10 @@ class UnitOfWork(Protocol):
     def statements(self) -> StatementRepository: ...
     @property
     def runs(self) -> RunRepository: ...
+    @property
+    def gym(self) -> GymRepository: ...
+    @property
+    def health(self) -> HealthRepository: ...
     @property
     def investments(self) -> InvestmentRepository: ...
     @property
