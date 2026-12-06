@@ -102,10 +102,10 @@ test("dashboard shows the month, categories and IOUs", async ({ page }) => {
   await fakeApi(page);
   await page.goto("/accounting");
   await expect(page.getByRole("heading", { name: "This month" })).toBeVisible();
-  await expect(page.getByLabel("Spent")).toContainText("37.40");
-  await expect(page.getByLabel("Spent")).toContainText(
-    "Includes USD 33.80, converted",
-  );
+  // What was spent is said once, in the headline, with what went into it as a note under it: no Spent tile.
+  await expect(page.locator(".overview-headline")).toContainText(/SGD.37\.40 spent this month/);
+  await expect(page.getByText("Includes USD 33.80, converted", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Spent")).toHaveCount(0);
   await expect(page.getByLabel("Received")).toContainText("4,200.00");
   await expect(
     page.getByRole("list", { name: "Spending by category" }),
@@ -135,17 +135,23 @@ test("the overview shows what was put away and its share of income, once there i
   const tile = page.getByLabel("Saved");
   await expect(tile).toContainText(/SGD.800\.00/);
   await expect(tile).toContainText("19% of income");
-  // Spent, Received, Net and Saved sit two by two, with no tile alone on a row.
+  // Received, Net and Saved (what was spent is the headline's, said once). On a phone they sit two by two and the
+  // odd one out takes the whole row, so no tile sits alone at half width; wider, all three share one row.
   // Layout positions, not the on-screen box: the tiles fade in with a staggered slide.
+  await expect(page.getByLabel("Spent")).toHaveCount(0);
   const boxes = await page
     .locator(".tiles > .tile")
     .evaluateAll((els) => els.map((e) => ({ top: (e as HTMLElement).offsetTop, width: (e as HTMLElement).offsetWidth })));
-  expect(boxes).toHaveLength(4);
+  expect(boxes).toHaveLength(3);
   const width = page.viewportSize()!.width;
   if (width <= 720) {
     expect(boxes[0].top).toBe(boxes[1].top);
-    expect(boxes[2].top).toBe(boxes[3].top);
-    expect(boxes[3].width).toBeLessThan(width / 2);
+    expect(boxes[2].top).toBeGreaterThan(boxes[1].top);
+    expect(boxes[1].width).toBeLessThan(width / 2);
+    expect(boxes[2].width).toBeGreaterThan(width / 2);
+  } else {
+    expect(boxes[1].top).toBe(boxes[0].top);
+    expect(boxes[2].top).toBe(boxes[0].top);
   }
 });
 
@@ -162,7 +168,7 @@ test("a move between wallets shows neutrally and is not counted as spending or i
   await fakeApi(page);
   await page.goto("/accounting");
   // The dashboard's totals leave it out ...
-  await expect(page.getByLabel("Spent")).toContainText("37.40");
+  await expect(page.locator(".overview-headline")).toContainText(/SGD.37\.40 spent this month/);
   await expect(page.getByLabel("Received")).toContainText("4,200.00");
   // ... but the latest few show where it went, with no + or − on the amount.
   const latest = page.getByRole("region", { name: "Latest" }).getByRole("listitem").filter({ hasText: "→ Investments" });
@@ -311,7 +317,7 @@ test("a move is added from the add sheet and shows under Moves, not in spending"
 
   // What was spent and received hasn't changed.
   await page.goto("/accounting");
-  await expect(page.getByLabel("Spent")).toContainText("37.40");
+  await expect(page.locator(".overview-headline")).toContainText(/SGD.37\.40 spent this month/);
   await expect(page.getByLabel("Received")).toContainText("4,200.00");
 });
 
@@ -1122,9 +1128,11 @@ test("home is the front desk: what is for today, what's running, and each depart
   // The chart and the budgets list are no longer on Home; the month, the portfolio and the next trip are at a glance.
   await expect(page.getByRole("list", { name: "Spending by month" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Budgets this month" })).toHaveCount(0);
+  // With no budget the headline says what was spent, so the money card says it once, there, and not again.
+  await expect(headline.locator(".home-figure")).toContainText(/SGD.37\.40/);
   const money = page.getByRole("region", { name: "Money this month" });
-  await expect(money).toContainText("SGD 37.40");
   await expect(money).toContainText("Last month by now:");
+  await expect(money).not.toContainText("37.40");
   await expect(money.getByRole("link", { name: "Details" })).toHaveAttribute("href", "/accounting");
   await expect(page.getByRole("region", { name: "Portfolio today" })).toContainText("No holdings yet");
   await expect(page.getByRole("region", { name: "Next trip" })).toContainText("No trip coming up");
@@ -1398,7 +1406,7 @@ test.describe("what moved today", () => {
     await expect(last).toContainText("+1.76%");
   });
 
-  test("Why did it move? answers in place, and says to wait after a 429", async ({ page }) => {
+  test("Why? answers in place, and says to wait after a 429", async ({ page }) => {
     const state = await fakeApi(page);
     state.holdings = held;
     state.market = "open";
@@ -1411,16 +1419,16 @@ test.describe("what moved today", () => {
     await page.goto("/investment");
     const card = page.getByRole("region", { name: "Today", exact: true });
     const nvda = card.getByRole("listitem").filter({ hasText: "NVDA" });
-    await nvda.getByRole("button", { name: "Why did it move?" }).click();
+    await nvda.getByRole("button", { name: "Why? did NVDA move", exact: true }).click();
     await expect(nvda).toContainText("Nvidia won a big order, which may explain the rise.");
     await expect(nvda).toContainText("From today's headlines");
     await expect(nvda.getByRole("button")).toHaveCount(0);
     expect(state.whyAsked).toEqual({ NVDA: 1 });
 
     const amd = card.getByRole("listitem").filter({ hasText: "AMD" });
-    await amd.getByRole("button", { name: "Why did it move?" }).click();
+    await amd.getByRole("button", { name: "Why? did AMD move", exact: true }).click();
     await expect(amd.getByRole("alert")).toHaveText("Try again in a minute");
-    await amd.getByRole("button", { name: "Why did it move?" }).click();
+    await amd.getByRole("button", { name: "Why? did AMD move", exact: true }).click();
     await expect(amd).toContainText("No headlines from today explain the move in AMD.");
     // The other row kept its answer.
     await expect(nvda).toContainText("Nvidia won a big order");
