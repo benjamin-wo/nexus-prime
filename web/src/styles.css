@@ -355,7 +355,7 @@ input[type="date"].input, input[type="time"].input, input[type="datetime-local"]
 .meter-sw-2 span { background: var(--pal-earth-ochre); }
 .meter-sw-3 span { background: var(--pal-earth-plum); }
 .meter-sw-4 span { background: var(--pal-slate); }
-.meter-sw-rest span { background: var(--pal-track); }
+.meter-rest span { background: var(--pal-track); }
 .meter-warn span { background: var(--status-warning); }
 .meter-over span { background: var(--rose-accent); }
 .budget-state-ok-strong { color: var(--emerald-accent); }
@@ -895,7 +895,7 @@ details.section[open] > summary { margin-bottom: var(--space-3); }
 .split { display: grid; gap: var(--space-4); }
 .split-bar { display: flex; gap: 3px; height: 14px; border-radius: 999px; overflow: hidden; }
 .split-bar span { flex-basis: 0; min-width: 4px; }
-/* Category swatches, in palette order: three earth hues, then ink; the rest share the stone. */
+/* Category swatches: a category's colour is one of these four, or the stone for the rest (see useCategorySwatch). */
 .sw-1 { background: var(--pal-earth-slate); }
 .sw-2 { background: var(--pal-earth-ochre); }
 .sw-3 { background: var(--pal-earth-plum); }

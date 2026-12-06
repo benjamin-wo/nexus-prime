@@ -7,6 +7,7 @@ import { formatChange, formatMoney, formatPercent, formatShortDate } from "../fo
 import { healthApi, healthKey } from "../health/api";
 import { inUnit } from "../health/bodyFormat";
 import { useWeight, useWeightUnit } from "../health/bodyHooks";
+import { useCategorySwatch } from "../useCategorySwatch";
 import type {
   BudgetsFigures,
   EntryFigures,
@@ -90,13 +91,14 @@ const budgetState = (percent: number) => (percent >= 100 ? "over" : percent >= 8
 /** "Left to spend": a line per budget (name, what is left, a thin track filled in the budget's own earth
  * colour, and what was spent of the limit). Left and over are said in words; the colour is a second cue. */
 export function BudgetsCard({ figures: f, focus }: KindProps<BudgetsFigures>) {
+  const swatch = useCategorySwatch();
   const rows = f.budgets.slice(0, focus ? 6 : 4);
   if (f.count === 0) return <p className="muted">No budgets set for this month.</p>;
   return (
     <>
       <p className="vc-label">Left to spend</p>
       <ul className="vc-bud" aria-label="Budgets">
-        {rows.map((b, i) => {
+        {rows.map((b) => {
           const state = budgetState(b.percent);
           const left = b.left;
           const over = left ? Number(left.amount) < 0 : b.percent >= 100;
@@ -118,7 +120,7 @@ export function BudgetsCard({ figures: f, focus }: KindProps<BudgetsFigures>) {
                 aria-valuenow={Math.min(b.percent, 100)}
                 aria-valuetext={`${b.percent}% used`}
               >
-                <i className={SWATCHES[i] ?? "rest"} style={{ width: `${Math.min(b.percent, 100)}%` }} />
+                <i className={swatch(b.name)} style={{ width: `${Math.min(b.percent, 100)}%` }} />
               </span>
               <span className="vc-bud-of">
                 {money(b.spent)} of {money(b.limit)}
@@ -132,25 +134,24 @@ export function BudgetsCard({ figures: f, focus }: KindProps<BudgetsFigures>) {
   );
 }
 
-const SWATCHES = ["sw-1", "sw-2", "sw-3", "sw-4"];
-
 /** Where it went: the month's total, one stacked bar in the earth colours and its legend. */
 export function SpendingCard({ figures: f, focus }: KindProps<SpendingFigures>) {
+  const swatch = useCategorySwatch();
   const total = f.categories.reduce((sum, c) => sum + Number(c.total?.amount ?? 0), 0);
   return (
     <>
       <Headline focus={focus} label="Spent" value={money(f.spent)} extra={plural(f.count, "entry", "entries")} />
       {total > 0 && (
         <div className="split-bar vc-split" aria-hidden="true">
-          {f.categories.map((c, i) => (
-            <span key={c.name} className={SWATCHES[i] ?? "rest"} style={{ flexGrow: (Number(c.total?.amount ?? 0) / total) * 100 }} />
+          {f.categories.map((c) => (
+            <span key={c.name} className={swatch(c.name)} style={{ flexGrow: (Number(c.total?.amount ?? 0) / total) * 100 }} />
           ))}
         </div>
       )}
       <ul className="vc-legend" aria-label="Spending by category">
-        {f.categories.map((c, i) => (
+        {f.categories.map((c) => (
           <li key={c.name}>
-            <span className={`swatch ${SWATCHES[i] ?? "rest"}`} aria-hidden="true" />
+            <span className={`swatch ${swatch(c.name)}`} aria-hidden="true" />
             <span className="vc-legend-name">{c.name}</span>
             <span className="vc-legend-amount">{money(c.total)}</span>
           </li>

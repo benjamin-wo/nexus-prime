@@ -64,6 +64,7 @@ describe("a card for each kind of view", () => {
     draw(
       { kind: "finance.budgets", params: NOV, focus: false },
       {
+        "GET /categories/colours": () => ({ Transport: 1, Dining: 2, Fun: 3 }),
         "GET /views/finance.budgets": () =>
           answer("finance.budgets", "Your budgets for November 2026", {
             count: 6,
@@ -86,8 +87,10 @@ describe("a card for each kind of view", () => {
     expect(within(card).getByText(/SGD\s?50(\.00)? left/)).not.toHaveClass("vc-warn", "vc-over");
     expect(within(card).getByText(/SGD\s?341\.80 of SGD\s?375/)).toBeInTheDocument();
     expect(within(card).getAllByRole("meter")).toHaveLength(4);
-    // Each budget's track is filled in its own earth colour, in order.
-    expect([...card.querySelectorAll(".vc-track i")].map((i) => i.className)).toEqual(["sw-1", "sw-2", "sw-3", "sw-4"]);
+    // Each budget's track is filled in its category's own colour, not its place in the list.
+    await waitFor(() =>
+      expect([...card.querySelectorAll(".vc-track i")].map((i) => i.className)).toEqual(["sw-2", "rest", "sw-1", "sw-3"]),
+    );
     expect(within(card).queryByText("Gifts")).toBeNull(); // compact: the first four
     expect(within(card).getByText(/2 more/)).toBeInTheDocument();
   });
@@ -111,6 +114,7 @@ describe("a card for each kind of view", () => {
     draw(
       { kind: "finance.spending", params: NOV, focus: true },
       {
+        "GET /categories/colours": () => ({ Transport: 1, Dining: 3 }),
         "GET /views/finance.spending": () =>
           answer("finance.spending", "Where your money went in November 2026", {
             spent: sgd("300"),
@@ -126,8 +130,11 @@ describe("a card for each kind of view", () => {
     expect(await within(card).findByText("12 entries")).toBeInTheDocument();
     expect(within(card).getByRole("list", { name: "Spending by category" })).toBeInTheDocument();
     expect(card.querySelectorAll(".split-bar span")).toHaveLength(2);
-    // The legend names each category with its swatch, in the earth order.
-    expect([...card.querySelectorAll(".vc-legend .swatch")].map((i) => i.className)).toEqual(["swatch sw-1", "swatch sw-2"]);
+    // The legend names each category with its own swatch, and the bar's segments match.
+    await waitFor(() =>
+      expect([...card.querySelectorAll(".vc-legend .swatch")].map((i) => i.className)).toEqual(["swatch sw-3", "swatch sw-1"]),
+    );
+    expect([...card.querySelectorAll(".split-bar span")].map((i) => i.className)).toEqual(["sw-3", "sw-1"]);
   });
 
   it("shows a trip's budget", async () => {
@@ -360,7 +367,7 @@ describe("how a card loads", () => {
     expect(screen.getByRole("region", { name: "Your budgets" })).toBeInTheDocument(); // the kind's name stands in for the caption
     expect(calls).toHaveLength(0);
     seen?.([{ isIntersecting: true }]);
-    await waitFor(() => expect(calls).toHaveLength(1));
+    await waitFor(() => expect(calls.filter((c) => c.path.startsWith("/views/"))).toHaveLength(1));
     vi.unstubAllGlobals();
   });
 });

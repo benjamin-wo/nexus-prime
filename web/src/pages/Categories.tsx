@@ -164,7 +164,7 @@ export function CategoriesSection() {
   const [open, setOpen] = useState(false);
 
   function refresh() {
-    for (const key of ["categories", "transactions", "budgets", "category-rules"])
+    for (const key of ["categories", "transactions", "summary", "budgets", "category-rules"])
       void client.invalidateQueries({ queryKey: [key] });
   }
 
