@@ -9,9 +9,11 @@ import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from fastapi.routing import APIRoute
 
+from nexus.channels.web import frontend
 from nexus.main import create_app
 from nexus.settings import Settings
 
@@ -44,7 +46,13 @@ def _api_routes(routes: Iterable[Any]) -> Iterator[APIRoute]:
 
 
 def _app_routes() -> list[APIRoute]:
-    app = create_app(Settings(_env_file=None, database_url="postgresql://u:p@h/db"))
+    # Built without the frontend, as on CI: a local web/dist would add the catch-all `spa` route,
+    # and regenerating the record after a local build would then break it for everyone else.
+    def api_only(app: Any) -> None:
+        frontend.mount_frontend(app, dist=Path("/nonexistent-web-dist"))
+
+    with patch("nexus.main.mount_frontend", api_only):
+        app = create_app(Settings(_env_file=None, database_url="postgresql://u:p@h/db"))
     return list(_api_routes(app.routes))
 
 
