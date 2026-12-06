@@ -414,7 +414,8 @@ describe("a logged entry", () => {
     );
     const card = await screen.findByRole("region", { name: "Logged: Income" });
     expect(within(card).getByText(/^\+SGD/)).toBeInTheDocument();
-    expect(within(card).getByText(/^Money in · 22 Nov$/)).toBeInTheDocument();
+    // The date is in the reader's locale: "22 Nov" (en-SG, en-GB) or "Nov 22" (en-US, as on CI).
+    expect(within(card).getByText(/^Money in · (22 Nov|Nov 22)$/)).toBeInTheDocument();
   });
 
   it("Undo removes that entry only, tells the page and then shows it undone, with no button", async () => {
