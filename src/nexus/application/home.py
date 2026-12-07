@@ -69,6 +69,12 @@ class FeedItem:
     urgent: bool = False
     actions: tuple[FeedAction, ...] = ()  # buttons that settle it without leaving the page
     today: bool = False  # it is about something today (not already urgent)
+    # What the item is about, as data, so the web app can lay it out (a "when" column, a meter)
+    # without reading the sentence: the bill's or budget's own name, how many days until a bill
+    # is due (negative once overdue) and how much of a budget is used.
+    subject: str | None = None
+    days_until: int | None = None
+    percent: int | None = None
 
     @property
     def when(self) -> str:
@@ -137,6 +143,8 @@ async def needs_you(
                     f" ({status.spent} of {status.budget.limit})",
                     "/accounting/budgets",
                     urgent=over,
+                    subject=status.name,
+                    percent=status.percent,
                 )
             )
     asked: set[tuple[UUID, date]] = set()
@@ -186,6 +194,8 @@ async def needs_you(
                     "/accounting/budgets",
                     urgent=days <= 0,
                     actions=_bill_actions(view),
+                    subject=view.bill.name,
+                    days_until=days,
                 )
             )
     percent = trip.spending.percent if trip else None
@@ -201,6 +211,8 @@ async def needs_you(
                     f"{percent}% ({s.spent} of {trip.trip.budget})",
                     f"/travel/trips/{trip.trip.id}",
                     urgent=over,
+                    subject=trip.trip.destination,
+                    percent=percent,
                 )
             )
     today = now.astimezone(ZoneInfo(user.timezone)).date()

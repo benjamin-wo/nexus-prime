@@ -1,4 +1,4 @@
-import type { Budget, BudgetMonth, FeedItem, Money, Session, Today, TripDetail } from "./api";
+import type { Budget, BudgetMonth, CashFlow, FeedItem, Money, Session, Today, TripDetail } from "./api";
 import { DEPARTMENTS } from "./departments";
 import { formatAmount, formatMoney } from "./format";
 
@@ -157,43 +157,119 @@ export function headline({
 }
 
 
-/** One row of For today: what, a muted line, and the word at its right. */
+/** One row of For today: when, what, an optional meter and a muted line, and the word at its right. */
 export type TodayRow = {
   key: string;
   kind: "market" | "trip" | "plan" | "need";
   title: string;
   sub?: string;
-  /** The plain word at the right: "Look", "Today", ... */
+  /** The plain word at the right: "Look", ... */
   word: string;
   /** How soon: `now` puts the word in the warning colour, `today` says Today quietly. */
   when: "now" | "today" | "soon";
+  /** The short "when" that leads the row: "Tomorrow", "In 3 days", "This month", "Last session". */
+  lead: string;
+  /** Due within a day, or past a budget's limit: the lead is in the warning colour. */
+  warn: boolean;
+  /** A budget's share used, drawn as a thin meter under the title in place of its figures. */
+  meter?: { percent: number; label: string };
+  /** The row as a part of Prime's one line ("Rent is due tomorrow"), without its capital or full stop. */
+  clause: string;
   /** Where the thing is settled. */
   link: string;
   /** The needs-you item behind it, whose actions settle it in place. */
   item?: FeedItem;
 };
 
-/** For today, written in code from the user's own figures: a need that is urgent, the trip, a notable move in the
+const daysWord = (days: number): string =>
+  days < 0 ? "overdue" : days === 0 ? "due today" : days === 1 ? "due tomorrow" : `due in ${days} days`;
+
+/** "Overdue", "Today", "Tomorrow", "In 3 days": the lead of a row about a day. */
+function dayLead(days: number): string {
+  return days < 0 ? "Overdue" : days === 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days} days`;
+}
+
+/** A category's name inside a sentence: "Dining Out" reads "dining out"; a name with a capital or a digit inside
+ * ("NVDA", "Citi PremierMiles") stays as it is. */
+const inSentence = (name: string): string => (/^[A-Z][a-z]+( [A-Z][a-z]+)*$/.test(name) ? name.toLowerCase() : name);
+
+/** One needs-you item as a row: its lead (when), title, optional meter and its clause for Prime's line. The API's
+ * data fields (`days_until`, `percent`, `subject`) are used when it sends them; otherwise the sentence stays as it
+ * is and the lead says only how soon. */
+function needRow(item: FeedItem): TodayRow {
+  const label = DEPARTMENTS.find((d) => d.name === item.department)?.label;
+  const { subject, days_until: days, percent } = item;
+  let title = item.text;
+  let lead = item.when === "soon" ? "Soon" : "Today";
+  let clause = item.text;
+  let meter: TodayRow["meter"];
+  let warn = item.when === "now";
+  let sub = label;
+  if (subject && days != null) {
+    // The lead says when, so the title keeps what it is ("Rent (1,800.00 SGD)").
+    title = item.text.replace(/\s+(?:due (?:today|tomorrow|in \d+ days)|overdue)$/, "");
+    lead = dayLead(days);
+    warn = warn || days <= 1;
+    clause = `${subject} is ${daysWord(days)}`;
+    sub = undefined;
+  } else if (subject && percent != null) {
+    // The meter says the figures, so the title keeps only "Dining Out budget is at 91%".
+    title = item.text.replace(/\s*\(.*\)$/, "");
+    lead = item.kind === "trip_budget" ? "On the trip" : "This month";
+    warn = warn || percent >= 100;
+    const what = item.kind === "trip_budget" ? `${subject} budget` : subject === "Overall" ? "The month's budget" : inSentence(subject);
+    clause = percent >= 100 ? `${what} is over${/budget$/.test(what) ? "" : " budget"}` : `${what} is nearly spent`;
+    meter = { percent, label: `${subject} budget used` };
+    sub = undefined;
+  }
+  return {
+    key: `need:${item.kind}:${item.text}`,
+    kind: "need",
+    title,
+    sub,
+    word: "Look",
+    when: item.when,
+    lead,
+    warn,
+    meter,
+    clause,
+    link: item.link,
+    item,
+  };
+}
+
+/** Prime's one line above Today's headline: a short sentence from the first one or two rows (the most pressing),
+ * written in code from what Today already knows, never a model's words. "Rent is due tomorrow and dining is
+ * nearly spent." With nothing for today it is a plain line. It names the things; it never counts them or
+ * points at the screen. */
+export function primeLine(rows: TodayRow[]): string {
+  if (rows.length === 0) return "Nothing needs you today.";
+  const [first, second] = rows;
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  // Within a sentence a plain word loses its capital; a name or acronym ("NVDA", "MSFT") keeps it.
+  const low = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
+  const one = `${cap(first.clause)}.`;
+  if (!second) return one;
+  // A bill's name ("Visa") is a name: it keeps its capital after "and".
+  const two = `${cap(first.clause)} and ${second.item?.days_until != null ? second.clause : low(second.clause)}.`;
+  return two.length <= 96 ? two : one;
+}
+
+/** For today, written in code from the user's own figures: a need that is urgent (or due within a day, or a budget nearly spent), the trip, a notable move in the
  * stocks held, a tighter plan than the budget says, then everything else that needs the person, in the order the
  * server gave. A row says what it is; none counts how many things there are. */
 export function forToday({ trip, tripNext, needs, plan, overall, move }: BriefInput): TodayRow[] {
   const urgent: TodayRow[] = [];
+  const pressing: TodayRow[] = [];
   const later: TodayRow[] = [];
   for (const item of needs ?? []) {
-    const label = DEPARTMENTS.find((d) => d.name === item.department)?.label;
-    const row: TodayRow = {
-      key: `need:${item.kind}:${item.text}`,
-      kind: "need",
-      title: item.text,
-      sub: label,
-      word: item.when === "today" ? "Today" : "Look",
-      when: item.when,
-      link: item.link,
-      item,
-    };
-    (item.when === "now" ? urgent : later).push(row);
+    const row = needRow(item);
+    // Ahead of the trip and the market: what is urgent, a bill due within a day and a budget nearly spent.
+    (item.when === "now" ? urgent : row.warn || row.meter ? pressing : later).push(row);
   }
-  const rows: TodayRow[] = [...urgent];
+  // A bill due within a day comes before a budget nearly spent (each in the server's order).
+  pressing.sort((a, b) => Number(b.meter === undefined) - Number(a.meter === undefined));
+  const rows: TodayRow[] = [...urgent, ...pressing];
 
   if (trip && trip.trip.status !== "finished") {
     const t = trip.trip;
@@ -205,17 +281,22 @@ export function forToday({ trip, tripNext, needs, plan, overall, move }: BriefIn
           kind: "trip",
           title: tripNext.text,
           sub: `${t.destination}${tripNext.time ? `, from ${tripNext.time}` : ""}`,
-          word: "Today",
+          word: "Look",
           when: "today",
+          lead: "Today",
+          warn: false,
+          clause: `next in ${t.destination} is ${tripNext.text}`,
           link,
         });
     } else {
       const gaps = trip.ready.nights_without_stay.length;
       const starts = t.days_until === 1 ? "tomorrow" : `in ${t.days_until} days`;
+      const lead = dayLead(t.days_until);
+      const warn = t.days_until <= 1;
       if (gaps > 0)
-        rows.push({ key: "trip", kind: "trip", title: `${t.destination} still needs a place to stay`, sub: `Starts ${starts}`, word: "Look", when: "soon", link });
+        rows.push({ key: "trip", kind: "trip", title: `${t.destination} still needs a place to stay`, sub: `Starts ${starts}`, word: "Look", when: "soon", lead, warn, clause: `${t.destination} still needs a place to stay`, link });
       else if (t.days_until <= 7)
-        rows.push({ key: "trip", kind: "trip", title: `${t.destination} starts ${starts}`, sub: "Your next trip", word: "Look", when: "soon", link });
+        rows.push({ key: "trip", kind: "trip", title: `${t.destination} starts ${starts}`, sub: "Your next trip", word: "Look", when: "soon", lead, warn, clause: `${t.destination} starts ${starts}`, link });
     }
   }
 
@@ -226,7 +307,18 @@ export function forToday({ trip, tripNext, needs, plan, overall, move }: BriefIn
       move.session === "live"
         ? `${move.symbol} is ${down ? "down" : "up"} ${shown} today`
         : `${move.symbol} ${down ? "fell" : "rose"} ${shown} ${move.session === "closed_today" ? "today" : "in the last session"}`;
-    rows.push({ key: "market", kind: "market", title, sub: "One of your holdings", word: "Look", when: "soon", link: `/investment/stocks/${move.symbol}` });
+    rows.push({
+      key: "market",
+      kind: "market",
+      title,
+      sub: "One of your holdings",
+      word: "Look",
+      when: "soon",
+      lead: move.session === "previous" ? "Last session" : "Today",
+      warn: false,
+      clause: title,
+      link: `/investment/stocks/${move.symbol}`,
+    });
   }
 
   // Only worth a row when the budget on its own would mislead: less is really left to spend than it says, or
@@ -240,6 +332,9 @@ export function forToday({ trip, tripNext, needs, plan, overall, move }: BriefIn
         sub: `Left to spend is ${formatMoney(plan.left_to_spend)} after what's still due, below the ${formatMoney(plan.budget_left)} budget left.`,
         word: "Look",
         when: "soon",
+        lead: "This month",
+        warn: false,
+        clause: "Less to spend than your budget says",
         link: "/accounting/budgets",
       });
     else if (
@@ -255,8 +350,42 @@ export function forToday({ trip, tripNext, needs, plan, overall, move }: BriefIn
         sub: `Once the ${formatMoney(plan.spending_due)} still due is paid you'll be ${formatMoney({ ...plan.budget_left_after_due, amount: String(-Number(plan.budget_left_after_due.amount)) })} over.`,
         word: "Look",
         when: "soon",
+        lead: "This month",
+        warn: false,
+        clause: "Bills still due take you over budget",
         link: "/accounting/budgets",
       });
   }
   return [...rows, ...later];
+}
+
+
+/** One thin bar of the day ribbon. */
+export type RibbonBar = { day: string; amount: number; /** 0 to 1 of the tallest day. */ share: number; today: boolean };
+
+export type Ribbon = {
+  bars: RibbonBar[];
+  /** The first day's label ("1 Nov"); the last is "Today". */
+  from: string;
+  /** What the ribbon says, for a screen reader. */
+  alt: string;
+};
+
+const dayName = (iso: string) =>
+  new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+
+/** The month so far, one bar per day up to today, from the cash flow's logged money out. Null until there are two
+ * days and some spending to draw. The text alternative says the one thing the shape adds: the day that cost most. */
+export function dayRibbon(flow?: CashFlow | null): Ribbon | null {
+  if (!flow) return null;
+  const days = flow.days.filter((d) => d.day <= flow.today).map((d) => ({ day: d.day, amount: Number(d.money_out.amount) || 0 }));
+  const top = days.reduce((best, d) => (d.amount > best.amount ? d : best), days[0] ?? { day: "", amount: 0 });
+  if (days.length < 2 || top.amount <= 0) return null;
+  const bars = days.map((d) => ({ ...d, share: d.amount / top.amount, today: d.day === flow.today }));
+  const most = formatAmount({ amount: String(top.amount), currency: flow.currency }, { whole: true });
+  return {
+    bars,
+    from: dayName(days[0].day),
+    alt: `Spending each day this month; the most was ${most} on ${dayName(top.day)}.`,
+  };
 }

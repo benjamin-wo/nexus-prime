@@ -38,17 +38,63 @@
 .home-sentence { margin: 0; max-width: 36rem; font-family: var(--font-body); font-size: 1rem; line-height: 1.5; color: var(--text-secondary); }
 .home-num { font-family: var(--font-ui); font-weight: 600; font-variant-numeric: tabular-nums lining-nums; color: var(--text-strong); }
 
-/* For today: the word at the right is a text button (a link row's word is the row's own link). */
-.today-word { font-family: var(--font-ui); font-size: 0.9375rem; font-weight: 600; }
+/* Prime's one line: a short sentence in Newsreader with the idle-breathing mark beside it (the mark is 18px and its
+   first line sits on the text's own first line). */
+.home-prime {
+  display: flex; align-items: flex-start; gap: var(--space-2); margin: var(--space-1) 0 var(--space-1); max-width: 36rem;
+  font-family: var(--font-body); font-size: 0.9375rem; line-height: 1.4; color: var(--text-secondary);
+}
+.home-prime .nexus-mark { flex: none; margin-top: calc((1.4em - 18px) / 2); }
+
+/* The day ribbon: one thin bar a day, today's in ink, the rest quiet. Bars grow from the bottom, one after another
+   (transform only; none with reduced motion). */
+.day-ribbon { margin-top: var(--space-2); }
+.ribbon { display: flex; align-items: flex-end; gap: 2px; height: 28px; }
+.ribbon > i {
+  flex: 1 1 0; min-width: 0; border-radius: 2px 2px 1px 1px; background: var(--pal-track); opacity: 0.55;
+  transform-origin: bottom; animation: ribbon-grow 900ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.ribbon > i.is-today { background: var(--text-strong); opacity: 1; }
+.ribbon-labels { display: flex; justify-content: space-between; margin: var(--space-1) 0 0; font-size: 0.6875rem; line-height: 1.2; color: var(--text-muted); }
+@keyframes ribbon-grow { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) { .ribbon > i { animation: none; } }
+
+/* For today: a row is a grid of the link (when, title, "Look") and the actions, on one line. The "when" is a short
+   52px column in the small UI face; the title takes what is left and wraps before an action shrinks. */
+.row-item.today-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--space-2); }
+.today-row > .row-line { flex: none; min-width: 0; flex-wrap: nowrap; gap: var(--space-2); min-height: 56px; padding-block: 10px; }
+/* What sits under the title (other actions, an error): in the title's column, tucked up under it. */
+.today-row > .row-more { grid-column: 1; grid-row: 2; margin-left: 66px; margin-top: -6px; padding-bottom: 6px; }
+.today-row > .row-actions-end { grid-column: 2; grid-row: 1; }
+/* With a quiet action under the title the row is two lines of one: the pill is centred on both. */
+.today-row:has(> .row-more) > .row-line { min-height: 0; padding-bottom: 2px; }
+.today-row:has(> .row-more) > .row-actions-end { grid-row: 1 / span 2; }
+.today-secondary { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); margin-left: calc(-1 * var(--space-3)); }
+.today-row .row-lead { flex: none; width: 58px; }
+.today-row > .row-line { margin-right: 0; }
+.today-row .row-text { flex: 1 1 0; min-width: 0; gap: 4px; }
+.today-row .row-title { font-size: 0.9375rem; line-height: 1.3; overflow-wrap: break-word; }
+.today-when { display: block; font-family: var(--font-ui); font-size: 0.6875rem; font-weight: 500; line-height: 1.2; color: var(--text-muted); }
+.today-when.is-warn { color: var(--status-warning); font-weight: 600; }
+.today-row .row-trailing { font-size: 0.75rem; }
+.today-word { font-family: var(--font-ui); font-weight: 600; }
 .row-trailing > .today-word { color: var(--accent-text); }
 .row-trailing > .today-word.is-now { color: var(--status-warning); }
-.row-trailing > .today-word.is-today { color: var(--text-muted); font-weight: 500; }
-.btn.today-word.is-now { color: var(--status-warning); }
 .btn.today-quiet { color: var(--text-muted); font-weight: 500; }
-.today-error { flex: 1 1 100%; margin: 0; text-align: right; }
-/* One action stays at the right of the row on a phone too; two or more wrap under the text. */
+.today-row .row-actions-end { flex-wrap: nowrap; align-items: center; gap: var(--space-2); margin-left: 0; justify-content: flex-end; }
+.today-error { margin: 0; }
+/* A budget's meter, under its title: 4px, the budget's earth colour on the wash, rose once over; it fills in once. */
+.today-meter { display: block; height: 4px; border-radius: 999px; background: var(--pal-wash); overflow: hidden; }
+.today-meter > span {
+  display: block; height: 100%; width: 100%; border-radius: inherit; background: var(--pal-earth-ochre);
+  transform: scaleX(var(--used, 0)); transform-origin: left; animation: today-fill 1000ms 200ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.today-meter.is-over > span { background: var(--rose-accent); }
+@keyframes today-fill { from { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) { .today-meter > span { animation: none; } }
 @media (max-width: 720px) {
-  :is(.today-row:not(.today-multi), .start-row) .row-actions-end { flex: none; margin-left: 0; justify-content: flex-end; }
+  .today-row .row-actions-end { flex: none; margin-left: 0; }
+  .start-row .row-actions-end { flex: none; margin-left: 0; justify-content: flex-end; }
 }
 
 /* Working on: a title, its progress line, a thin bar (ink on the wash) and Cancel. */
