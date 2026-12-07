@@ -29,6 +29,7 @@ from nexus.application import quotes as quote_cases
 from nexus.application import receipts as receipt_cases
 from nexus.application import research as research_cases
 from nexus.application import salary as salary_cases
+from nexus.application import stop_places as stop_cases
 from nexus.application import subscriptions as subscription_cases
 from nexus.application import trip_access as trip_access_cases
 from nexus.application import whereabouts as whereabouts_cases
@@ -76,6 +77,7 @@ SCHEDULES = (
     Schedule(refresh_cases.REFRESH_JOB, timedelta(hours=1)),
     Schedule(booking_cases.REMIND_JOB, timedelta(hours=1)),
     Schedule(photo_cases.PHOTOS_JOB, timedelta(minutes=30)),
+    Schedule(stop_cases.STOPS_JOB, timedelta(minutes=30)),
     Schedule(whereabouts_cases.FOLLOW_JOB, timedelta(hours=1)),
     Schedule(DEMO_PURGE, timedelta(hours=1)),
 )
@@ -308,6 +310,13 @@ def build_handlers(
             if done:
                 log.info("trip photos: looked for %d", done)
 
+    async def trip_stop_places(_: dict[str, Any]) -> None:
+        # Wikipedia, the same client as the photos', finds where the stops are.
+        if photos is not None and isinstance(photos.source, photo_cases.StopLocator):
+            done = await stop_cases.sweep(uow, photos.source, now=clock())
+            if done:
+                log.info("trip stops: looked up places for %d trips", done)
+
     async def refresh_news(_: dict[str, Any]) -> None:
         if news is not None:
             now = clock()
@@ -378,6 +387,7 @@ def build_handlers(
         summary_cases.SWEEP_JOB: sweep_market_summary,
         summary_cases.USER_JOB: market_summary_for,
         photo_cases.PHOTOS_JOB: trip_photos,
+        stop_cases.STOPS_JOB: trip_stop_places,
         plan_cases.FOLLOW_JOB: follow_plans,
         refresh_cases.REFRESH_JOB: refresh_plans,
         booking_cases.REMIND_JOB: travel_reminders,

@@ -5,6 +5,8 @@ import { Link } from "react-router-dom";
 import { api, type Booking, type LinkedPlace, type Me, type Trip, type TripDetail, type TripPhoto, type TripStop } from "../api";
 import { Icon } from "../components/Icon";
 import { formatShortDate } from "../format";
+import { hasRoute, RouteDrawing } from "./RouteDrawing";
+import { stopColor } from "./stopColor";
 import { PlaceLine } from "./TripPlaces";
 
 import "./travel.css";
@@ -31,8 +33,9 @@ export function routeStops(stops: Pick<TripStop, "name">[] | null | undefined, m
 
 /** What stands in for a trip's photo when it has none: the destination's name, large and quiet,
  * with the stops under it in order, each a dot in its stop colour and a small name, joined by a
- * hairline. One stop is one dot; no stops is the name alone. Drawn from the stop names only (no
- * coordinates are kept), so it is decoration: the card or header's own text names the trip.
+ * hairline. One stop is one dot; no stops is the name alone. Drawn from the stop names only, for the
+ * trips whose stops have no places yet (with two or more places it is RouteDrawing instead), so it is
+ * decoration: the card or header's own text names the trip.
  * `name={false}` (the trip page, whose title sits right under it) draws the route alone, and
  * with no stops nothing but the quiet surface. */
 export function NoPhotoCover({ destination, stops, name = true, className = "" }: { destination: string; stops?: TripStop[] | null; name?: boolean; className?: string }) {
@@ -131,9 +134,12 @@ export function TripCard({ trip }: { trip: Trip }) {
     <li className="trip-card">
       {trip.photo ? (
         <span className="trip-card-photo" style={coverStyle(trip)} aria-hidden="true" />
+      ) : hasRoute(trip.stops) ? (
+        // No photo, but two stops with a place: the route drawn on the real map, in the photo's box.
+        <RouteDrawing className="trip-card-drawing" stops={trip.stops} />
       ) : (trip.stops?.filter((st) => st.name.trim()).length ?? 0) > 1 ? (
-        // No photo: the route alone, as a slim strip; the title below already names the trip, and a trip of one
-        // place (or none) gets no cover at all rather than an empty box.
+        // Stops without places yet: the route as a slim strip; the title below already names the trip, and a
+        // trip of one place (or none) gets no cover at all rather than an empty box.
         <NoPhotoCover className="trip-card-route" name={false} destination={trip.destination} stops={trip.stops} />
       ) : null}
       <span className="trip-card-body">
@@ -372,10 +378,7 @@ export function stopOfDay(stops: TripStop[], iso: string): TripStop | null {
   return within.find((s) => s.start === iso) ?? within[0] ?? null;
 }
 
-/** A stop's colour, by its place in the order: the same on the stops row, the day pills
- * and the Ideas map. */
-const STOP_COLORS = ["var(--pal-earth-slate)", "var(--pal-earth-ochre)", "var(--pal-earth-plum)", "var(--pal-slate)"];
-export const stopColor = (index: number) => STOP_COLORS[((index % STOP_COLORS.length) + STOP_COLORS.length) % STOP_COLORS.length];
+export { stopColor };
 
 /** Plain words for what a place is, tried in order on its Google kind and its category. */
 const KIND_WORDS: [RegExp, string][] = [
