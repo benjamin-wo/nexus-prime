@@ -104,7 +104,7 @@ async def _log_expense(ctx: ToolContext, a: LogExpenseArgs) -> ToolResult:
         )
     if a.use_split_habit:
         text += await _apply_split_habits(ctx, tx)
-    return ToolResult(text, wrote=True)
+    return ToolResult(text, wrote=True, subject=str(tx.id))
 
 
 async def _apply_split_habits(ctx: ToolContext, tx: Transaction) -> str:

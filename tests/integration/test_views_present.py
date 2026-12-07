@@ -4,6 +4,7 @@ keeps one focus; the refs are kept with the reply, never figures; with views off
 changes. Every name and figure is made up."""
 
 import json
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -11,6 +12,7 @@ from langchain_core.messages import SystemMessage, ToolMessage
 
 from nexus.agent.views import PRESENT_RULE
 from nexus.application import gym as gym_cases
+from nexus.application import split_habits as habit_cases
 from nexus.domain.ledger import UserId
 from nexus.evals import seed
 from tests.fakes import ScriptedModel, call, say, scripted
@@ -127,8 +129,8 @@ async def test_a_tool_that_failed_or_opens_nothing_shows_nothing(
 ) -> None:
     failed = scripted(call("month_outlook", month="2026-13"), say("That month isn't valid."))
     assert (await turn(uow, alice, failed)).views == ()
-    write = scripted(call("log_expense", amount="4", merchant="Kopi"), say("Logged."))
-    assert (await turn(uow, alice, write)).views == ()
+    other = scripted(call("add_category", category="Pets"), say("Added."))
+    assert (await turn(uow, alice, other)).views == ()
 
 
 async def test_the_same_view_twice_is_one_and_present_after_a_tool_keeps_the_figures(
@@ -230,6 +232,85 @@ async def test_a_suggested_workout_opens_its_own_card(uow: UowFactory, alice: Us
     [view] = reply.views
     assert view.kind.value == "health.workout" and view.params["state"] == "suggested"
     assert view.summary is not None and view.summary["exercises"] == 2
+
+
+# --- a logged expense: its own card, with its own Undo ----------------------------------------
+
+
+def logs(*merchants: str) -> list[Any]:
+    return [
+        call("log_expense", amount="5.50", merchant=m, best_guess_category="Dining Out")
+        for m in merchants
+    ]
+
+
+def undo_buttons(reply: Any) -> list[str]:
+    return [b.data for row in reply.buttons for b in row if b.data == "act:undo"]
+
+
+async def test_a_logged_expense_opens_its_entry_card_and_the_sentence_stays(
+    uow: UowFactory, alice: UserId
+) -> None:
+    model = scripted(*logs("Kopi Corner"), say("Logged. Dining Out has room left."))
+    reply = await turn(uow, alice, model)
+    assert reply.text == "Logged. Dining Out has room left."
+    [view] = reply.views
+    assert view.kind.value == "finance.entry" and view.caption == "Logged entry"
+    assert view.view_id == f"finance.entry:{view.params['transaction_id']}"
+    assert set(view.params) == {"transaction_id"}
+    fig = view.summary
+    assert fig is not None and fig["id"] == view.params["transaction_id"]
+    assert (fig["merchant"], fig["category"], fig["direction"]) == (
+        "Kopi Corner",
+        "Dining Out",
+        "out",
+    )
+    assert fig["amount"] == {"amount": "5.50", "currency": "SGD"}
+    assert (fig["date"], fig["days_ago"], fig["split"]) == ("2026-09-28", 0, None)
+    assert (fig["undone"], fig["undoable"]) == (False, True)
+    # the card has its own Undo, so the shared one ("the last change") is not under the line
+    assert undo_buttons(reply) == []
+
+
+async def test_each_logged_entry_gets_its_own_card(uow: UowFactory, alice: UserId) -> None:
+    model = scripted(*logs("Kopi Corner", "Toast Box"), say("Logged both."))
+    reply = await turn(uow, alice, model)
+    kinds = [(v.kind.value, (v.summary or {}).get("merchant")) for v in reply.views]
+    assert kinds == [("finance.entry", "Kopi Corner"), ("finance.entry", "Toast Box")]
+    assert len({v.view_id for v in reply.views}) == 2
+    assert undo_buttons(reply) == []
+
+
+async def test_the_shared_undo_stays_when_a_write_has_no_card_and_on_telegram(
+    uow: UowFactory, alice: UserId
+) -> None:
+    mixed = scripted(*logs("Kopi Corner"), call("add_category", category="Pets"), say("Done."))
+    reply = await turn(uow, alice, mixed)
+    assert [v.kind.value for v in reply.views] == ["finance.entry"]
+    assert undo_buttons(reply) == ["act:undo"]
+    # Telegram shows no cards: it keeps the plain Undo
+    model = scripted(*logs("Kopi Corner"), say("Logged."))
+    tg = only(await build(uow, model, views=True).handle_text(alice, "coffee", "telegram:1:1"))
+    assert undo_buttons(tg) == ["act:undo"]
+
+
+async def test_with_views_off_a_logged_expense_is_the_sentence_and_the_plain_undo(
+    uow: UowFactory, alice: UserId
+) -> None:
+    model = scripted(*logs("Kopi Corner"), say("Logged."))
+    reply = await turn(uow, alice, model, views=False)
+    assert reply.views == () and undo_buttons(reply) == ["act:undo"]
+
+
+async def test_a_split_entry_names_who_it_was_shared_with(uow: UowFactory, alice: UserId) -> None:
+    await habit_cases.set_habit(uow(), alice, "Ann", "Dining Out", Decimal("0.5"))
+    reply = await turn(uow, alice, scripted(*logs("Din Tai Fung"), say("Logged, split with Ann.")))
+    [view] = reply.views
+    assert view.summary is not None
+    assert view.summary["split"] == {
+        "people": ["Ann"],
+        "owed": [{"name": "Ann", "share": {"amount": "2.75", "currency": "SGD"}}],
+    }
 
 
 # --- views off: exactly as before -------------------------------------------------------------

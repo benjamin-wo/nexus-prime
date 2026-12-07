@@ -365,11 +365,118 @@ describe("how a card loads", () => {
   });
 });
 
+describe("a logged entry", () => {
+  const ENTRY = { transaction_id: "tx-1" };
+  const entry = (over: Record<string, unknown> = {}) =>
+    answer(
+      "finance.entry",
+      "Logged entry",
+      {
+        id: "tx-1",
+        merchant: "Kopi Corner",
+        note: null,
+        category: "Dining Out",
+        amount: sgd("5.50"),
+        direction: "out",
+        date: "2026-11-27",
+        days_ago: 0,
+        split: null,
+        undone: false,
+        undoable: true,
+        ...over,
+      },
+      ENTRY,
+    );
+
+  it("is one compact row: merchant, category and day, the amount and an Undo, with no heading or Open", async () => {
+    draw({ kind: "finance.entry", params: ENTRY, focus: true }, { "GET /views/finance.entry": () => entry() });
+    const card = await screen.findByRole("region", { name: "Logged: Kopi Corner" });
+    expect(within(card).getByText("Kopi Corner")).toBeInTheDocument();
+    expect(within(card).getByText("Dining Out · today")).toBeInTheDocument();
+    expect(within(card).getByText(/SGD\s?5\.50/)).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Undo Kopi Corner" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Open/ })).not.toBeInTheDocument();
+  });
+
+  it("says yesterday, an older day, who it was split with and money in", async () => {
+    draw(
+      { kind: "finance.entry", params: ENTRY, focus: false },
+      { "GET /views/finance.entry": () => entry({ days_ago: 1, split: { people: ["Ann"], owed: [] } }) },
+    );
+    expect(await screen.findByText("Dining Out · yesterday · split with Ann")).toBeInTheDocument();
+  });
+
+  it("shows money in with a plus and a plain title when there is no merchant", async () => {
+    draw(
+      { kind: "finance.entry", params: ENTRY, focus: false },
+      { "GET /views/finance.entry": () => entry({ merchant: null, category: null, direction: "in", days_ago: 5, date: "2026-11-22" }) },
+    );
+    const card = await screen.findByRole("region", { name: "Logged: Income" });
+    expect(within(card).getByText(/^\+SGD/)).toBeInTheDocument();
+    // The date is in the reader's locale: "22 Nov" (en-SG, en-GB) or "Nov 22" (en-US, as on CI).
+    expect(within(card).getByText(/^Money in · (22 Nov|Nov 22)$/)).toBeInTheDocument();
+  });
+
+  it("Undo removes that entry only, tells the page and then shows it undone, with no button", async () => {
+    const user = userEvent.setup();
+    let undone = false;
+    const onChanged = vi.fn();
+    const calls = mockApi({
+      "GET /views/finance.entry": () => entry({ undone, undoable: !undone }),
+      "DELETE /transactions/tx-1": () => {
+        undone = true;
+        return { id: "tx-1" };
+      },
+    });
+    renderWithProviders(<ViewCard view={{ kind: "finance.entry", params: ENTRY, focus: true }} onOpen={() => {}} onChanged={onChanged} />);
+    await user.click(await screen.findByRole("button", { name: "Undo Kopi Corner" }));
+    expect(await screen.findByText("Undone")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "DELETE")).toEqual([{ method: "DELETE", path: "/transactions/tx-1", body: undefined }]);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /Undo/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Logged: Kopi Corner" })).toHaveAttribute("data-undone", "true");
+  });
+
+  it("opens already undone when it was removed before (a history line)", async () => {
+    draw({ kind: "finance.entry", params: ENTRY, focus: false }, { "GET /views/finance.entry": () => entry({ undone: true, undoable: false }) });
+    expect(await screen.findByText("Undone")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Undo/ })).not.toBeInTheDocument();
+  });
+
+  it("says when Undo fails and leaves the button", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /views/finance.entry": () => entry(),
+      "DELETE /transactions/tx-1": () => new Response(JSON.stringify({ detail: "That's gone" }), { status: 404 }),
+    });
+    renderWithProviders(<ViewCard view={{ kind: "finance.entry", params: ENTRY, focus: true }} onOpen={() => {}} />);
+    await user.click(await screen.findByRole("button", { name: "Undo Kopi Corner" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo Kopi Corner" })).toBeEnabled();
+  });
+
+  it("loads, and fails with a Retry", async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    draw(
+      { kind: "finance.entry", params: ENTRY, focus: true },
+      { "GET /views/finance.entry": () => (fail ? new Response("{}", { status: 500 }) : entry()) },
+    );
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load this entry.")).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Kopi Corner")).toBeInTheDocument();
+  });
+});
+
 describe("where Open goes", () => {
   it.each([
     ["finance.month_outlook", { month: "2026-10" }, "/accounting?month=2026-10"],
     ["finance.spending", { month: "2026-10" }, "/accounting?month=2026-10"],
     ["finance.budgets", { month: "2026-10" }, "/accounting/budgets?month=2026-10"],
+    ["finance.entry", { transaction_id: "x" }, "/accounting/ledger"],
     ["travel.trip_budget", { trip_id: "abc" }, "/travel/trips/abc?tab=money"],
     ["invest.portfolio", {}, "/investment"],
     ["health.today", { day: "2026-11-20" }, "/health?day=2026-11-20"],

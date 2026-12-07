@@ -29,6 +29,8 @@ from nexus.agent.views import (
     Adjustment,
     DayFacts,
     DayParams,
+    EntryFacts,
+    EntryParams,
     MonthParams,
     OutlookParams,
     RecordsParams,
@@ -43,6 +45,7 @@ from nexus.agent.views import (
     surfaced,
 )
 from nexus.application import budgets as budget_cases
+from nexus.application import categories as category_cases
 from nexus.application import coach as coach_cases
 from nexus.application import energy as energy_cases
 from nexus.application import gym as gym_cases
@@ -89,6 +92,21 @@ async def _spending(ctx: ToolContext, p: SpendingParams) -> Any:
     return replace(
         summary,
         spending_by_category=[c for c in summary.spending_by_category if c.category_id == wanted],
+    )
+
+
+async def _entry(ctx: ToolContext, p: EntryParams) -> EntryFacts:
+    # The user's own transaction only: anything else (or not an id) is NotFound, as for the
+    # transactions API. A deleted one still reads, as undone: that is how the card shows it.
+    tx = await tx_cases.get_transaction(ctx.uow(), ctx.user.id, _uuid(p.transaction_id, "id"))
+    category = None
+    if tx.category_id is not None:
+        found = await category_cases.list_categories(ctx.uow(), ctx.user.id)
+        category = next((c.name for c in found if c.id == tx.category_id), None)
+    shares = (await tx_cases.lineage(ctx.uow(), ctx.user.id, [tx.id])).get(tx.id)
+    day = tx.occurred_at.astimezone(ctx.tz).date()
+    return EntryFacts(
+        tx, category, shares.shares if shares else [], max((ctx.today() - day).days, 0), day
     )
 
 
@@ -147,6 +165,8 @@ async def fetch(ctx: ToolContext, kind: ViewKind, p: Any) -> Any:
             )
         case ViewKind.SPENDING:
             return await _spending(ctx, p)
+        case ViewKind.ENTRY:
+            return await _entry(ctx, p)
         case ViewKind.TRIP_BUDGET:
             return await _trip(ctx, p)
         case ViewKind.PORTFOLIO:
@@ -285,6 +305,8 @@ async def _params_for(
             return MonthParams(month=_this_month(ctx))
         case ViewKind.SPENDING:
             return SpendingParams(month=_month_from(ctx, args.get("start_date")))
+        case ViewKind.ENTRY:
+            return None if result.subject is None else EntryParams(transaction_id=result.subject)
         case ViewKind.TRIP_BUDGET:
             return await _trip_params(ctx, args)
         case ViewKind.TODAY:

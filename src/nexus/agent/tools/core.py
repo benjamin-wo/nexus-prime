@@ -85,6 +85,9 @@ class ToolResult:
     # True when the write has its own Undo among ``buttons``, so the turn needs no shared
     # Undo for it (which would reverse money or trips instead).
     own_undo: bool = False
+    # The id of the one thing the call made (a logged transaction), for the view it opens
+    # (see ``agent.view_data.surface``). Never shown to the model or the user.
+    subject: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
