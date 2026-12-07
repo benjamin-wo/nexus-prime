@@ -185,6 +185,9 @@ GET /api/health/meals/{meal_id}
 PATCH /api/health/meals/{meal_id}
 DELETE /api/health/meals/{meal_id}
 GET /api/health/day
+GET /api/health/user-foods
+POST /api/health/user-foods
+DELETE /api/health/user-foods/{dish_id}
 GET /api/travel/trips
 POST /api/travel/trips
 GET /api/travel/next

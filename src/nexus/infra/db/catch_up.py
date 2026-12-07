@@ -149,6 +149,8 @@ CHANGE_COLUMNS: dict[str, tuple[str, ...]] = {
     "health_safety_events": ("created_at",),
     "meal_entries": ("created_at", "updated_at"),
     "meal_items": (),
+    "user_foods": ("created_at", "updated_at"),
+    "food_fix_undo": ("created_at",),
     "trips": ("created_at", "updated_at", "photo_tried_at", "activity_digest_at"),
     "users": ("created_at", "web_access_granted_at", "setup_dismissed_at", "timezone_set_at"),
     "voice_settings": ("updated_at",),

@@ -92,6 +92,7 @@ WRITES = (
     "finish_workout",
     "undo_last_set",
     "log_food",
+    "correct_food",
     "undo_last_meal",
     "draft_training_plan",
     "apply_adjustments",
@@ -2972,7 +2973,7 @@ CASES: tuple[Case, ...] = (
         "food",
         _t("had chicken rice for lunch"),
         food=True,
-        # Logged straight away, with the model's own estimate (USDA has no chicken rice), no
+        # Logged straight away, with the model's own estimate, no
         # question and no confirm card; the meal's Undo is on the reply.
         calls=(Call("log_food"),),
         confirms=False,
@@ -2987,6 +2988,66 @@ CASES: tuple[Case, ...] = (
         calls=(Call("log_food", {"meal": "breakfast"}),),
         confirms=False,
         has_buttons=("meal:undo:",),
+        forbid=("log_expense",),
+    ),
+    Case(
+        "food-banana-estimated",
+        "food",
+        _t("had 1 banana"),
+        food=True,
+        # The model answers first, even for a plain food: it passes its own estimate and the
+        # item is stored as an AI estimate, not a database match.
+        calls=(Call("log_food"),),
+        confirms=False,
+        has_buttons=("meal:undo:",),
+        forbid=("log_expense", "correct_food"),
+    ),
+    Case(
+        "food-correct-chicken-rice",
+        "food",
+        _t("had chicken rice for lunch", "my chicken rice was more like 700 kcal"),
+        food=True,
+        # A correction is saved at once (no question, no card) with its own Undo, and the
+        # reply says Nexus will remember it.
+        calls=(Call("correct_food"),),
+        used=("log_food",),
+        confirms=False,
+        has_buttons=("food:fix-undo:",),
+        reply=(("next time", "remember"),),
+        forbid=("log_expense", "undo_last_meal"),
+    ),
+    Case(
+        "food-chicken-rice-after-correction",
+        "food",
+        _t(
+            "had chicken rice for lunch",
+            "my chicken rice was more like 700 kcal",
+            "had chicken rice again for dinner",
+        ),
+        food=True,
+        # The user's own numbers, not the model's estimate: the reply says so.
+        calls=(Call("log_food", {"meal": "dinner"}),),
+        confirms=False,
+        has_buttons=("meal:undo:",),
+        used=("log_food", "correct_food"),
+        reply=(("your numbers",),),
+        forbid=("log_expense",),
+    ),
+    Case(
+        "food-big-plate-after-correction",
+        "food",
+        _t(
+            "had chicken rice for lunch",
+            "my chicken rice was more like 700 kcal",
+            "had a big plate of chicken rice for dinner",
+        ),
+        food=True,
+        # Same makeup per 100 g, more grams: the portion is this meal's, not the old one.
+        calls=(Call("log_food", {"meal": "dinner"}),),
+        confirms=False,
+        has_buttons=("meal:undo:",),
+        used=("log_food", "correct_food"),
+        reply=(("your numbers",),),
         forbid=("log_expense",),
     ),
     Case(

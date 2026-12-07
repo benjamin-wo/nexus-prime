@@ -106,3 +106,9 @@ GATE_TEXT: dict[str, str] = {
     "age_unknown": "Add your birth year to set a weight-loss goal.",
     "bmi_unknown": "Add your height and a weigh-in to set a weight-loss goal.",
 }
+
+
+# Said wherever Nexus shows a figure the model estimated: a food log reply, the Today food
+# section, the meal Edit sheet and the ``health.today`` card. The same sentence as
+# ``web/src/health/estimateNote.ts``: keep the two in step (a test compares them).
+ESTIMATE_DISCLAIMER = "Estimates by Nexus's AI. They may not be accurate. Tap Edit to adjust."

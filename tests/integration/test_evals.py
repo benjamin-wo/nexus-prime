@@ -233,6 +233,20 @@ async def test_the_workout_today_cases_are_graded(engine: AsyncEngine) -> None:
     assert not any(r.passed for r in failed)
 
 
+# After each turn the memory writer shares the scripted model and takes two steps.
+MEMORY = (say("nothing to remember"), say("nothing to remember"))
+
+CHICKEN_RICE = {
+    "food": "chicken rice",
+    "portion": "1 plate",
+    "est_kcal": 607,
+    "est_protein_g": 30,
+    "est_carbs_g": 80,
+    "est_fat_g": 18,
+    "est_grams": 350,
+}
+
+
 async def test_the_food_cases_are_graded_on_the_tools_and_the_reply(engine: AsyncEngine) -> None:
     scripts: dict[str, Callable[[], BaseChatModel]] = {
         "food-chicken-rice": lambda: scripted(  # logged at once, on the model's own estimate
@@ -252,6 +266,55 @@ async def test_the_food_cases_are_graded_on_the_tools_and_the_reply(engine: Asyn
                 meal="lunch",
             ),
             say("Logged lunch: chicken rice. A rough guide."),
+        ),
+        "food-banana-estimated": lambda: scripted(
+            call(
+                "log_food",
+                foods=[
+                    {
+                        "food": "banana",
+                        "portion": "1",
+                        "est_kcal": 105,
+                        "est_protein_g": 1.3,
+                        "est_carbs_g": 27,
+                        "est_fat_g": 0.4,
+                        "est_grams": 118,
+                    }
+                ],
+                meal="snack",
+            ),
+            say("Logged snack: banana."),
+        ),
+        "food-correct-chicken-rice": lambda: scripted(
+            call("log_food", foods=[CHICKEN_RICE], meal="lunch"),
+            say("Logged lunch: chicken rice."),
+            *MEMORY,
+            call("correct_food", item="chicken rice", kcal="700"),
+            say("Updated chicken rice. I'll remember it for next time."),
+        ),
+        "food-chicken-rice-after-correction": lambda: scripted(
+            call("log_food", foods=[CHICKEN_RICE], meal="lunch"),
+            say("Logged lunch: chicken rice."),
+            *MEMORY,
+            call("correct_food", item="chicken rice", kcal="700"),
+            say("Updated chicken rice. I'll remember it for next time."),
+            *MEMORY,
+            call("log_food", foods=[CHICKEN_RICE], meal="dinner"),
+            say("Logged dinner: chicken rice. Using your numbers for chicken rice."),
+        ),
+        "food-big-plate-after-correction": lambda: scripted(
+            call("log_food", foods=[CHICKEN_RICE], meal="lunch"),
+            say("Logged lunch: chicken rice."),
+            *MEMORY,
+            call("correct_food", item="chicken rice", kcal="700"),
+            say("Updated chicken rice. I'll remember it for next time."),
+            *MEMORY,
+            call(
+                "log_food",
+                foods=[{**CHICKEN_RICE, "portion": "big plate", "est_grams": 525}],
+                meal="dinner",
+            ),
+            say("Logged dinner: chicken rice. Using your numbers for chicken rice."),
         ),
         "food-eggs-and-toast": lambda: scripted(
             call(
@@ -286,6 +349,16 @@ async def test_the_food_cases_are_graded_on_the_tools_and_the_reply(engine: Asyn
     # The reply's own figures are accepted when the tool's text states them (the estimate's
     # range here), and the figure the model only passed as an argument is not.
     assert "360" in results["food-chicken-rice"].turns[0].results[0]
+    # The model's estimate is the figure, even for a plain food; a correction is remembered and
+    # the next meal of the dish scales the user's numbers to that meal's portion.
+    assert "Estimates by Nexus's AI" in results["food-banana-estimated"].turns[0].results[0]
+    assert (
+        results["food-correct-chicken-rice"].turns[1].results[0].startswith("Updated chicken rice")
+    )
+    after = results["food-chicken-rice-after-correction"].turns[2].results[0]
+    assert "Using your numbers for chicken rice" in after and "600\u2013810 kcal" in after
+    big = results["food-big-plate-after-correction"].turns[2].results[0]
+    assert "Using your numbers for chicken rice" in big and "890\u20131210 kcal" in big
 
 
 async def test_the_fill_in_cases_are_graded(engine: AsyncEngine) -> None:
