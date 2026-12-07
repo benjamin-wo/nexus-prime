@@ -23,6 +23,48 @@
 
 .vc-split { height: 10px; }
 
+/* "Left to spend": a line per budget, with room between them. The state is said in words; the colour (rust at
+   80% and over, red when over) is a second cue. The fill is the budget's own earth colour (the .sw-* swatches). */
+.vc-label { margin: 0; font-size: 0.8125rem; color: var(--text-muted); }
+.vc-bud { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.vc-bud-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px var(--space-3); align-items: baseline; }
+.vc-bud-name { font-family: var(--font-body); font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere; }
+.vc-bud-left { font-family: var(--font-ui); font-weight: 600; font-size: 0.9375rem; white-space: nowrap; color: var(--text-strong); }
+.vc-bud-left.vc-warn { color: var(--status-warning); }
+.vc-bud-left.vc-over { color: var(--rose-accent); }
+.vc-track { grid-column: 1 / -1; display: block; height: 6px; border-radius: 999px; background: var(--border-card); overflow: hidden; }
+.vc-track i, .vc-mv-track i { display: block; height: 100%; border-radius: 999px; transform-origin: left center; animation: vc-fill 1000ms cubic-bezier(0.16, 1, 0.3, 1) 250ms both; }
+.vc-bud-of { grid-column: 1 / -1; font-size: 0.75rem; line-height: 1.2; color: var(--text-muted); }
+/* Over budget: the fill turns red, a thin status mark beside the red words. */
+.vc-bud-row:has(.vc-over) .vc-track i { background: var(--rose-accent); }
+.vc-more { margin: 0; font-size: 0.8125rem; color: var(--text-muted); }
+@keyframes vc-fill { from { transform: scaleX(0); } }
+
+/* What moved: the day's change big, then a bar per holding to one scale. Down is rose and up is green, as gains
+   are everywhere else, and each move is also said as a signed percent. */
+.view-card .tile { padding: 0; }
+.vc-day.vc-down .value { color: var(--rose-accent); }
+.vc-day.vc-up .value { color: var(--emerald-accent); }
+.vc-mv { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.vc-mv-row { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) 4.5rem; gap: var(--space-3); align-items: center; font-size: 0.9375rem; }
+.vc-mv-sym { font-family: var(--font-ui); font-weight: 600; color: var(--text-strong); }
+.vc-mv-track { display: block; height: 8px; border-radius: 999px; background: var(--border-card); overflow: hidden; }
+.vc-mv-track i.vc-down-bar { background: var(--rose-accent); }
+.vc-mv-track i.vc-up-bar { background: var(--emerald-accent); }
+.vc-mv-pct { text-align: right; font-family: var(--font-ui); font-weight: 600; white-space: nowrap; }
+.vc-mv-pct.vc-down { color: var(--rose-accent); }
+.vc-mv-pct.vc-up { color: var(--emerald-accent); }
+
+/* Where it went: the stacked bar's legend, one line a category with room between. */
+.vc-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.vc-legend li { display: flex; align-items: baseline; gap: var(--space-2); }
+.vc-legend .swatch { flex: none; align-self: center; }
+.vc-legend-name { flex: 1; min-width: 0; font-family: var(--font-body); overflow-wrap: anywhere; }
+.vc-legend-amount { font-family: var(--font-ui); font-weight: 600; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) {
+  .vc-track i, .vc-mv-track i { animation: none; }
+}
+
 .back-to-chat {
   position: sticky; top: 0; z-index: 5; display: flex; align-items: center; min-height: 40px;
   padding: 0 var(--space-3); background: var(--bg-frame); background-image: var(--grain); border-bottom: 1px solid var(--border-subtle);

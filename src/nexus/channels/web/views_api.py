@@ -40,6 +40,8 @@ class BudgetRow(Model):
     name: str
     spent: MoneyOut | None
     limit: MoneyOut | None
+    # What is left to spend; negative when the budget is over.
+    left: MoneyOut | None = None
     percent: int
 
 
@@ -68,6 +70,12 @@ class TripFigures(Figures):
     to_spend: MoneyOut | None
 
 
+class MoverRow(Model):
+    symbol: str
+    change_pct: str
+    price: MoneyOut | None
+
+
 class PortfolioFigures(Figures):
     holdings: int
     value: MoneyOut | None
@@ -75,6 +83,8 @@ class PortfolioFigures(Figures):
     gain: MoneyOut | None
     day_change: MoneyOut | None
     as_of: str | None
+    # The holdings that moved most in the last session, biggest first (none on a flat day).
+    movers: list[MoverRow] = Field(default_factory=list)
 
 
 class WorkoutFigures(Figures):

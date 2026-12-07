@@ -227,6 +227,7 @@ def _budgets_summary(result: Sequence[BudgetStatus]) -> Summary:
                 "name": s.name,
                 "spent": _money(s.spent),
                 "limit": _money(s.budget.limit),
+                "left": _money(s.remaining),  # negative when over
                 "percent": s.percent,
             }
             for s in used[:SUMMARY_ROWS]
@@ -256,6 +257,22 @@ def _trip_summary(result: TripView) -> Summary:
     }
 
 
+def _movers(result: Valuation) -> list[dict[str, Any]]:
+    """The holdings that moved most in the last session, biggest first: symbol, the move in
+    percent and the latest price (in the stock's own currency). Only holdings that have both a
+    price and a day before it to compare with; a flat day has none."""
+    moved: list[tuple[str, Decimal, Money]] = [
+        (r.holding.position.symbol, r.valued.day_percent, r.valued.price)
+        for r in result.rows
+        if r.valued is not None and r.valued.day_percent
+    ]
+    moved.sort(key=lambda m: abs(m[1]), reverse=True)
+    return [
+        {"symbol": symbol, "change_pct": str(pct), "price": _money(price)}
+        for symbol, pct, price in moved[:SUMMARY_ROWS]
+    ]
+
+
 def _portfolio_summary(result: Valuation) -> Summary:
     return {
         "holdings": len(result.rows),
@@ -264,6 +281,7 @@ def _portfolio_summary(result: Valuation) -> Summary:
         "gain": _money(result.gain),
         "day_change": _money(result.day_change),
         "as_of": result.as_of.isoformat() if result.as_of else None,
+        "movers": _movers(result),
     }
 
 
