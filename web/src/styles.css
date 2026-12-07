@@ -55,6 +55,11 @@
   --pal-track: #8c867a;
   --pal-track-hover: #6b665c;
   --pal-wash: #e4e1d8;
+  /* Earth hues, for chart marks and category swatches only: never text, a button, a chip or a control's edge. */
+  --pal-earth-slate: #4e6378;
+  --pal-earth-ochre: #a07224;
+  --pal-earth-plum: #7a5868;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.045 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   /* The bottom bar: the ground; the current place is ink with a green dot. */
   --bar-bg: #f3f1ec;
   --bar-text: #6b665c;
@@ -146,6 +151,10 @@
     --pal-track: #8a8477;
     --pal-track-hover: #a39d90;
     --pal-wash: #34312b;
+    --pal-earth-slate: #93a7bb;
+    --pal-earth-ochre: #d9ae5f;
+    --pal-earth-plum: #c49aae;
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
     --bar-bg: #161512;
     --bar-text: #a39d90;
     --bar-text-active: #ede9e0;
@@ -193,6 +202,10 @@
   --pal-track: #8a8477;
   --pal-track-hover: #a39d90;
   --pal-wash: #34312b;
+  --pal-earth-slate: #93a7bb;
+  --pal-earth-ochre: #d9ae5f;
+  --pal-earth-plum: #c49aae;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --bar-bg: #161512;
   --bar-text: #a39d90;
   --bar-text-active: #ede9e0;
@@ -338,6 +351,11 @@ input[type="date"].input, input[type="time"].input, input[type="datetime-local"]
 .budget-head .num { white-space: nowrap; }
 .meter { height: 10px; border-radius: 999px; background: var(--bg-input); border: 1px solid var(--border-card); overflow: hidden; }
 .meter span { display: block; height: 100%; border-radius: 999px; background: var(--accent); transition: width var(--t-standard); }
+.meter-sw-1 span { background: var(--pal-earth-slate); }
+.meter-sw-2 span { background: var(--pal-earth-ochre); }
+.meter-sw-3 span { background: var(--pal-earth-plum); }
+.meter-sw-4 span { background: var(--pal-slate); }
+.meter-sw-rest span { background: var(--pal-track); }
 .meter-warn span { background: var(--status-warning); }
 .meter-over span { background: var(--rose-accent); }
 .budget-state-ok-strong { color: var(--emerald-accent); }
@@ -857,10 +875,10 @@ details.section[open] > summary { margin-bottom: var(--space-3); }
 .split { display: grid; gap: var(--space-4); }
 .split-bar { display: flex; gap: 3px; height: 14px; border-radius: 999px; overflow: hidden; }
 .split-bar span { flex-basis: 0; min-width: 4px; }
-/* Category swatches, in palette order; the rest share the mist. */
-.sw-1 { background: var(--pal-accent); }
-.sw-2 { background: var(--pal-slate); }
-.sw-3 { background: var(--pal-track); }
+/* Category swatches, in palette order: three earth hues, then ink; the rest share the stone. */
+.sw-1 { background: var(--pal-earth-slate); }
+.sw-2 { background: var(--pal-earth-ochre); }
+.sw-3 { background: var(--pal-earth-plum); }
 .sw-4 { background: var(--pal-slate); }
 .rest { background: var(--pal-track); }
 .split-list { display: grid; margin: 0; padding: 0; list-style: none; }
@@ -1283,3 +1301,8 @@ table.ledger tbody tr.day-row:hover { background: none; }
   }
   .ledger td.select input[type="checkbox"]:disabled, .import-table td.select input[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
 }
+
+/* Paper grain (DESIGN.md section 7): a fine static noise baked into the ground itself, as a background image on
+   every surface painted with the ground (the page, rail, main view, bottom bar, chat panel and sticky ground bars),
+   last in the file so no later `background` shorthand clears it, and so it never sits over text, sections or sheets. Its opacity is in the image; dark uses white noise. */
+body, .rail, .main-viewport, .overlay-panel.drawer, .guest-bar { background-image: var(--grain); }

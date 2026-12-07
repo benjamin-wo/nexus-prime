@@ -16,7 +16,11 @@ function thisMonth(timezone: string): { start: string; end: string } {
   return { start: `${end.slice(0, 8)}01`, end };
 }
 
-function BudgetRow({ budget, timezone, onChanged }: { budget: Budget; timezone: string; onChanged: () => void }) {
+/** The first four budgets take the category swatches in order (earth hues, then ink); the rest take the stone. A budget
+ * that is close or over keeps its status colour. */
+const meterSwatch = (i: number) => (i < 4 ? `sw-${i + 1}` : "sw-rest");
+
+function BudgetRow({ budget, index, timezone, onChanged }: { budget: Budget; index: number; timezone: string; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
   const [showing, setShowing] = useState(false);
   const [amount, setAmount] = useState(String(Number(budget.limit.amount)));
@@ -55,7 +59,7 @@ function BudgetRow({ budget, timezone, onChanged }: { budget: Budget; timezone: 
         </span>
       </div>
       <div
-        className={`meter meter-${state}`}
+        className={`meter meter-${state}${state === "ok" ? ` meter-${meterSwatch(index)}` : ""}`}
         role="meter"
         aria-label={`${budget.name} budget used`}
         aria-valuemin={0}
@@ -251,9 +255,9 @@ export function BudgetsSection({ me }: { me: Me }) {
       {!none && !hasOverall && month.data && budgets.data && <MonthPlan plan={month.data} />}
       {budgets.data && budgets.data.length > 0 && (
         <ul className="budgets">
-          {budgets.data.map((b) => (
+          {budgets.data.map((b, i) => (
             <Fragment key={b.id}>
-              <BudgetRow budget={b} timezone={me.user.timezone} onChanged={refresh} />
+              <BudgetRow budget={b} index={i} timezone={me.user.timezone} onChanged={refresh} />
               {b.category_id === null && month.data && (
                 <li className="budget-month">
                   <MonthPlan plan={month.data} />

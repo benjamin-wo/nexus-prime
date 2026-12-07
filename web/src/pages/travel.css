@@ -568,7 +568,7 @@ a.photo-credit:hover { text-decoration: underline; }
 /* Tab bar: the trip's tabs as text with a dot, stuck under the slim bar. */
 .trip-v2 .trip-tabbar {
   position: sticky; top: var(--trip-slim-h); z-index: 7; box-sizing: border-box; display: flex; align-items: center; height: var(--trip-tabbar-h);
-  margin: 0 calc(-1 * var(--trip-gutter)); padding: 4px var(--trip-gutter); background: var(--bg-shell);
+  margin: 0 calc(-1 * var(--trip-gutter)); padding: 4px var(--trip-gutter); background: var(--bg-shell); background-image: var(--grain);
 }
 .trip-v2[data-cover="in"] .trip-tabbar { top: 0; }
 .trip-tabs { flex: 1; min-width: 0; max-width: 440px; display: flex; gap: var(--space-1); }
@@ -1000,8 +1000,8 @@ a.photo-credit:hover { text-decoration: underline; }
 .money-track { display: flex; gap: 2px; height: 12px; border-radius: 999px; overflow: hidden; background: var(--bg-input); border: 1px solid var(--border-card); }
 .money-track.is-over { border-color: var(--status-warning); }
 .money-seg { display: block; flex: none; height: 100%; max-width: 100%; }
-.money-seg-spent { background: var(--accent); }
-.money-seg-booked { background: var(--pal-slate); }
+.money-seg-spent { background: var(--pal-earth-slate); }
+.money-seg-booked { background: var(--pal-earth-ochre); }
 .money-seg-planned { background: repeating-linear-gradient(135deg, var(--pal-slate) 0 2px, var(--pal-wash) 2px 6px); }
 .money-key { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
 .money-over, .money-left.money-over .num { color: var(--status-warning); }

@@ -324,7 +324,7 @@ export function stopOfDay(stops: TripStop[], iso: string): TripStop | null {
 
 /** A stop's colour, by its place in the order: the same on the stops row, the day pills
  * and the Ideas map. */
-const STOP_COLORS = ["var(--accent)", "var(--pal-slate)", "var(--status-warning)", "var(--pal-track)"];
+const STOP_COLORS = ["var(--pal-earth-slate)", "var(--pal-earth-ochre)", "var(--pal-earth-plum)", "var(--pal-slate)"];
 export const stopColor = (index: number) => STOP_COLORS[((index % STOP_COLORS.length) + STOP_COLORS.length) % STOP_COLORS.length];
 
 /** Plain words for what a place is, tried in order on its Google kind and its category. */
