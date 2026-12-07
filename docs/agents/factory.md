@@ -30,13 +30,14 @@ Issues become specs, specs become draft PRs, and the owner merges. Two human gat
  auto-deploy after green CI (server.yml), rollback on failure -> "Deployed in" comment
 ```
 
-Issues labelled `ops` are skipped by triage; they belong to `src/nexus/application/ops_tickets.py`.
+Issues labelled `ops` take a short path. The ops job (`src/nexus/application/ops_tickets.py`) opens, updates, reopens and closes them. The `ops-triage` job in `triage.yml` runs when one is opened or reopened, or by hand for an existing ticket: `gh workflow run triage.yml -f issue=<n>`. It posts one comment marked `<!-- ops-triage -->` and skips a ticket that already has it. The comment has a `Verdict: code fix | config | info only` line and a likely cause. For a code fix it adds a full spec from `docs/agents/spec-template.md`. For the weekly "Agent mistakes this week" ticket, that spec means adding eval cases. `ops-triage` never changes labels or state. The owner adds `ready-for-agent` (gate 1) to start the build bot. The ops job resets a ticket's labels when it updates it, so `ready-for-agent` may vanish later. That is harmless, because the build started on the `labeled` event. To build again, remove and re-add the label.
 
 ## Who does what
 
 | Actor | Workflow | Can do |
 | --- | --- | --- |
 | Triage bot | `triage.yml` | Read repo; `gh issue` view/comment/edit/list. Never `ready-for-agent`. |
+| Ops triage bot | `triage.yml` (`ops-triage`) | Read repo; `gh issue` view/comment/list. No edit, never labels. |
 | Build bot | `build.yml` | Edit code, run checks, push `claude/issue-N`, open a draft PR. Owner-triggered only. |
 | Review bot | `review.yml` | Read PR; inline comments and one summary. Never approves or merges. |
 | `@claude` | `claude.yml` | Ad hoc help, owner comments only. |
