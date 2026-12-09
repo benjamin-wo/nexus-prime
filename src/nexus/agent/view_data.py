@@ -34,6 +34,8 @@ from nexus.agent.views import (
     RecordsParams,
     SpendingParams,
     TripBudgetParams,
+    TripPlan,
+    TripPlanParams,
     ViewKind,
     ViewParams,
     ViewRef,
@@ -51,9 +53,11 @@ from nexus.application import investments as investment_cases
 from nexus.application import month_outlook as outlook_cases
 from nexus.application import nutrition as nutrition_cases
 from nexus.application import transactions as tx_cases
+from nexus.application import trip_access as access_cases
 from nexus.application import trips as trip_cases
 from nexus.application.wallet_figures import month_range
 from nexus.domain.errors import ConsentRequired, InvalidInput, NexusError
+from nexus.domain.trip_access import clean_name
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +101,21 @@ async def _trip(ctx: ToolContext, p: TripBudgetParams) -> Any:
     return await trip_cases.trip_view(
         ctx.uow, rates(ctx), ctx.user, _uuid(p.trip_id, "trip_id"), now=ctx.now
     )
+
+
+async def _trip_plan(ctx: ToolContext, p: TripPlanParams) -> TripPlan:
+    # Their own trip or one they were added to, nothing else: ``open_trip`` is NotFound for a
+    # trip they have no part in. A member gets the plan as ``plan_view`` gives it (no money).
+    trip_id = _uuid(p.trip_id, "trip_id")
+    opened = await access_cases.open_trip(ctx.uow(), ctx.user, trip_id)
+    if opened.access.is_owner:
+        view = await trip_cases.trip_view(ctx.uow, rates(ctx), ctx.user, trip_id, now=ctx.now)
+        return TripPlan(view.trip, view.bookings, view.today)
+    plan = await access_cases.plan_view(
+        ctx.uow(), opened.access.owner_id, trip_id, ctx.user, now=ctx.now
+    )
+    shared_by = clean_name(opened.owner.display_name) or "the trip's owner"
+    return TripPlan(plan.trip, plan.bookings, plan.today, shared_by)
 
 
 async def _day(ctx: ToolContext, p: DayParams) -> DayFacts:
@@ -148,6 +167,8 @@ async def fetch(ctx: ToolContext, kind: ViewKind, p: Any) -> Any:
             return await _spending(ctx, p)
         case ViewKind.TRIP_BUDGET:
             return await _trip(ctx, p)
+        case ViewKind.TRIP_PLAN:
+            return await _trip_plan(ctx, p)
         case ViewKind.PORTFOLIO:
             return await investment_cases.valuation(ctx.uow(), rates(ctx), ctx.user, now=ctx.now)
         case ViewKind.TODAY:

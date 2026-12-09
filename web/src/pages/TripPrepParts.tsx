@@ -3,7 +3,7 @@ import { type FormEvent, type KeyboardEvent, type RefObject, useRef, useState } 
 import { api, tripCoverLogPath, tripCoversPath, type Cover, type CoverIn, type CoverKind, type Todo, type Trip } from "../api";
 import { Icon, type IconName } from "../components/Icon";
 import { Sheet } from "../components/Sheet";
-import { formatMoney } from "../format";
+import { coverDates, formatMoney } from "../format";
 import { isMember, useHome } from "./TripBits";
 import { dayName } from "./TripEntry";
 import { Button, ButtonLink, Chip, Row, RowList } from "../components/ui";
@@ -20,24 +20,7 @@ const KIND_ICON: Record<CoverKind, IconName> = { insurance: "shield", visa: "sta
 /** The day on this device, YYYY-MM-DD, which is what a to-do's date is compared with. */
 export const localDay = (when: Date = new Date()) => when.toLocaleDateString("en-CA");
 
-/** The dates a cover holds: "2–9 Dec", "28 Nov – 3 Dec", "2 Dec", "from 2 Dec" or "until 9 Dec". */
-export function coverDates(starts: string | null, ends: string | null): string {
-  const parts = (iso: string) => {
-    const p = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).formatToParts(new Date(`${iso}T00:00:00Z`));
-    const get = (type: string) => p.find((x) => x.type === type)?.value ?? "";
-    return { day: get("day"), month: get("month"), year: get("year") };
-  };
-  if (starts && ends) {
-    if (starts === ends) return `${parts(starts).day} ${parts(starts).month}`;
-    const a = parts(starts);
-    const b = parts(ends);
-    if (a.month === b.month && a.year === b.year) return `${a.day}–${b.day} ${b.month}`;
-    return `${a.day} ${a.month} – ${b.day} ${b.month}`;
-  }
-  if (starts) return `from ${parts(starts).day} ${parts(starts).month}`;
-  if (ends) return `until ${parts(ends).day} ${parts(ends).month}`;
-  return "";
-}
+export { coverDates } from "../format";
 
 /** A cover's one quiet line: "Insurance · TX-4471 · 2–9 Dec". */
 export const coverSub = (c: Cover): string => [KIND_LABEL[c.kind], c.reference, coverDates(c.starts, c.ends)].filter(Boolean).join(" · ");

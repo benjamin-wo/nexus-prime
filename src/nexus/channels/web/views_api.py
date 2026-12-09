@@ -70,6 +70,22 @@ class TripFigures(Figures):
     to_spend: MoneyOut | None
 
 
+class PlanDay(Model):
+    day: str
+    items: list[str]
+
+
+class TripPlanFigures(Figures):
+    destination: str
+    start: str | None
+    end: str | None
+    days: int
+    planned: int
+    todos_open: int
+    next: list[PlanDay]
+    shared_by: str | None
+
+
 class MoverRow(Model):
     symbol: str
     change_pct: str
@@ -136,6 +152,7 @@ FIGURES: dict[ViewKind, type[Figures]] = {
     ViewKind.BUDGETS: BudgetsFigures,
     ViewKind.SPENDING: SpendingFigures,
     ViewKind.TRIP_BUDGET: TripFigures,
+    ViewKind.TRIP_PLAN: TripPlanFigures,
     ViewKind.PORTFOLIO: PortfolioFigures,
     ViewKind.TODAY: TodayFigures,
     ViewKind.WEIGHT_TREND: WeightFigures,
@@ -169,6 +186,11 @@ class SpendingView(ViewBase):
 class TripBudgetView(ViewBase):
     kind: Literal["travel.trip_budget"]
     summary: TripFigures
+
+
+class TripPlanView(ViewBase):
+    kind: Literal["travel.trip_plan"]
+    summary: TripPlanFigures
 
 
 class TripsView(ViewBase):
@@ -206,6 +228,7 @@ ViewOut = Annotated[
     | BudgetsView
     | SpendingView
     | TripBudgetView
+    | TripPlanView
     | TripsView
     | PortfolioView
     | TodayView
@@ -220,6 +243,7 @@ _VIEWS: dict[ViewKind, type[ViewBase]] = {
     ViewKind.BUDGETS: BudgetsView,
     ViewKind.SPENDING: SpendingView,
     ViewKind.TRIP_BUDGET: TripBudgetView,
+    ViewKind.TRIP_PLAN: TripPlanView,
     ViewKind.TRIPS: TripsView,
     ViewKind.PORTFOLIO: PortfolioView,
     ViewKind.TODAY: TodayView,
