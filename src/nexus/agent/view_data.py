@@ -51,7 +51,6 @@ from nexus.application import investments as investment_cases
 from nexus.application import month_outlook as outlook_cases
 from nexus.application import nutrition as nutrition_cases
 from nexus.application import transactions as tx_cases
-from nexus.application import trip_access as access_cases
 from nexus.application import trips as trip_cases
 from nexus.application.wallet_figures import month_range
 from nexus.domain.errors import ConsentRequired, InvalidInput, NexusError
@@ -243,11 +242,6 @@ def _month_from(ctx: ToolContext, text: object) -> str:
     return _this_month(ctx)
 
 
-async def _trip_params(ctx: ToolContext, args: Mapping[str, Any]) -> ViewParams | None:
-    found = await access_cases.find_trip(ctx.uow, ctx.user, args.get("trip"), now=ctx.now)
-    return None if found.shared else TripBudgetParams(trip_id=str(found.trip.id))
-
-
 async def _records_params(ctx: ToolContext, args: Mapping[str, Any]) -> ViewParams:
     said = args.get("exercise")
     if not said:
@@ -285,8 +279,6 @@ async def _params_for(
             return MonthParams(month=_this_month(ctx))
         case ViewKind.SPENDING:
             return SpendingParams(month=_month_from(ctx, args.get("start_date")))
-        case ViewKind.TRIP_BUDGET:
-            return await _trip_params(ctx, args)
         case ViewKind.TODAY:
             if tool == "food_today" and args.get("day"):
                 return DayParams(day=parse_day(ctx, str(args["day"])).astimezone(ctx.tz).date())
