@@ -248,7 +248,8 @@ async def _trip_status(ctx: ToolContext, a: TripNameArgs) -> ToolResult:
     ]
     if watch:
         lines += ["Worth a look on the itinerary (worked out in code):", *watch]
-    return ToolResult(head + "\n" + "\n".join(lines))
+    # The id lets Prime present the trip's card (views take a trip_id); replies drop it.
+    return ToolResult(f"{head} [id {trip.id}]\n" + "\n".join(lines))
 
 
 SPECS: list[ToolSpec] = [

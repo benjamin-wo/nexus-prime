@@ -491,6 +491,8 @@ _SPECS: tuple[ViewSpec, ...] = (
         _nothing,
         ViewStatus.PLANNED,
     ),
+    # trip_status answers plan and money questions alike, so it opens nothing on its own and
+    # Prime picks the card with ``present``.
     ViewSpec(
         ViewKind.TRIP_BUDGET,
         "One trip's money: its budget, what is spent and booked, and what is left. Use it "
@@ -500,7 +502,6 @@ _SPECS: tuple[ViewSpec, ...] = (
         lambda _: "Your trip's budget",
         _trip_summary,
         ViewStatus.LIVE,
-        ("trip_status",),
         key=lambda p: f"{ViewKind.TRIP_BUDGET.value}:{p.trip_id}",
     ),
     ViewSpec(
@@ -614,7 +615,7 @@ NON_SURFACING = frozenset(
         "snooze_bill", "spending_summary", "split_bill", "split_trip_costs", "stock_levels",
         "suggest_adjustments",
         "test_email_setup", "they_paid", "trade_history", "transaction_updates",
-        "undo_last_change", "undo_last_meal", "undo_last_set", "unwatch_stock",
+        "trip_status", "undo_last_change", "undo_last_meal", "undo_last_set", "unwatch_stock",
         "update_health_profile", "update_trip", "update_wallet", "watch_stock", "web_search",
         "weekly_volume", "what_moved_today", "workout_history",
     }

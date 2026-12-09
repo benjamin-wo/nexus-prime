@@ -2,6 +2,7 @@
 trip by name, sees and edits its plan through the same rules as the web, and is turned
 away from anything with money in it. Every name and figure here is made up."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -170,9 +171,10 @@ async def test_several_matching_trips_come_back_as_a_question(japan: Japan) -> N
     assert "Kyoto, Japan (01 Feb 2027 to 04 Feb 2027, yours)" in asked
     assert asked.endswith("Ask which one.")
     # Naming one picks it, and the trip each is on stays where it was.
-    assert (await japan.use(japan.sam, "trip_status", {"trip": "kyoto"})).startswith(
-        "Trip figures, worked out in code"
-    )
+    kyoto = await japan.use(japan.sam, "trip_status", {"trip": "kyoto"})
+    assert kyoto.startswith("Trip figures, worked out in code")
+    # The trip's id rides along so Prime can present its card (replies drop it).
+    assert re.search(r"\[id [0-9a-f-]{36}\]", kyoto.splitlines()[0])
     assert (await japan.use(japan.sam, "trip_status", {"trip": "tokyo"})).startswith(
         "The Tokyo, Japan plan"
     )
