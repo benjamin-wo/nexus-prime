@@ -143,6 +143,47 @@ describe("a card for each kind of view", () => {
     expect(within(card).getByText("40% spent")).toBeInTheDocument();
   });
 
+  describe("a trip's plan", () => {
+    const plan = (over: Record<string, unknown> = {}) => ({
+      destination: "Tokyo", start: "2027-01-21", end: "2027-01-23", days: 3, planned: 4, todos_open: 2,
+      next: [{ day: "2027-01-21", items: ["10:00 teamLab", "Dinner in Shinjuku"] }], shared_by: null, ...over,
+    });
+    const show = (figures: Record<string, unknown>) =>
+      draw(
+        { kind: "travel.trip_plan", params: { trip_id: "t1" }, focus: false },
+        { "GET /views/travel.trip_plan": () => answer("travel.trip_plan", "Your Tokyo plan", figures) },
+      );
+
+    it("shows the destination, dates, counts and the next day's items", async () => {
+      show(plan());
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("Tokyo")).toBeInTheDocument();
+      expect(within(card).getByText("21–23 Jan")).toBeInTheDocument();
+      expect(within(card).getByText("4 plans over 3 days · 2 to-dos")).toBeInTheDocument();
+      expect(within(card).getByText("Thu 21 Jan")).toBeInTheDocument();
+      expect(within(card).getByText("10:00 teamLab · Dinner in Shinjuku")).toBeInTheDocument();
+      expect(within(card).queryByText(/Shared by/)).toBeNull();
+    });
+
+    it("says so when nothing is planned", async () => {
+      show(plan({ planned: 0, todos_open: 0, next: [] }));
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("Nothing planned yet")).toBeInTheDocument();
+    });
+
+    it("says who shared it", async () => {
+      show(plan({ shared_by: "Mei" }));
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("Shared by Mei")).toBeInTheDocument();
+    });
+
+    it("uses the singular and leaves out zero to-dos", async () => {
+      show(plan({ days: 1, planned: 1, todos_open: 0, end: "2027-01-21" }));
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("1 plan over 1 day")).toBeInTheDocument();
+    });
+  });
+
   it("shows the portfolio with signed changes", async () => {
     draw(
       { kind: "invest.portfolio", params: {}, focus: false },
@@ -371,6 +412,8 @@ describe("where Open goes", () => {
     ["finance.spending", { month: "2026-10" }, "/accounting?month=2026-10"],
     ["finance.budgets", { month: "2026-10" }, "/accounting/budgets?month=2026-10"],
     ["travel.trip_budget", { trip_id: "abc" }, "/travel/trips/abc?tab=money"],
+    ["travel.trip_plan", { trip_id: "abc" }, "/travel/trips/abc?tab=plan"],
+    ["travel.trip_plan", {}, "/travel"],
     ["invest.portfolio", {}, "/investment"],
     ["health.today", { day: "2026-11-20" }, "/health?day=2026-11-20"],
     ["health.today", {}, "/health"],

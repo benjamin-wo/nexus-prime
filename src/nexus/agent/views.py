@@ -32,8 +32,11 @@ from nexus.application.month_outlook import MonthOutlook
 from nexus.application.nutrition import DaySummary
 from nexus.application.transactions import HomeSummary
 from nexus.application.trips import TripView
+from nexus.domain import itinerary
+from nexus.domain.bookings import Booking, BookingKind
 from nexus.domain.coach import WorkoutSuggestion
 from nexus.domain.money import Money, minor_units
+from nexus.domain.trips import Trip
 
 # The shape of a view's params. Bump a view's version only when a param is renamed or
 # removed; adding one is not a change.
@@ -52,11 +55,14 @@ MAX_ADJUSTMENTS = 20
 PRESENT_RULE = (
     "- The web app can show a view of the user's data (a card) under your reply. Call present "
     "when the user asks about something a view shows (their month, budgets, spending, a "
-    "trip's money, portfolio, today's food and workout, weight trend, a workout or records): "
+    "trip's money, a trip's plans, portfolio, today's food and workout, weight trend, a "
+    "workout or records): "
     "call the tool that answers first, then present. At most 3 views a turn, one of them "
     "the focus (focus true, the one that answers); any others get focus false. Present only "
     "the views that answer what was asked, never a neighbour of them: a trip's budget is "
     "travel.trip_budget, not also the trips list (travel.trips is only for 'show my trips'); "
+    "a trip's plans or itinerary is travel.trip_plan and its money is travel.trip_budget, "
+    "never both unless both were asked; "
     "what they ate today is health.today, not also the workout. Default to one view: add a "
     "second only when they asked about two different things (money and food in one message "
     "is two; a question about weight or food alone gets no money view, nor the reverse). "
@@ -77,6 +83,7 @@ class ViewKind(StrEnum):
     TRANSACTIONS = "finance.transactions"
     AFFORDABILITY = "finance.affordability"
     TRIP_BUDGET = "travel.trip_budget"
+    TRIP_PLAN = "travel.trip_plan"
     TRIPS = "travel.trips"
     PORTFOLIO = "invest.portfolio"
     TODAY = "health.today"
@@ -172,6 +179,10 @@ class TripBudgetParams(ViewParams):
     trip_id: str = Field(description="an id from an earlier tool result")
 
 
+class TripPlanParams(ViewParams):
+    trip_id: str = Field(description="an id from an earlier tool result")
+
+
 class DayParams(ViewParams):
     day: date | None = Field(None, description="YYYY-MM-DD; today when left out")
 
@@ -254,6 +265,52 @@ def _trip_summary(result: TripView) -> Summary:
         "left": _money(spending.left),
         "percent": spending.percent,
         "to_spend": _money(result.to_spend),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class TripPlan:
+    """What ``travel.trip_plan`` is built from: the trip as the user may see it (a member's
+    has no money in it), its itinerary, today in the user's zone, and who shared it."""
+
+    trip: Trip
+    bookings: Sequence[Booking]
+    today: date
+    shared_by: str | None = None
+
+
+PLAN_DAYS = 3  # how many days a plan summary names
+PLAN_ITEMS = 4  # and how many entries of each
+
+
+def _plan_item(b: Booking, day: date) -> str:
+    # A hotel's check-in time is a convention, not something the user planned: no time.
+    at = None if b.draft.kind is BookingKind.HOTEL else itinerary.time_on(b, day)
+    return f"{at:%H:%M} {b.draft.title}" if at else b.draft.title
+
+
+def _trip_plan_summary(result: TripPlan) -> Summary:
+    trip = result.trip
+    days = itinerary.days_of(result.bookings)
+    if result.today <= trip.end:
+        days = [d for d in days if d >= result.today] or days  # under way or upcoming
+    return {
+        "destination": trip.destination,
+        "start": trip.start.isoformat(),
+        "end": trip.end.isoformat(),
+        "days": (trip.end - trip.start).days + 1,
+        "planned": sum(1 for b in result.bookings if b.scheduled),
+        "todos_open": sum(1 for t in trip.todos if not t.done),
+        "next": [
+            {
+                "day": day.isoformat(),
+                "items": [
+                    _plan_item(b, day) for b in itinerary.on_day(result.bookings, day)[:PLAN_ITEMS]
+                ],
+            }
+            for day in days[:PLAN_DAYS]
+        ],
+        "shared_by": result.shared_by,
     }
 
 
@@ -503,6 +560,17 @@ _SPECS: tuple[ViewSpec, ...] = (
         _trip_summary,
         ViewStatus.LIVE,
         key=lambda p: f"{ViewKind.TRIP_BUDGET.value}:{p.trip_id}",
+    ),
+    ViewSpec(
+        ViewKind.TRIP_PLAN,
+        "One trip's plan: its dates and what is planned on each day, and open to-dos. Use it "
+        "for what is planned on a trip or its itinerary.",
+        TripPlanParams,
+        "/travel",
+        lambda _: "Your trip plan",  # a caption is built from the params, not the result
+        _trip_plan_summary,
+        ViewStatus.LIVE,
+        key=lambda p: f"{ViewKind.TRIP_PLAN.value}:{p.trip_id}",
     ),
     ViewSpec(
         ViewKind.TRIPS,

@@ -177,3 +177,22 @@ export function priceWhen(kind: PriceKind | null, at: string | null, day: string
   const date = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
   return `Close of ${date.format(new Date(day))}`;
 }
+
+/** The dates a cover holds: "2–9 Dec", "28 Nov – 3 Dec", "2 Dec", "from 2 Dec" or "until 9 Dec". */
+export function coverDates(starts: string | null, ends: string | null): string {
+  const parts = (iso: string) => {
+    const p = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).formatToParts(new Date(`${iso}T00:00:00Z`));
+    const get = (type: string) => p.find((x) => x.type === type)?.value ?? "";
+    return { day: get("day"), month: get("month"), year: get("year") };
+  };
+  if (starts && ends) {
+    if (starts === ends) return `${parts(starts).day} ${parts(starts).month}`;
+    const a = parts(starts);
+    const b = parts(ends);
+    if (a.month === b.month && a.year === b.year) return `${a.day}–${b.day} ${b.month}`;
+    return `${a.day} ${a.month} – ${b.day} ${b.month}`;
+  }
+  if (starts) return `from ${parts(starts).day} ${parts(starts).month}`;
+  if (ends) return `until ${parts(ends).day} ${parts(ends).month}`;
+  return "";
+}
