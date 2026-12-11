@@ -200,6 +200,7 @@ def _screen_args(built: Any) -> StageScreen:
         built.crumb,
         built.anchors,
         built.payload,
+        kind=getattr(built, "kind", None),
     )
 
 

@@ -16,6 +16,7 @@ from sqlalchemy import Row, func, insert, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nexus.agent.stage_views import kind_for_template
 from nexus.domain.ledger import UserId
 from nexus.infra.db.stage_tables import stage_events, stage_screens
 from nexus.unreleased.stage.schemas import StageScreen, StageSummary, VoiceAnchor
@@ -25,6 +26,7 @@ def _screen(row: Row[Any]) -> StageScreen:
     return StageScreen(
         screen_id=row.id,
         template=row.template,
+        kind=kind_for_template(row.template),
         title=row.title,
         glasses_chip=row.glasses_chip,
         crumb=row.crumb,
@@ -39,6 +41,7 @@ def _summary(screen: StageScreen) -> StageSummary:
     return StageSummary(
         screen_id=screen.screen_id,
         template=screen.template,
+        kind=screen.kind if screen.kind is not None else kind_for_template(screen.template),
         title=screen.title,
         crumb=screen.crumb,
         pinned=screen.pinned,

@@ -10,6 +10,7 @@ code from tool results, and an anchor ref (``#1``) is resolved to its entity on 
 ``web/src/unreleased/stage/types.ts`` mirrors this file; change both together.
 """
 
+from collections.abc import Iterator, Mapping
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -132,16 +133,35 @@ class ItineraryTimelinePayload(Wire):
     issues: list[FeasibilityIssue] = Field(default_factory=list)
 
 
-PAYLOADS: dict[str, type[Wire]] = {
-    "visual_moodboard": VisualMoodboardPayload,
-    "side_by_side_comparison": SideBySideComparisonPayload,
-    "deep_dive_reader": DeepDiveReaderPayload,
-    "itinerary_timeline": ItineraryTimelinePayload,
-}
+class _CatalogPayloads(Mapping[str, type[Wire]]):
+    """Template -> payload model lookup backed by the view catalog's Stage views."""
+
+    def _resolved(self) -> dict[str, type[Wire]]:
+        from nexus.agent.view_capabilities import stage_views
+
+        resolved: dict[str, type[Wire]] = {}
+        for spec in stage_views().values():
+            template = spec.capabilities.template
+            payload_cls = spec.capabilities.payload
+            if template is not None and payload_cls is not None and issubclass(payload_cls, Wire):
+                resolved[template] = payload_cls
+        return resolved
+
+    def __getitem__(self, key: str) -> type[Wire]:
+        return self._resolved()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._resolved())
+
+    def __len__(self) -> int:
+        return len(self._resolved())
+
+
+PAYLOADS: Mapping[str, type[Wire]] = _CatalogPayloads()
 
 
 def validate_payload(template: TemplateId, payload: dict[str, Any]) -> dict[str, Any]:
-    """The payload checked against its template's model, as plain JSON."""
+    """The payload checked against its catalog view's model, as plain JSON."""
     return PAYLOADS[template].model_validate(payload).model_dump(mode="json")
 
 
@@ -151,6 +171,7 @@ def validate_payload(template: TemplateId, payload: dict[str, Any]) -> dict[str,
 class StageScreen(Wire):
     screen_id: str
     template: TemplateId
+    kind: str | None = None
     title: str
     glasses_chip: str = Field(max_length=48)
     crumb: str  # short breadcrumb label: "Moodboard", "Compare", "Day 1"
@@ -163,6 +184,7 @@ class StageScreen(Wire):
 class StageSummary(Wire):
     screen_id: str
     template: TemplateId
+    kind: str | None = None
     title: str
     crumb: str
     pinned: bool
