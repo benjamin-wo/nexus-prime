@@ -5,6 +5,7 @@ import "./stage.css";
 import { type TemplateProps, TEMPLATES } from "./templates";
 import type { ActionKind, StageScreen, StageSummary, TemplateId, VoiceState } from "./types";
 import { type StageSocket, useStageSocket, type WebSocketConstructor } from "./useStageSocket";
+import { StageMic } from "./voice/StageMic";
 
 export interface MicSlotProps {
   voiceState: VoiceState;
@@ -143,10 +144,13 @@ export function StagePage({ renderMic, WebSocketImpl }: StagePageProps) {
       subscribeAudio,
     })
   ) : (
-    /* Mic slot placeholder — replaced by useVoice hook in a later phase. */
-    <button type="button" className="stage-mic-btn" aria-label="Hold to talk" disabled>
-      Mic
-    </button>
+    <StageMic
+      voiceState={state.voice.state}
+      connected={state.connected}
+      send={send}
+      sendBinary={sendBinary}
+      subscribeAudio={subscribeAudio}
+    />
   );
 
   return (

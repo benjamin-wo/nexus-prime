@@ -128,10 +128,9 @@ describe("StagePage", () => {
     act(() => ws.emitOpen());
     expect(screen.queryByText(/Connection lost/i)).toBeNull();
 
-    // Empty listening state & placeholder mic button.
+    // Empty listening state. jsdom has no microphone, so the mic hides and the keyboard stays.
     expect(screen.getByText(/Plan 4 days in Kyoto/)).toBeInTheDocument();
-    const micBtn = screen.getByRole("button", { name: "Hold to talk" });
-    expect(micBtn).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Hold to talk" })).not.toBeInTheDocument();
 
     // Typing into text box sends voice.text.
     const input = screen.getByRole("textbox", { name: "Message Nexus" });
