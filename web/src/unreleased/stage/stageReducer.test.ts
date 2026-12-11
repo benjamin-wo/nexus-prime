@@ -293,4 +293,42 @@ describe("stageReducer", () => {
     state = stageReducer(state, { type: "ws.close" });
     expect(state.connected).toBe(false);
   });
+
+  it("holds speaking while client audio plays, exits on drain/stop, and lets newer listening/transcribing/thinking win immediately", () => {
+    let state = createInitialStageState();
+
+    // Server sends speaking, audio starts, server immediately sends idle -> stays speaking.
+    state = stageReducer(state, { type: "voice.status", state: "speaking", pill: null });
+    state = stageReducer(state, { type: "voice.audio.start" });
+    state = stageReducer(state, { type: "voice.status", state: "idle", pill: null });
+    expect(state.audioPlaying).toBe(true);
+    expect(state.voice.state).toBe("speaking");
+
+    // When PCM player drains after last=true, pill settles to idle.
+    state = stageReducer(state, { type: "voice.audio.drain" });
+    expect(state.audioPlaying).toBe(false);
+    expect(state.voice.state).toBe("idle");
+
+    // Newer listening/transcribing/thinking status wins immediately over active playback.
+    for (const nextStatus of ["listening", "transcribing", "thinking"] as const) {
+      state = stageReducer(state, { type: "voice.audio.start" });
+      expect(state.voice.state).toBe("speaking");
+
+      state = stageReducer(state, { type: "voice.status", state: nextStatus, pill: `${nextStatus}…` });
+      expect(state.voice.state).toBe(nextStatus);
+      expect(state.audioPlaying).toBe(false);
+
+      // A stale drain from old audio must not overwrite the newer server status.
+      const afterDrain = stageReducer(state, { type: "voice.audio.drain" });
+      expect(afterDrain).toBe(state);
+      expect(afterDrain.voice.state).toBe(nextStatus);
+    }
+
+    // Barge-in (voice.audio.stop) immediately clears speaking.
+    state = stageReducer(state, { type: "voice.audio.start" });
+    expect(state.voice.state).toBe("speaking");
+    state = stageReducer(state, { type: "voice.audio.stop" });
+    expect(state.audioPlaying).toBe(false);
+    expect(state.voice.state).toBe("idle");
+  });
 });

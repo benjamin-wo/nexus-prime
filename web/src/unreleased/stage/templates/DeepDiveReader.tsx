@@ -9,6 +9,52 @@ import { StageImage, type TemplateProps, anchorAnnouncement } from "./shared";
 
 import "./templates.css";
 
+type ReaderBodyBlock =
+  | { kind: "p"; text: string }
+  | { kind: "ul"; items: string[] };
+
+/** Split plain-text reader bodies into paragraphs (blank-line separated) and bullet lists (`- ` lines). */
+export function parseReaderBody(body: string): ReaderBodyBlock[] {
+  const blocks: ReaderBodyBlock[] = [];
+  let paraLines: string[] = [];
+  let listItems: string[] = [];
+
+  const flushPara = () => {
+    if (paraLines.length > 0) {
+      blocks.push({ kind: "p", text: paraLines.join(" ") });
+      paraLines = [];
+    }
+  };
+
+  const flushList = () => {
+    if (listItems.length > 0) {
+      blocks.push({ kind: "ul", items: listItems });
+      listItems = [];
+    }
+  };
+
+  for (const rawLine of body.replace(/\r\n?/g, "\n").split("\n")) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flushPara();
+      flushList();
+      continue;
+    }
+    if (trimmed.startsWith("- ")) {
+      flushPara();
+      const item = trimmed.slice(2).trim();
+      if (item) listItems.push(item);
+      continue;
+    }
+    flushList();
+    paraLines.push(trimmed);
+  }
+
+  flushPara();
+  flushList();
+  return blocks;
+}
+
 function initialOpenMap(sections: readonly ReaderSection[], targeted: ReadonlySet<string>): Record<string, boolean> {
   const next: Record<string, boolean> = {};
   for (const s of sections) {
@@ -119,12 +165,17 @@ export function DeepDiveReader({ screen, targeted, changed, onAction }: Template
 
               {isOpen && (
                 <div id={panelId} className="stage-reader-body">
-                  {section.body
-                    .split(/\n+/)
-                    .filter((line) => line.trim().length > 0)
-                    .map((para, pIdx) => (
-                      <p key={pIdx}>{para}</p>
-                    ))}
+                  {parseReaderBody(section.body).map((block, bIdx) =>
+                    block.kind === "ul" ? (
+                      <ul key={bIdx} className="stage-reader-list">
+                        {block.items.map((item, iIdx) => (
+                          <li key={iIdx}>{item}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p key={bIdx}>{block.text}</p>
+                    ),
+                  )}
                 </div>
               )}
             </article>

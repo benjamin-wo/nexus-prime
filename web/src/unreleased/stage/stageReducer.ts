@@ -20,6 +20,7 @@ export interface StageState {
   targetedScreenId: string | null;
   changed: ReadonlySet<string>;
   voice: { state: VoiceState; pill: string | null };
+  audioPlaying: boolean;
   transcript: TranscriptLine[];
   overlay: StageOverlay | null;
   navEcho: string | null;
@@ -41,7 +42,10 @@ export type StageAction =
   | { type: "clear.navEcho" }
   | { type: "clear.undo" }
   | { type: "clear.error" }
-  | { type: "stack.set"; open: boolean };
+  | { type: "stack.set"; open: boolean }
+  | { type: "voice.audio.start" }
+  | { type: "voice.audio.drain" }
+  | { type: "voice.audio.stop" };
 
 export function createInitialStageState(): StageState {
   return {
@@ -51,6 +55,7 @@ export function createInitialStageState(): StageState {
     targetedScreenId: null,
     changed: new Set<string>(),
     voice: { state: "idle", pill: null },
+    audioPlaying: false,
     transcript: [],
     overlay: null,
     navEcho: null,
@@ -303,10 +308,43 @@ export function stageReducer(state: StageState, action: StageAction): StageState
         overlay: action.open ? action : null,
       };
 
-    case "voice.status":
+    case "voice.status": {
+      if (action.state === "idle" && state.audioPlaying) {
+        return {
+          ...state,
+          voice: { state: "speaking", pill: action.pill },
+        };
+      }
+      const overridesPlayback =
+        action.state === "listening" || action.state === "transcribing" || action.state === "thinking";
       return {
         ...state,
         voice: { state: action.state, pill: action.pill },
+        audioPlaying: overridesPlayback ? false : state.audioPlaying,
+      };
+    }
+
+    case "voice.audio.start":
+      return {
+        ...state,
+        audioPlaying: true,
+        voice: state.voice.state === "speaking" ? state.voice : { ...state.voice, state: "speaking" },
+      };
+
+    case "voice.audio.drain":
+      if (!state.audioPlaying) return state;
+      return {
+        ...state,
+        audioPlaying: false,
+        voice: state.voice.state === "speaking" ? { ...state.voice, state: "idle" } : state.voice,
+      };
+
+    case "voice.audio.stop":
+      if (!state.audioPlaying && state.voice.state !== "speaking") return state;
+      return {
+        ...state,
+        audioPlaying: false,
+        voice: state.voice.state === "speaking" ? { ...state.voice, state: "idle" } : state.voice,
       };
 
     case "voice.transcript":

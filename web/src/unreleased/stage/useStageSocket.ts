@@ -2,6 +2,7 @@ import { useCallback, useEffect, useReducer, useRef } from "react";
 
 import { createInitialStageState, stageReducer, type StageState } from "./stageReducer";
 import { type ClientMessage, type ServerMessage, STAGE_WS_PATH } from "./types";
+import type { AudioPlaybackEvent } from "./voice/useVoice";
 
 export type VoiceAudioMessage = Extract<ServerMessage, { type: "voice.audio" }>;
 export type AudioListener = (msg: VoiceAudioMessage) => void;
@@ -23,6 +24,7 @@ export interface StageSocket {
   subscribeAudio: (cb: AudioListener) => () => void;
   setStackOpen: (open: boolean) => void;
   clearError: () => void;
+  notifyAudioPlayback: (event: AudioPlaybackEvent) => void;
 }
 
 export const RECONNECT_BASE_MS = 500;
@@ -106,6 +108,12 @@ export function useStageSocket(options: UseStageSocketOptions = {}): StageSocket
 
   const clearError = useCallback(() => {
     dispatch({ type: "clear.error" });
+  }, []);
+
+  const notifyAudioPlayback = useCallback((event: AudioPlaybackEvent) => {
+    if (event === "start") dispatch({ type: "voice.audio.start" });
+    else if (event === "drain") dispatch({ type: "voice.audio.drain" });
+    else dispatch({ type: "voice.audio.stop" });
   }, []);
 
   useEffect(() => {
@@ -235,5 +243,5 @@ export function useStageSocket(options: UseStageSocketOptions = {}): StageSocket
     };
   }, [WebSocketImpl, url, clearTimer]);
 
-  return { state, send, sendBinary, subscribeAudio, setStackOpen, clearError };
+  return { state, send, sendBinary, subscribeAudio, setStackOpen, clearError, notifyAudioPlayback };
 }

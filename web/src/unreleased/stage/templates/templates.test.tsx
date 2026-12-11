@@ -165,6 +165,52 @@ describe("DeepDiveReader", () => {
     fireEvent.click(screen.getByRole("button", { name: /Pin Okazaki as basecamp/i }));
     expect(onAction).toHaveBeenLastCalledWith({ action: "unpin", anchor: null });
   });
+
+  it("renders consecutive '- ' lines as a <ul> list, splits paragraphs on blank lines, and escapes HTML", () => {
+    const readerWithBullets = {
+      ...kyotoReaderScreen,
+      payload: {
+        ...kyotoReaderScreen.payload,
+        sections: [
+          {
+            anchor_ref: "#1",
+            heading: "Walkable before 8 am",
+            summary: "Early highlights",
+            body: [
+              "Start along the canal:",
+              "- Nanzen-ji grounds (Always open)",
+              "- Philosopher's Path (<script>alert(1)</script>)",
+              "",
+              "Bring coins for <b>shrines</b>.",
+            ].join("\n"),
+            default_open: true,
+          },
+        ],
+      },
+    };
+
+    const { container } = render(
+      <DeepDiveReader screen={readerWithBullets} targeted={EMPTY} changed={EMPTY} onAction={vi.fn()} />,
+    );
+
+    const body = container.querySelector(".stage-reader-body")!;
+    const paragraphs = body.querySelectorAll("p");
+    expect(paragraphs).toHaveLength(2);
+    expect(paragraphs[0]).toHaveTextContent("Start along the canal:");
+    expect(paragraphs[1]).toHaveTextContent("Bring coins for <b>shrines</b>.");
+
+    const lists = body.querySelectorAll("ul");
+    expect(lists).toHaveLength(1);
+    const items = within(lists[0]).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("Nanzen-ji grounds (Always open)");
+    expect(items[0].textContent).not.toMatch(/^-\s/);
+    expect(items[1]).toHaveTextContent("Philosopher's Path (<script>alert(1)</script>)");
+
+    // Raw HTML tags stay escaped as text nodes (no innerHTML).
+    expect(body.querySelector("script")).toBeNull();
+    expect(body.querySelector("b")).toBeNull();
+  });
 });
 
 describe("ItineraryTimeline", () => {

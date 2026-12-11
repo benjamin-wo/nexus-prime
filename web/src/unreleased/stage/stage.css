@@ -1,6 +1,11 @@
 /* Unreleased Stage page frame (DESIGN.md Paper tokens only). */
 
 .stage-page {
+  --stage-dock-height: 196px;
+  --stage-rail-height: 0px;
+  --stage-bottom-clearance: calc(
+    var(--stage-dock-height) + var(--stage-rail-height) + var(--space-6) + env(safe-area-inset-bottom, 0px)
+  );
   position: relative;
   display: flex;
   flex-direction: column;
@@ -10,6 +15,14 @@
   background-image: var(--grain);
   color: var(--text-primary);
   font-family: var(--font-ui);
+}
+
+.stage-page--has-rail {
+  --stage-rail-height: 148px;
+}
+
+.stage-page--rail-open {
+  --stage-rail-height: 240px;
 }
 
 /* Connection-lost and error banners */
@@ -71,7 +84,7 @@
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: var(--space-4) var(--space-6) 176px;
+  padding: var(--space-4) var(--space-6) var(--stage-bottom-clearance);
 }
 
 .stage-screen {
@@ -552,11 +565,20 @@
 }
 
 @media (max-width: 720px) {
+  .stage-page {
+    --stage-dock-height: 216px;
+  }
+  .stage-page--has-rail {
+    --stage-rail-height: 152px;
+  }
+  .stage-page--rail-open {
+    --stage-rail-height: 260px;
+  }
   .stage-crumbs {
     padding: var(--space-3) var(--space-4) var(--space-1);
   }
   .stage-main {
-    padding: var(--space-3) var(--space-4) 196px;
+    padding: var(--space-3) var(--space-4) var(--stage-bottom-clearance);
   }
   .stage-overlay-backdrop {
     padding: 0;

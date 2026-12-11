@@ -4,17 +4,21 @@ import { PcmPlayer, type VoiceAudioMessage } from "./pcmPlayer";
 import { isMicSupported, MicRecorder } from "./recorder";
 
 export type VoiceMode = "idle" | "hold" | "toggle";
+export type AudioPlaybackEvent = "start" | "drain" | "stop";
 
 export interface UseVoiceParams {
   send: (msg: ClientMessage) => void;
   sendBinary: (data: Blob | ArrayBuffer) => void;
   subscribeAudio: (cb: (msg: VoiceAudioMessage) => void) => () => void;
   voiceState: VoiceState;
+  /** Called when client PCM playback starts a turn, drains after `last=true`, or stops on barge-in. */
+  onAudioPlayback?: (event: AudioPlaybackEvent) => void;
 }
 
 export interface UseVoiceResult {
   mode: VoiceMode;
   level: number;
+  playing: boolean;
   start: (inputMode?: "hold" | "toggle") => Promise<void>;
   stop: () => Promise<void>;
   toggle: () => Promise<void>;
@@ -51,9 +55,11 @@ export function useVoice({
   sendBinary,
   subscribeAudio,
   voiceState,
+  onAudioPlayback,
 }: UseVoiceParams): UseVoiceResult {
   const [mode, setMode] = useState<VoiceMode>("idle");
   const [level, setLevel] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const [supported, setSupported] = useState<boolean>(() => isMicSupported());
   const [error, setError] = useState<string | null>(null);
 
@@ -63,6 +69,8 @@ export function useVoice({
   sendBinaryRef.current = sendBinary;
   const voiceStateRef = useRef(voiceState);
   voiceStateRef.current = voiceState;
+  const onAudioPlaybackRef = useRef(onAudioPlayback);
+  onAudioPlaybackRef.current = onAudioPlayback;
 
   const playerRef = useRef<PcmPlayer | null>(null);
   const recorderRef = useRef<MicRecorder | null>(null);
@@ -77,7 +85,16 @@ export function useVoice({
 
   const getPlayer = useCallback((): PcmPlayer => {
     if (!playerRef.current) {
-      playerRef.current = new PcmPlayer();
+      playerRef.current = new PcmPlayer({
+        onStart: () => {
+          if (!unmountedRef.current) setPlaying(true);
+          onAudioPlaybackRef.current?.("start");
+        },
+        onDrain: () => {
+          if (!unmountedRef.current) setPlaying(false);
+          onAudioPlaybackRef.current?.("drain");
+        },
+      });
     }
     return playerRef.current;
   }, []);
@@ -154,6 +171,8 @@ export function useVoice({
 
       if (player.isPlaying() || voiceStateRef.current === "speaking") {
         player.stop();
+        if (!unmountedRef.current) setPlaying(false);
+        onAudioPlaybackRef.current?.("stop");
         sendRef.current({ type: "voice.barge_in" });
       }
 
@@ -218,5 +237,5 @@ export function useVoice({
     await start("toggle");
   }, [start, stop]);
 
-  return { mode, level, start, stop, toggle, supported, error };
+  return { mode, level, playing, start, stop, toggle, supported, error };
 }

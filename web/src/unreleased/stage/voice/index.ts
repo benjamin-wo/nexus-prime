@@ -10,5 +10,11 @@ export {
   PREFERRED_MIME_TYPES,
   type MicRecorderOptions,
 } from "./recorder";
-export { useVoice, type UseVoiceParams, type UseVoiceResult, type VoiceMode } from "./useVoice";
+export {
+  useVoice,
+  type AudioPlaybackEvent,
+  type UseVoiceParams,
+  type UseVoiceResult,
+  type VoiceMode,
+} from "./useVoice";
 export { MicButton, type MicButtonProps, type MicVisualState } from "./MicButton";

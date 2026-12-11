@@ -357,6 +357,144 @@ describe("StagePage", () => {
     expect(backoffDelayMs(4, () => 0.5)).toBe(8000);
     expect(backoffDelayMs(10, () => 1)).toBe(8000);
   });
+
+  it("closes the keyboard drawer after a non-empty send and keeps it open on empty submit", () => {
+    render(<StagePage WebSocketImpl={FakeWebSocket as unknown as typeof WebSocket} />);
+    const ws = FakeWebSocket.instances[0];
+    act(() => ws.emitOpen());
+
+    const s1 = makeScreen("s1", "visual_moodboard", "Moodboard", "Kyoto Areas");
+    act(() => ws.emitMessage({ type: "stage.sync", active: s1, recent: [] }));
+
+    const toggleBtn = screen.getByRole("button", { name: "Toggle keyboard input" });
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+
+    // Empty and whitespace-only submissions keep the drawer open and send nothing.
+    const input = screen.getByRole("textbox", { name: "Message Nexus" });
+    fireEvent.submit(input.closest("form")!);
+    expect(screen.getByRole("textbox", { name: "Message Nexus" })).toBeInTheDocument();
+    expect(ws.sentJson()).toEqual([]);
+
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.submit(input.closest("form")!);
+    expect(screen.getByRole("textbox", { name: "Message Nexus" })).toBeInTheDocument();
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+    expect(ws.sentJson()).toEqual([]);
+
+    // Non-empty submit sends voice.text, clears draft, and closes the drawer.
+    fireEvent.change(input, { target: { value: "Show Okazaki" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(ws.sentJson()).toEqual([{ type: "voice.text", text: "Show Okazaki" }]);
+    expect(screen.queryByRole("textbox", { name: "Message Nexus" })).toBeNull();
+    expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("keeps the voice pill in Speaking until the last PCM chunk drains, unless a newer active server status arrives", () => {
+    const sources: Array<{ onended: (() => void) | null; stop: () => void }> = [];
+    class FakeAudioContext {
+      currentTime = 0;
+      state = "running";
+      destination = {};
+      resume = vi.fn(async () => undefined);
+      close = vi.fn(async () => undefined);
+      createBuffer(_ch: number, len: number, sampleRate: number) {
+        const data = new Float32Array(len);
+        return { duration: len / sampleRate, copyToChannel: (src: Float32Array) => data.set(src), getChannelData: () => data };
+      }
+      createBufferSource() {
+        const src = {
+          buffer: null,
+          onended: null as (() => void) | null,
+          connect: vi.fn(),
+          disconnect: vi.fn(),
+          start: vi.fn(),
+          stop: vi.fn(),
+        };
+        sources.push(src);
+        return src;
+      }
+    }
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+
+    try {
+      const { container } = render(<StagePage WebSocketImpl={FakeWebSocket as unknown as typeof WebSocket} />);
+      const ws = FakeWebSocket.instances[0];
+      act(() => ws.emitOpen());
+
+      const pill = container.querySelector(".stage-voice-pill")!;
+      expect(pill).toHaveAttribute("data-voice-state", "idle");
+
+      // Server flickers speaking -> idle immediately while audio frames are still playing.
+      act(() => {
+        ws.emitMessage({ type: "voice.status", state: "speaking", pill: null });
+        ws.emitMessage({
+          type: "voice.audio",
+          turn_id: "turn-1",
+          seq: 0,
+          sample_rate: 24000,
+          pcm_b64: btoa("\x00\x40\x00\x40"),
+          last: false,
+        });
+        ws.emitMessage({ type: "voice.status", state: "idle", pill: null });
+      });
+
+      expect(pill).toHaveAttribute("data-voice-state", "speaking");
+      expect(pill).toHaveTextContent("Speaking");
+
+      // Chunk 0 ends before last=true arrives -> still Speaking.
+      act(() => {
+        sources[0].onended?.();
+      });
+      expect(pill).toHaveAttribute("data-voice-state", "speaking");
+
+      // Final chunk (last=true) arrives and plays -> still Speaking until it ends.
+      act(() => {
+        ws.emitMessage({
+          type: "voice.audio",
+          turn_id: "turn-1",
+          seq: 1,
+          sample_rate: 24000,
+          pcm_b64: btoa("\x00\x40\x00\x40"),
+          last: true,
+        });
+      });
+      expect(pill).toHaveAttribute("data-voice-state", "speaking");
+
+      act(() => {
+        sources[1].onended?.();
+      });
+      expect(pill).toHaveAttribute("data-voice-state", "idle");
+      expect(pill).toHaveTextContent("Ready");
+
+      // Newer thinking status overrides active audio immediately, and drain does not clobber it.
+      act(() => {
+        ws.emitMessage({
+          type: "voice.audio",
+          turn_id: "turn-2",
+          seq: 0,
+          sample_rate: 24000,
+          pcm_b64: btoa("\x00\x40\x00\x40"),
+          last: true,
+        });
+      });
+      expect(pill).toHaveAttribute("data-voice-state", "speaking");
+
+      act(() => {
+        ws.emitMessage({ type: "voice.status", state: "thinking", pill: "Checking routes" });
+      });
+      expect(pill).toHaveAttribute("data-voice-state", "thinking");
+      expect(pill).toHaveTextContent("Thinking");
+
+      act(() => {
+        sources[2].onended?.();
+      });
+      expect(pill).toHaveAttribute("data-voice-state", "thinking");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("/unreleased/stage route in App", () => {
