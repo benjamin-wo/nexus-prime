@@ -137,6 +137,7 @@ CHANGE_COLUMNS: dict[str, tuple[str, ...]] = {
     "trip_paid_by_others": ("created_at", "settled_at"),
     "trip_reminders": ("sent_at",),
     "trip_shares": ("created_at",),
+    "user_features": ("set_at",),
     "user_identities": ("created_at",),
     "routines": ("created_at", "updated_at"),
     "training_plans": ("updated_at",),

@@ -60,9 +60,20 @@ class FakeLedger:
         return self._users.get(user_id)
 
 
+class FakeFeatures:
+    """``user_features`` in a dict: (user, feature) to on or off."""
+
+    def __init__(self) -> None:
+        self.rows: dict[tuple[UserId, str], bool] = {}
+
+    async def get(self, user_id: UserId, feature: str) -> bool | None:
+        return self.rows.get((user_id, feature))
+
+
 class FakeUow:
-    def __init__(self, ledger: FakeLedger) -> None:
+    def __init__(self, ledger: FakeLedger, features: FakeFeatures) -> None:
         self.ledger = ledger
+        self.features = features
 
     async def __aenter__(self) -> "FakeUow":
         return self
@@ -82,6 +93,10 @@ class World:
             for t, u in who.items()
         }
         ledger = FakeLedger(sessions, {u.id: u for u in who.values()})
+        # The Stage is switched on for these people; guests never get that far.
+        self.features = FakeFeatures()
+        for user in (self.ann, self.ben, self.demo):
+            self.features.rows[(user.id, "stage")] = True
         self.store = InMemoryStageStore()
         self.broadcaster = InMemoryBroadcaster()
         self.app = FastAPI()
@@ -91,7 +106,7 @@ class World:
         self.app.state.web = WebRuntime(
             settings=settings,
             origin=ORIGIN,
-            uow=lambda: cast(Any, FakeUow(ledger)),
+            uow=lambda: cast(Any, FakeUow(ledger, self.features)),
             service=cast(Any, None),
             clock=lambda: NOW,
             bot_username=cast(Any, None),
@@ -142,6 +157,36 @@ def test_without_a_session_the_socket_closes_4401() -> None:
     world = World()
     assert refused(world.client(None)) == 4401
     assert refused(world.client("not-a-session")) == 4401
+
+
+def test_a_signed_in_user_without_the_feature_closes_4404() -> None:
+    world = World()
+    del world.features.rows[(world.ann.id, "stage")]  # no row at all
+    assert refused(world.client()) == 4404
+    world.features.rows[(world.ann.id, "stage")] = False  # a row turned off
+    assert refused(world.client()) == 4404
+    # Someone else's switch does not help, and theirs still works.
+    with world.client(BEN_TOKEN).websocket_connect(WS, headers={"origin": ORIGIN}) as ws:
+        assert ws.receive_json()["type"] == "stage.sync"
+
+
+def test_the_sign_in_check_comes_before_the_feature_check() -> None:
+    world = World()
+    assert refused(world.client(None)) == 4401  # 4401, not 4404, for a stranger
+
+
+def test_the_global_flag_is_the_kill_switch_whatever_the_rows_say() -> None:
+    world = World(enabled=False)  # every row is on
+    assert refused(world.client()) == 4404
+    assert refused(world.client(BEN_TOKEN)) == 4404
+
+
+def test_the_http_routes_are_404_for_a_user_without_the_feature() -> None:
+    world = World()
+    world.features.rows[(world.ben.id, "stage")] = False
+    assert world.client(ANN_TOKEN).get("/api/unreleased/stage/recent").status_code == 200
+    assert world.client(BEN_TOKEN).get("/api/unreleased/stage/recent").status_code == 404
+    assert world.client(None).get("/api/unreleased/stage/recent").status_code == 401
 
 
 def test_a_guest_is_refused_like_everywhere_else() -> None:

@@ -743,6 +743,14 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
             dwell_ms=900,
             created_at=now,
         )
+        await add(
+            t["user_features"],
+            user_id=user,
+            feature="stage",
+            enabled=True,
+            set_by="seed",
+            set_at=now,
+        )
         # The other person: a member of this trip who changed it, and the invite they used.
         invite = uid()
         await add(

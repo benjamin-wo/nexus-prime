@@ -13,6 +13,7 @@ from nexus.application import access, erasure, ops
 from nexus.application import demo as demo_cases
 from nexus.application import device_signin as device_cases
 from nexus.application import whereabouts as whereabouts_cases
+from nexus.application.features import STAGE, feature_on
 from nexus.application.users import RegisterUser
 from nexus.channels.web.security import (
     COOKIE,
@@ -115,12 +116,22 @@ async def _open_session(
     )
 
 
+async def _stage_enabled(web: WebRuntime, user: User) -> bool:
+    """The Stage is on for this user (the global flag and their own switch, ADR 0007)."""
+    return await feature_on(web.uow(), web.settings.stage_demo_enabled, user.id, STAGE)
+
+
 @router.post("/auth/telegram")
 async def login(body: LoginIn, request: Request, response: Response, web: Runtime) -> MeOut:
     check_origin(request, web)
     logged_in = await _log_in(web, body.telegram, body.invite, body.trip_invite)
     set_session_cookie(response, web, logged_in.token, lifetime=logged_in.session.span)
-    return me_out(logged_in.user, logged_in.session.csrf_token, logged_in.joined_trip)
+    return me_out(
+        logged_in.user,
+        logged_in.session.csrf_token,
+        logged_in.joined_trip,
+        stage_enabled=await _stage_enabled(web, logged_in.user),
+    )
 
 
 class WebAppLoginIn(Model):
@@ -146,7 +157,12 @@ async def login_webapp(
     set_session_cookie(
         response, web, logged_in.token, embedded=True, lifetime=logged_in.session.span
     )
-    return me_out(logged_in.user, logged_in.session.csrf_token, logged_in.joined_trip)
+    return me_out(
+        logged_in.user,
+        logged_in.session.csrf_token,
+        logged_in.joined_trip,
+        stage_enabled=await _stage_enabled(web, logged_in.user),
+    )
 
 
 @router.get("/auth/telegram/callback", include_in_schema=False)
@@ -268,7 +284,12 @@ async def logout(auth: TripAuth, response: Response, web: Runtime) -> None:
 @router.get("/me")
 async def me(auth: TripAuth, web: Runtime) -> MeOut:
     usage = await web.demo.usage(auth.user.id) if auth.user.is_demo and web.demo else None
-    return me_out(auth.user, auth.session.csrf_token, demo=usage)
+    return me_out(
+        auth.user,
+        auth.session.csrf_token,
+        demo=usage,
+        stage_enabled=await _stage_enabled(web, auth.user),
+    )
 
 
 class DemoOut(Model):

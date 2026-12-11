@@ -1,9 +1,11 @@
 """HTTP and WebSocket surface of the unreleased Stage demo (``/api/unreleased/stage``).
 
 Off unless ``STAGE_DEMO_ENABLED`` (the WebSocket closes 4404 before it is accepted, the HTTP
-routes answer 404). The socket is signed in by the web app's own session cookie (the same
-session lookup the HTTP routes use), and the browser's ``Origin`` must be ours: a cookie is
-sent to a WebSocket from any site, so the origin is the CSRF check.
+routes answer 404), and then only for users who have the ``stage`` feature on (``feature_on``,
+ADR 0007): anyone else gets the same 4404 and 404 as when it is off. The socket is signed in
+by the web app's own session cookie (the same session lookup the HTTP routes use), and the
+browser's ``Origin`` must be ours: a cookie is sent to a WebSocket from any site, so the
+origin is the CSRF check.
 
 Close codes: 4401 not signed in, 4403 wrong origin or a guest, 4404 off, 4408 silent for too
 long. One ``StageController`` per socket (``app.state.stage_controllers``, set with
@@ -26,8 +28,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from nexus.application.access import resolve_session
+from nexus.application.clock import utcnow
+from nexus.application.features import STAGE, feature_on, seed_owner_feature
 from nexus.channels.web.security import COOKIE, Auth, WebRuntime
 from nexus.domain.ledger import Role, UserId
+from nexus.infra.db.uow import SqlUnitOfWork
 from nexus.settings import Settings
 from nexus.unreleased.stage.broadcaster import PostgresBroadcaster, StageBroadcaster
 from nexus.unreleased.stage.ports import ControllerFactory, Emit, StageController, StageStore
@@ -59,6 +64,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not _enabled(app) or engine is None:
         yield
         return
+    try:  # the owner has the Stage from the first start; a row they changed is left alone
+        await seed_owner_feature(
+            SqlUnitOfWork(engine), app.state.settings.admin_telegram_chat_id, STAGE, now=utcnow()
+        )
+    except Exception:
+        log.exception("stage demo: could not seed the owner's switch")
     store = PgStageStore(engine)
     broadcaster = PostgresBroadcaster(engine, store)
     await broadcaster.start()
@@ -102,6 +113,11 @@ def install_controllers(app: FastAPI, factory: ControllerFactory) -> None:
 def _enabled(app: FastAPI) -> bool:
     settings: Settings | None = getattr(app.state, "settings", None)
     return bool(settings and settings.stage_demo_enabled)
+
+
+async def _allowed(app: FastAPI, web: WebRuntime, user_id: UserId) -> bool:
+    """The Stage is on for this user: the global flag (the kill switch) and their own row."""
+    return await feature_on(web.uow(), _enabled(app), user_id, STAGE)
 
 
 def _store(app: FastAPI) -> StageStore | None:
@@ -261,6 +277,9 @@ async def stage_socket(websocket: WebSocket, last_screen_id: str | None = None) 
     if user_id is None:
         await websocket.close(code=CLOSE_UNAUTHORIZED)
         return
+    if not await _allowed(app, web, user_id):  # signed in, but not switched on for them
+        await websocket.close(code=CLOSE_OFF)
+        return
 
     await websocket.accept()
     connection = StageConnection(websocket)
@@ -298,11 +317,13 @@ async def stage_socket(websocket: WebSocket, last_screen_id: str | None = None) 
 # --- HTTP ---------------------------------------------------------------------------------
 
 
-def _on(request: Request) -> StageStore:
-    """The store, or 404 while the demo is off. Checked after the session, so a stranger gets
-    the same 401 here as anywhere."""
-    store = _store(request.app)
-    if not _enabled(request.app) or store is None:
+async def _on(request: Request, user_id: UserId) -> StageStore:
+    """The store, or 404 while the demo is off or off for this user. Checked after the
+    session, so a stranger gets the same 401 here as anywhere."""
+    app = request.app
+    store = _store(app)
+    web: WebRuntime | None = getattr(app.state, "web", None)
+    if store is None or web is None or not await _allowed(app, web, user_id):
         raise HTTPException(status_code=404)
     return store
 
@@ -311,7 +332,7 @@ def _on(request: Request) -> StageStore:
 async def recent(
     request: Request, auth: Auth, limit: Annotated[int, Query(ge=1, le=50)] = 15
 ) -> list[StageSummary]:
-    return await _on(request).recent(auth.user.id, limit)
+    return await (await _on(request, auth.user.id)).recent(auth.user.id, limit)
 
 
 class PinBody(BaseModel):
@@ -321,5 +342,6 @@ class PinBody(BaseModel):
 
 @router.post("/{screen_id}/pin", status_code=204)
 async def pin(request: Request, screen_id: str, body: PinBody, auth: Auth) -> None:
-    if not await _on(request).set_pinned(auth.user.id, screen_id, body.pinned):
+    store = await _on(request, auth.user.id)
+    if not await store.set_pinned(auth.user.id, screen_id, body.pinned):
         raise HTTPException(status_code=404, detail="no such screen")

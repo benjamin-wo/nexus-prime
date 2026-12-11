@@ -198,6 +198,7 @@ const WHEN = new Intl.DateTimeFormat(undefined, {
 export function ChatDrawer({
   ask,
   demo,
+  stage,
   restoreScroll,
   onOpenView,
   onClose,
@@ -205,6 +206,7 @@ export function ChatDrawer({
 }: {
   ask?: string; // a question asked on Home, sent as soon as the chat opens
   demo?: Demo | null; // in the public demo: how many messages are left
+  stage?: boolean; // the Stage is switched on for this person (`me.stage_enabled`): the header offers it
   restoreScroll?: number; // coming back from a card's page: the list scrolls to where it was
   onOpenView?: OpenView; // a card's Open; without it the chat navigates itself
   onClose: () => void;
@@ -486,6 +488,20 @@ export function ChatDrawer({
           <span className="caption" role="status">
             {messagesLeft(demo.messages_left)}
           </span>
+        )}
+        {stage && (
+          <ButtonLink
+            variant="text"
+            size="sm"
+            href="/unreleased/stage"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("/unreleased/stage");
+              if (phone) onClose();
+            }}
+          >
+            Stage
+          </ButtonLink>
         )}
         <Button
           variant="text"
