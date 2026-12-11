@@ -23,6 +23,7 @@ from nexus.unreleased.stage.controller import Transcriber, make_controller_facto
 from nexus.unreleased.stage.ops import Speaker
 from nexus.unreleased.stage.ports import ControllerFactory, Emit
 from nexus.unreleased.stage.trip_saver import UowTripSaver
+from nexus.unreleased.stage.trips_source import UowTripSource
 from nexus.unreleased.stage.voice import (
     FillerCache,
     GeminiTts,
@@ -77,9 +78,10 @@ async def stage_controllers(
         places = web.places if web else None
         routes = web.routes if web else None
         ideas = web.ideas if web else None
+        trips = UowTripSource(web.uow) if web else None
         factory = make_controller_factory(
             brain_factory=make_brain_factory(
-                _model(settings), make_sources(places, routes, ideas), routes
+                _model(settings), make_sources(places, routes, ideas, trips), routes
             ),
             transcriber=transcriber,
             trip_saver=UowTripSaver(web.uow, clock=web.clock) if web else None,

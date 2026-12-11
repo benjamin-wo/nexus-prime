@@ -251,3 +251,36 @@ async def test_itinerary_check_capability_runs_feasibility() -> None:
     assert len(issues) == 1
     assert issues[0].kind == "transit_gap"
     assert issues[0].suggested_start == "12:15"
+
+
+def test_only_the_itinerary_is_editable_and_money_and_health_stay_read_only() -> None:
+    """ADR 0007 decision 3: edits are for plans. No finance, investment or health view can
+    declare an edit, anchors (and so a way to point at a figure to change it), a check, or
+    a place on the Stage."""
+    editable = {kind for kind, spec in CATALOG.items() if spec.capabilities.editable}
+    assert editable == {ViewKind.ITINERARY}
+
+    read_only = ("finance.", "invest.", "health.")
+    guarded = [kind for kind in CATALOG if kind.value.startswith(read_only)]
+    assert set(guarded) >= {
+        ViewKind.MONTH_OUTLOOK,
+        ViewKind.TRANSACTIONS,
+        ViewKind.AFFORDABILITY,
+        ViewKind.PORTFOLIO,
+        ViewKind.TODAY,
+        ViewKind.RECORDS,
+    }
+    for kind in guarded:
+        caps = CATALOG[kind].capabilities
+        assert caps.editable == (), kind
+        assert caps.anchors is None, kind
+        assert caps.checks == (), kind
+        assert caps.surfaces == frozenset({Surface.CARD}), kind
+        assert caps.payload is None and caps.template is None, kind
+        assert not on_surface(CATALOG[kind], Surface.STAGE), kind
+    # Whatever may be edited or anchored is a Stage view of travel, nothing else.
+    assert all(
+        kind.value.startswith("travel.")
+        for kind, spec in CATALOG.items()
+        if spec.capabilities.editable or spec.capabilities.anchors
+    )

@@ -4,6 +4,9 @@ Each helper changes the Stage only through ``StageOps``, so a spoken "undo" and 
 behave identically.
 """
 
+from typing import Any
+
+from nexus.agent.stage_views import anchors_for_template
 from nexus.unreleased.stage.builders import find_area
 from nexus.unreleased.stage.fixtures import AREAS_BY_ID
 from nexus.unreleased.stage.ops import StageOps
@@ -60,6 +63,16 @@ def sync_slot_anchors(anchors: list[VoiceAnchor], days: list[ItineraryDay]) -> l
     return synced
 
 
+def open_day_anchors(anchors: list[VoiceAnchor], payload: dict[str, Any]) -> list[VoiceAnchor]:
+    """``anchors`` with the stops of the payload's open day: what "#2", "lunch" or a stop's
+    name point at."""
+    slots = [
+        VoiceAnchor(ref=a.ref, entity_type="slot", entity_id=a.entity_id, label=a.label)
+        for a in anchors_for_template("itinerary_timeline", payload)
+    ]
+    return [a for a in anchors if a.entity_type != "slot"] + slots
+
+
 async def undo_screen(ops: StageOps, screen: StageScreen) -> bool:
     """Restore the screen's previous version. False (and a pill) when there is nothing to undo."""
     previous = ops.undo.pop(screen.screen_id)
@@ -79,7 +92,10 @@ async def undo_screen(ops: StageOps, screen: StageScreen) -> bool:
             else before.active_day
         )
         payload = before.model_copy(update={"active_day": active_day})
-        restored = restored.model_copy(update={"payload": payload.model_dump(mode="json")})
+        dumped = payload.model_dump(mode="json")
+        restored = restored.model_copy(
+            update={"payload": dumped, "anchors": open_day_anchors(restored.anchors, dumped)}
+        )
     await ops.patch(restored, refs, undoable=False)
     return True
 
@@ -91,7 +107,10 @@ async def switch_day(ops: StageOps, screen: StageScreen, day_key: object) -> boo
     if not isinstance(day_key, str) or day_key not in keys:
         return False
     payload = itinerary.model_copy(update={"active_day": day_key}).model_dump(mode="json")
-    await ops.patch(screen.model_copy(update={"payload": payload}), [], undoable=False)
+    anchors = open_day_anchors(screen.anchors, payload)
+    await ops.patch(
+        screen.model_copy(update={"payload": payload, "anchors": anchors}), [], undoable=False
+    )
     await ops.nav(
         "switch_tab",
         day_key,
@@ -158,3 +177,35 @@ async def pin_area(ops: StageOps, slug: str, active: StageScreen | None = None) 
     if reader is not None:
         await pin_screen(ops, reader, pinned=True)
     ops.basecamp = area.name
+
+
+def meal_anchors(screen: StageScreen | None) -> list[VoiceAnchor]:
+    """The open day's meal stops, for "lunch": none unless ``screen`` is an itinerary."""
+    if screen is None or screen.template != "itinerary_timeline":
+        return []
+    itinerary = ItineraryTimelinePayload.model_validate(screen.payload)
+    day = next((d for d in itinerary.days if d.key == itinerary.active_day), None)
+    if day is None:
+        return []
+    return [
+        VoiceAnchor(ref=s.anchor_ref, entity_type="slot", entity_id=s.slot_id, label=s.title)
+        for s in day.slots
+        if s.kind == "meal"
+    ]
+
+
+def describe_stops(screen: StageScreen | None, refs: list[str]) -> str:
+    """A spoken line about the stops ``refs`` point at on the open day, from the screen."""
+    if screen is None or screen.template != "itinerary_timeline":
+        return ""
+    itinerary = ItineraryTimelinePayload.model_validate(screen.payload)
+    day = next((d for d in itinerary.days if d.key == itinerary.active_day), None)
+    if day is None:
+        return ""
+    lines = [
+        f"{s.title} is at {s.start} for {s.duration_min} minutes."
+        for ref in refs[:2]
+        for s in day.slots
+        if s.anchor_ref == ref
+    ]
+    return " ".join(lines)

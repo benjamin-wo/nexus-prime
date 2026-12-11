@@ -62,7 +62,16 @@ export interface DeepDiveReaderPayload {
   pinned: boolean;
 }
 
-export type SlotKind = "sight" | "meal" | "cafe" | "reset" | "walk" | "shopping";
+export type SlotKind =
+  | "sight"
+  | "meal"
+  | "cafe"
+  | "reset"
+  | "walk"
+  | "shopping"
+  | "stay"
+  | "flight"
+  | "train";
 export interface ItinerarySlot {
   slot_id: string;
   anchor_ref: string;
@@ -97,6 +106,8 @@ export interface ItineraryTimelinePayload {
   days: ItineraryDay[];
   active_day: string;
   issues: FeasibilityIssue[];
+  /** The user's trip this screen was opened from; saving always makes a new trip. */
+  source_trip?: string | null;
 }
 
 export interface PayloadByTemplate {

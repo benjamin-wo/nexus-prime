@@ -39,6 +39,7 @@ from nexus.unreleased.stage.schemas import (
 from nexus.unreleased.stage.undo import UndoLog
 
 SELECTION_TTL_S = 60.0
+DEFAULT_SAVE_TITLE = "Kyoto draft"
 CHIP_MAX = 48
 
 _NUMBER_WORDS = {
@@ -64,6 +65,10 @@ _NUMBER_WORDS = {
     "tenth": 10,
 }
 _REF_RE = re.compile(r"(?:number|no\.?|option|item|area|day|stop)?\s*#?\s*([a-z0-9]+)")
+_ORDINAL_RE = re.compile(
+    r"(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last"
+    r"|\d{1,2}(?:st|nd|rd|th))\s+(?:stop|one|place|item|slot|spot)"
+)
 
 
 class Speaker(Protocol):
@@ -159,11 +164,29 @@ def parse_ref(ref: str) -> int | None:
     return _NUMBER_WORDS.get(token)
 
 
+def ordinal_ref(text: str) -> str | None:
+    """ "the second stop" -> "2", "the last one" -> "last", "3rd place" -> "3"; else None."""
+    found = _ORDINAL_RE.fullmatch(text.strip().casefold())
+    if found is None:
+        return None
+    word = found.group(1)
+    if word == "last":
+        return word
+    number = parse_ref(word) if word.isalpha() else int(word[:-2])
+    return None if number is None else str(number)
+
+
 def match_anchor(anchors: list[VoiceAnchor], ref: str) -> VoiceAnchor | None:
-    """Deterministic anchor lookup: ref number first, then label (exact, then unique partial)."""
+    """Deterministic anchor lookup: ref number first (also "the second stop", "the last
+    one"), then label (exact, then unique partial)."""
     text = ref.strip().casefold()
     if not text:
         return None
+    ordinal = ordinal_ref(text)
+    if ordinal == "last":
+        return anchors[-1] if anchors else None
+    if ordinal is not None:
+        text = f"#{ordinal}"
     for anchor in anchors:
         if anchor.ref.casefold() == text:
             return anchor
@@ -419,17 +442,36 @@ class StageOps:
         newest = max(found, key=lambda s: s.created_at)
         return await self.store.get(self.user_id, newest.screen_id)
 
-    async def offer_save(self, title: str) -> str | None:
-        """Open the save-draft confirm sheet for the active itinerary; None if there is none."""
+    async def _itinerary_to_save(self) -> StageScreen | None:
         screen = await self.active()
         if screen is None or screen.template != "itinerary_timeline":
             screen = await self._latest_itinerary()
+        return screen
+
+    async def save_title(self, title: str) -> str:
+        """The name to save under: ``title``, or for the default one on a screen opened from
+        the user's own trip, "<destination> (Stage plan)"."""
+        screen = await self._itinerary_to_save()
+        if screen is not None and title == DEFAULT_SAVE_TITLE:
+            itinerary = ItineraryTimelinePayload.model_validate(screen.payload)
+            if itinerary.source_trip is not None:
+                return f"{itinerary.city} (Stage plan)"
+        return title
+
+    async def offer_save(self, title: str) -> str | None:
+        """Open the save-draft confirm sheet for the active itinerary; None if there is none.
+
+        Confirming always makes a new trip; a trip the screen was opened from is not changed.
+        """
+        screen = await self._itinerary_to_save()
         if screen is None:
             await self.say("There's no itinerary to save yet.")
             return None
         itinerary = ItineraryTimelinePayload.model_validate(screen.payload)
         stops = sum(len(day.slots) for day in itinerary.days)
         lines = [f"{day.label}: {len(day.slots)} stops" for day in itinerary.days]
+        if itinerary.source_trip is not None:
+            lines.insert(0, f"Saved as a new trip. Your {itinerary.city} trip stays as it is.")
         if itinerary.days:
             first = itinerary.days[0]
             lines += [f"{slot.start}  {slot.title}" for slot in first.slots]

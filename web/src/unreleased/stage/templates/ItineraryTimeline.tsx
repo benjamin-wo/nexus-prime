@@ -30,6 +30,9 @@ const KIND_META: Record<SlotKind, { label: string; icon: IconName }> = {
   reset: { label: "Reset", icon: "clock" },
   walk: { label: "Walk", icon: "walk" },
   shopping: { label: "Shopping", icon: "suitcase" },
+  stay: { label: "Stay", icon: "stay" },
+  flight: { label: "Flight", icon: "flight" },
+  train: { label: "Train", icon: "train" },
 };
 
 const TRANSIT_META: Record<NonNullable<ItinerarySlot["transit_mode"]>, { label: string; icon: IconName }> = {
