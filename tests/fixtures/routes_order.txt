@@ -251,3 +251,5 @@ GET /api/ops/report
 GET /api/ops/costs
 POST /api/ops/tickets
 GET /api/views/{kind}
+GET /api/unreleased/stage/recent
+POST /api/unreleased/stage/{screen_id}/pin

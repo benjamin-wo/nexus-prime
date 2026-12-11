@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     # reply. Off unless VIEWS_ENABLED=true: no tool, no prompt rule, no frames, nothing stored. ---
     views_enabled: bool = False
 
+    # --- Stage demo (unreleased/stage): the voice-first co-planning page and its socket,
+    # ``/api/unreleased/stage``. Off unless STAGE_DEMO_ENABLED=true: no routes answer, no
+    # store or broadcaster starts. ---
+    stage_demo_enabled: bool = False
+
     # --- Health -> Gym: where exercise images are served from. The default is the
     # free-exercise-db repository at the commit the catalogue was built from (its README
     # allows this); point it at your own host or bucket once the images are copied there. ---

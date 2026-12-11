@@ -96,6 +96,8 @@ NOT_EXPORTED: dict[str, str] = {
     "transaction_sources": "internal keys that stop an imported item being imported twice",
     "budget_alerts": "internal markers that an alert was already sent",
     "trip_reminders": "internal markers that a reminder was already sent",
+    "stage_screens": "screens of the unreleased Stage demo: demo data, not part of the product",
+    "stage_events": "what you glanced at or dismissed on the unreleased Stage demo: demo data",
     "serp_searches": "how many live fare and price searches you ran each day: a count for "
     "the daily limit, never what was searched for",
 }

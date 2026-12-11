@@ -4,6 +4,7 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import Connection
 
+from nexus.infra.db import stage_tables  # noqa: F401  (adds the Stage demo's tables to metadata)
 from nexus.infra.db.engine import make_engine
 from nexus.infra.db.tables import CHECKPOINT_TABLES, metadata
 from nexus.settings import get_settings
