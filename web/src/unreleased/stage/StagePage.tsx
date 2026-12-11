@@ -6,6 +6,7 @@ import { type TemplateProps, TEMPLATES } from "./templates";
 import type { ActionKind, StageScreen, StageSummary, TemplateId, VoiceState } from "./types";
 import { type StageSocket, useStageSocket, type WebSocketConstructor } from "./useStageSocket";
 import { StageMic } from "./voice/StageMic";
+import type { AudioPlaybackEvent } from "./voice/useVoice";
 
 export interface MicSlotProps {
   voiceState: VoiceState;
@@ -13,6 +14,7 @@ export interface MicSlotProps {
   send: StageSocket["send"];
   sendBinary: StageSocket["sendBinary"];
   subscribeAudio: StageSocket["subscribeAudio"];
+  onAudioPlayback?: (event: AudioPlaybackEvent) => void;
 }
 
 export interface StagePageProps {
@@ -51,7 +53,7 @@ function ActiveTemplate({
 }
 
 export function StagePage({ renderMic, WebSocketImpl }: StagePageProps) {
-  const { state, send, sendBinary, subscribeAudio, setStackOpen, clearError } = useStageSocket({
+  const { state, send, sendBinary, subscribeAudio, setStackOpen, clearError, notifyAudioPlayback } = useStageSocket({
     WebSocketImpl,
   });
 
@@ -117,6 +119,7 @@ export function StagePage({ renderMic, WebSocketImpl }: StagePageProps) {
       if (!text) return;
       send({ type: "voice.text", text });
       setDraft("");
+      setKeyboardOpen(false);
     },
     [draft, send],
   );
@@ -142,6 +145,7 @@ export function StagePage({ renderMic, WebSocketImpl }: StagePageProps) {
       send,
       sendBinary,
       subscribeAudio,
+      onAudioPlayback: notifyAudioPlayback,
     })
   ) : (
     <StageMic
@@ -150,11 +154,19 @@ export function StagePage({ renderMic, WebSocketImpl }: StagePageProps) {
       send={send}
       sendBinary={sendBinary}
       subscribeAudio={subscribeAudio}
+      onAudioPlayback={notifyAudioPlayback}
     />
   );
 
+  const pageClass =
+    sortedRecent.length > 0
+      ? state.stackOpen
+        ? "stage-page stage-page--has-rail stage-page--rail-open"
+        : "stage-page stage-page--has-rail"
+      : "stage-page";
+
   return (
-    <div className="stage-page">
+    <div className={pageClass}>
       {!state.connected && (
         <div className="stage-banner stage-banner--warning" role="status">
           Connection lost — reconnecting…

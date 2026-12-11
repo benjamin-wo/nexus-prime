@@ -562,12 +562,24 @@
   color: var(--text-secondary);
 }
 
-.stage-reader-body p {
+.stage-reader-body p,
+.stage-reader-body ul {
   margin: 0;
 }
 
-.stage-reader-body p + p {
+.stage-reader-body > * + * {
   margin-top: var(--space-2);
+}
+
+.stage-reader-list {
+  padding-left: var(--space-5);
+  list-style: disc;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.stage-reader-list li {
+  padding-left: var(--space-1);
 }
 
 /* --- ItineraryTimeline ------------------------------------------------------------------ */

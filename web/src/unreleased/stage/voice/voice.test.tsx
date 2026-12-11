@@ -282,6 +282,37 @@ describe("PcmPlayer", () => {
     expect(ctx.sources[2].startedAt).toBeCloseTo(2.05, 6);
     expect(player.isPlaying()).toBe(true);
   });
+
+  it("fires onStart on first audio frame and waits for last=true before firing onIdle/onDrain (including empty last sentinel)", () => {
+    const onStart = vi.fn();
+    const onIdle = vi.fn();
+    const onDrain = vi.fn();
+    const player = new PcmPlayer({ onStart, onIdle, onDrain });
+
+    // Chunk 0 (last=false) starts playback and finishes before chunk 1 arrives.
+    player.enqueue(makeAudioMsg("turn-1", 0, 2400, { last: false }));
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart).toHaveBeenCalledWith("turn-1");
+
+    const ctx = audioContexts[0];
+    ctx.sources[0].finish();
+    expect(player.isPlaying()).toBe(true);
+    expect(onIdle).not.toHaveBeenCalled();
+    expect(onDrain).not.toHaveBeenCalled();
+
+    // Empty last=true sentinel drains the already-finished turn immediately.
+    player.enqueue({
+      type: "voice.audio",
+      turn_id: "turn-1",
+      seq: 1,
+      sample_rate: 24000,
+      pcm_b64: "",
+      last: true,
+    });
+    expect(player.isPlaying()).toBe(false);
+    expect(onIdle).toHaveBeenCalledTimes(1);
+    expect(onDrain).toHaveBeenCalledTimes(1);
+  });
 });
 
 // --- 2. MicRecorder tests ---
@@ -352,6 +383,7 @@ describe("MicRecorder", () => {
 describe("useVoice", () => {
   function setupHook(initialVoiceState: VoiceState = "idle") {
     const events: string[] = [];
+    const playbackEvents: string[] = [];
     const sent: ClientMessage[] = [];
     const binaries: (Blob | ArrayBuffer)[] = [];
     let audioCb: ((msg: VoiceAudioMessage) => void) | null = null;
@@ -370,20 +402,25 @@ describe("useVoice", () => {
         audioCb = null;
       };
     });
+    const onAudioPlayback = vi.fn((ev: string) => {
+      playbackEvents.push(ev);
+    });
 
     const hook = renderHook(
       ({ voiceState }: { voiceState: VoiceState }) =>
-        useVoice({ send, sendBinary, subscribeAudio, voiceState }),
+        useVoice({ send, sendBinary, subscribeAudio, voiceState, onAudioPlayback }),
       { initialProps: { voiceState: initialVoiceState } },
     );
 
     return {
       hook,
       events,
+      playbackEvents,
       sent,
       binaries,
       send,
       sendBinary,
+      onAudioPlayback,
       emitAudio: (msg: VoiceAudioMessage) => audioCb?.(msg),
     };
   }
@@ -496,6 +533,44 @@ describe("useVoice", () => {
     expect(hook.result.current.mode).toBe("idle");
     expect(sent).toEqual([]);
   });
+
+  it("reports playback start, drain after last=true, and stop on barge-in", async () => {
+    const { hook, playbackEvents, emitAudio } = setupHook("idle");
+
+    expect(hook.result.current.playing).toBe(false);
+
+    act(() => {
+      emitAudio(makeAudioMsg("turn-a", 0, 2400, { last: false }));
+      emitAudio(makeAudioMsg("turn-a", 1, 2400, { last: true }));
+    });
+    expect(hook.result.current.playing).toBe(true);
+    expect(playbackEvents).toEqual(["start"]);
+
+    const ctx = audioContexts[0];
+    act(() => {
+      ctx.sources[0].finish();
+    });
+    expect(hook.result.current.playing).toBe(true);
+    expect(playbackEvents).toEqual(["start"]);
+
+    act(() => {
+      ctx.sources[1].finish();
+    });
+    expect(hook.result.current.playing).toBe(false);
+    expect(playbackEvents).toEqual(["start", "drain"]);
+
+    // Barge-in emits stop immediately.
+    act(() => {
+      emitAudio(makeAudioMsg("turn-b", 0, 2400, { last: false }));
+    });
+    expect(hook.result.current.playing).toBe(true);
+
+    await act(async () => {
+      await hook.result.current.start();
+    });
+    expect(hook.result.current.playing).toBe(false);
+    expect(playbackEvents).toEqual(["start", "drain", "start", "stop"]);
+  });
 });
 
 // --- 4. MicButton component tests ---
@@ -505,6 +580,7 @@ describe("MicButton", () => {
     return {
       mode: "idle",
       level: 0,
+      playing: false,
       start: vi.fn(async () => undefined),
       stop: vi.fn(async () => undefined),
       toggle: vi.fn(async () => undefined),

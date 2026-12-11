@@ -3,8 +3,12 @@ import type { ServerMessage } from "../types";
 export type VoiceAudioMessage = Extract<ServerMessage, { type: "voice.audio" }>;
 
 export interface PcmPlayerOptions {
-  /** Called once the last scheduled buffer finishes playing naturally. */
+  /** Called on the first playable audio frame of a turn. */
+  onStart?: (turnId: string) => void;
+  /** Called once the last scheduled buffer of a turn finishes playing naturally (after `last=true`). */
   onIdle?: () => void;
+  /** Alias for `onIdle`: called once the turn's last chunk (`last=true`) finishes playing. */
+  onDrain?: () => void;
 }
 
 const IDLE_LEAD_TIME_SEC = 0.05;
@@ -50,16 +54,30 @@ export class PcmPlayer {
   private activeSources = new Set<AudioBufferSourceNode>();
   private nextStartTime = 0;
   private currentTurnId: string | null = null;
+  private lastChunkReceived = false;
+  private turnSpeaking = false;
   private droppedTurns = new Set<string>();
   private generation = 0;
+  private onStartCallback?: (turnId: string) => void;
   private onIdleCallback?: () => void;
+  private onDrainCallback?: () => void;
 
   constructor(options: PcmPlayerOptions = {}) {
+    this.onStartCallback = options.onStart;
     this.onIdleCallback = options.onIdle;
+    this.onDrainCallback = options.onDrain;
+  }
+
+  setOnStart(cb: ((turnId: string) => void) | undefined): void {
+    this.onStartCallback = cb;
   }
 
   setOnIdle(cb: (() => void) | undefined): void {
     this.onIdleCallback = cb;
+  }
+
+  setOnDrain(cb: (() => void) | undefined): void {
+    this.onDrainCallback = cb;
   }
 
   /** Create or resume the shared AudioContext (call on first user gesture). */
@@ -87,17 +105,62 @@ export class PcmPlayer {
     }
   }
 
+  private stopActiveSources(): void {
+    this.generation += 1;
+    for (const source of this.activeSources) {
+      source.onended = null;
+      try {
+        source.stop();
+      } catch {
+        // Already stopped or never started.
+      }
+      try {
+        source.disconnect();
+      } catch {
+        // Already disconnected.
+      }
+    }
+    this.activeSources.clear();
+    this.nextStartTime = 0;
+  }
+
+  private finishTurn(): void {
+    this.turnSpeaking = false;
+    this.currentTurnId = null;
+    this.lastChunkReceived = false;
+    this.nextStartTime = 0;
+    this.onIdleCallback?.();
+    this.onDrainCallback?.();
+  }
+
   enqueue(msg: VoiceAudioMessage): void {
     if (this.droppedTurns.has(msg.turn_id)) return;
 
     if (this.currentTurnId !== null && this.currentTurnId !== msg.turn_id) {
-      // A newer turn has started; drop any late frames from the previous turn.
+      // A newer turn has started; drop any late frames from the previous turn and stop its sources.
       this.markTurnDropped(this.currentTurnId);
+      this.stopActiveSources();
+      this.turnSpeaking = false;
+      this.lastChunkReceived = false;
     }
     this.currentTurnId = msg.turn_id;
 
+    if (msg.last) {
+      this.lastChunkReceived = true;
+    }
+
     const samples = decodePcm16Base64(msg.pcm_b64);
-    if (samples.length === 0) return;
+    if (samples.length === 0) {
+      if (this.lastChunkReceived && this.activeSources.size === 0) {
+        if (this.turnSpeaking) {
+          this.finishTurn();
+        } else {
+          this.currentTurnId = null;
+          this.lastChunkReceived = false;
+        }
+      }
+      return;
+    }
 
     const ctx = this.unlock();
     if (!ctx) return;
@@ -129,11 +192,18 @@ export class PcmPlayer {
       this.activeSources.delete(source);
       if (this.activeSources.size === 0) {
         this.nextStartTime = 0;
-        this.onIdleCallback?.();
+        if (this.lastChunkReceived) {
+          this.finishTurn();
+        }
       }
     };
 
     source.start(startTime);
+
+    if (!this.turnSpeaking) {
+      this.turnSpeaking = true;
+      this.onStartCallback?.(msg.turn_id);
+    }
   }
 
   /** Immediately stop all scheduled sources and drop the current turn. */
@@ -142,26 +212,13 @@ export class PcmPlayer {
       this.markTurnDropped(this.currentTurnId);
       this.currentTurnId = null;
     }
-    this.generation += 1;
-    for (const source of this.activeSources) {
-      source.onended = null;
-      try {
-        source.stop();
-      } catch {
-        // Already stopped or never started.
-      }
-      try {
-        source.disconnect();
-      } catch {
-        // Already disconnected.
-      }
-    }
-    this.activeSources.clear();
-    this.nextStartTime = 0;
+    this.lastChunkReceived = false;
+    this.turnSpeaking = false;
+    this.stopActiveSources();
   }
 
   isPlaying(): boolean {
-    return this.activeSources.size > 0;
+    return this.activeSources.size > 0 || this.turnSpeaking;
   }
 
   dispose(): void {
