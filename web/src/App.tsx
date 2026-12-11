@@ -334,7 +334,7 @@ function Cockpit({ me }: { me: Me }) {
           }}
         />
       )}
-      {chat && <ChatDrawer ask={chat.ask} restoreScroll={chat.restoreScroll} onOpenView={openView} demo={me.demo} onClose={closeChat} onChanged={changed} />}
+      {chat && <ChatDrawer ask={chat.ask} restoreScroll={chat.restoreScroll} onOpenView={openView} demo={me.demo} stage={me.stage_enabled} onClose={closeChat} onChanged={changed} />}
       {saved && (
         <Toast
           message={savedMessage(saved.tx, saved.fresh)}
