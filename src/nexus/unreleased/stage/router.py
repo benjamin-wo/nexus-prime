@@ -103,7 +103,8 @@ def parse_add(text: str) -> AddArgs | None:
     words = [
         w for w in re.findall(r"[\w'\u2019-]+", words_text) if w.casefold() not in _FILLER_WORDS
     ]
-    title = " ".join(words).strip().capitalize() or "Break"
+    joined = " ".join(words).strip()
+    title = joined[:1].upper() + joined[1:] or "Break"
     folded = title.casefold()
     kind: SlotKind = next((k for names, k in _KINDS if any(n in folded for n in names)), "sight")
     return AddArgs(title=title, start=start, duration_min=min(max(minutes, 5), 600), kind=kind)

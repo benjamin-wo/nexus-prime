@@ -473,7 +473,8 @@ class StageTools:
         await ops.patch(patched, changed_refs([day], [checked]), undoable=True)
 
         titles = {s.slot_id: s.title for s in checked.slots}
-        spoken = (" and ".join(notes)).capitalize() + "."
+        joined = " and ".join(notes)
+        spoken = joined[:1].upper() + joined[1:] + "."  # keep the stops' own capitals
         if issues:
             first = issues[0]
             fix = (
