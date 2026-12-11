@@ -44,6 +44,7 @@ from nexus.unreleased.stage.schemas import (
     TextTurnMsg,
     TranscriptMsg,
 )
+from nexus.unreleased.stage.wiring import stage_controllers
 
 log = logging.getLogger(__name__)
 
@@ -64,7 +65,12 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.stage_store = store
     app.state.stage_broadcaster = broadcaster
     try:
-        yield
+        if getattr(app.state, "stage_controllers", None) is not None:  # a test installed its own
+            yield
+            return
+        async with stage_controllers(app.state.settings, getattr(app.state, "web", None)) as f:
+            install_controllers(app, f)
+            yield
     finally:
         await broadcaster.stop()
 
