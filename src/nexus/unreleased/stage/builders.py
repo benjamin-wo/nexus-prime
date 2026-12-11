@@ -648,12 +648,14 @@ class _DayTemplate:
 _DAY_OKAZAKI_STORYBOARD = _DayTemplate(
     theme="Okazaki & Higashiyama",
     stops=(
-        _SlotSpec("nanzenji", "08:00"),
-        _SlotSpec("keage_incline", "09:15"),
-        _SlotSpec("blue_bottle_nanzenji", "10:00"),
-        _SlotSpec("heian_shrine", "10:45"),
+        # Timed for the demo's co-edit beat: moving Kiyomizu-dera above the 12:00 lunch makes
+        # it run late, and the feasibility check offers the one-tap shift to 12:45.
+        _SlotSpec("nanzenji", "07:30", duration_override=45),
+        _SlotSpec("keage_incline", "08:25", duration_override=30),
+        _SlotSpec("blue_bottle_nanzenji", "09:00"),
+        _SlotSpec("heian_shrine", "09:45", duration_override=45),
         _SlotSpec("okazaki_lunch", "12:00", fixed_start=True),
-        _SlotSpec("kiyomizu_dera", "14:00"),
+        _SlotSpec("kiyomizu_dera", "13:35", duration_override=75),
     ),
 )
 

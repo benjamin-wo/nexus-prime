@@ -322,7 +322,7 @@ async def test_day_plan_day_1_from_okazaki_matches_storyboard() -> None:
     assert day.date == "2026-03-25"
     assert len(day.slots) == 6
     assert [s.anchor_ref for s in day.slots] == ["#1", "#2", "#3", "#4", "#5", "#6"]
-    assert [s.start for s in day.slots] == ["08:00", "09:15", "10:00", "10:45", "12:00", "14:00"]
+    assert [s.start for s in day.slots] == ["07:30", "08:25", "09:00", "09:45", "12:00", "13:35"]
     assert [s.kind for s in day.slots] == ["sight", "walk", "cafe", "sight", "meal", "sight"]
 
     assert day.slots[0].title == "Nanzen-ji"

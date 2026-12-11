@@ -281,14 +281,15 @@ def move_slot(day: ItineraryDay, slot_id: str, new_index: int) -> ItineraryDay:
 
 
 def apply_fix(day: ItineraryDay, slot_id: str, new_start: str) -> ItineraryDay:
-    """Set ``slot_id``'s start time to ``new_start`` while leaving ``fixed_start`` unchanged."""
+    """Set ``slot_id``'s start time to ``new_start`` and pin it (``fixed_start``), so the
+    next reflow keeps the time the user chose instead of recomputing it."""
     normalized = _format_hhmm(_parse_hhmm(new_start))
     found = False
     updated: list[ItinerarySlot] = []
     for slot in day.slots:
         if slot.slot_id == slot_id:
             found = True
-            updated.append(slot.model_copy(update={"start": normalized}))
+            updated.append(slot.model_copy(update={"start": normalized, "fixed_start": True}))
         else:
             updated.append(slot)
     if not found:
