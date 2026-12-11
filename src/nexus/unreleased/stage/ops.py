@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
+from nexus.agent.stage_views import kind_for_template
 from nexus.domain.ledger import UserId
 from nexus.unreleased.stage.ports import Emit, StageStore
 from nexus.unreleased.stage.schemas import (
@@ -126,11 +127,13 @@ def new_screen(
     payload: dict[str, Any],
     *,
     pinned: bool = False,
+    kind: str | None = None,
 ) -> StageScreen:
     """A fresh screen with a generated id and timestamp; the payload is checked on ``push``."""
     return StageScreen(
         screen_id=_new_id("scr"),
         template=template,
+        kind=kind if kind is not None else kind_for_template(template),
         title=title,
         glasses_chip=chip[:CHIP_MAX],
         crumb=crumb,

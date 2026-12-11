@@ -380,7 +380,15 @@ async def test_recent_lists_the_users_screens_pinned_first() -> None:
     got = client.get("/api/unreleased/stage/recent")
     assert got.status_code == 200
     assert [s["screen_id"] for s in got.json()] == ["s1", "s3", "s2"]
-    assert set(got.json()[0]) == {"screen_id", "template", "title", "crumb", "pinned", "created_at"}
+    assert set(got.json()[0]) == {
+        "screen_id",
+        "template",
+        "kind",
+        "title",
+        "crumb",
+        "pinned",
+        "created_at",
+    }
     assert len(client.get("/api/unreleased/stage/recent?limit=1").json()) == 1
     assert client.get("/api/unreleased/stage/recent?limit=0").status_code == 422
 

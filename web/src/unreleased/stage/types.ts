@@ -109,6 +109,7 @@ export interface PayloadByTemplate {
 export interface StageScreen<T extends TemplateId = TemplateId> {
   screen_id: string;
   template: T;
+  kind?: string;
   title: string;
   glasses_chip: string;
   crumb: string;
@@ -121,6 +122,7 @@ export interface StageScreen<T extends TemplateId = TemplateId> {
 export interface StageSummary {
   screen_id: string;
   template: TemplateId;
+  kind?: string;
   title: string;
   crumb: string;
   pinned: boolean;

@@ -24,6 +24,7 @@ from nexus.agent.progress import TurnViews
 from nexus.agent.tools.core import ToolContext, ToolResult
 from nexus.agent.tools.fx import rates
 from nexus.agent.tools.helpers import parse_day
+from nexus.agent.view_capabilities import Surface, on_surface
 from nexus.agent.views import (
     CATALOG,
     Adjustment,
@@ -165,7 +166,7 @@ async def fetch(ctx: ToolContext, kind: ViewKind, p: Any) -> Any:
 
 def _spec(kind: ViewKind) -> ViewSpec:
     spec = CATALOG[kind]
-    if spec.status is not ViewStatus.LIVE:
+    if spec.status is not ViewStatus.LIVE or not on_surface(spec, Surface.CARD):
         raise InvalidInput(f"{kind.value} is not available yet")
     return spec
 
@@ -194,10 +195,16 @@ def check(view: str, raw: Mapping[str, object]) -> tuple[ViewKind, ViewParams]:
     """The view and its params, checked against the catalog. Raises ``InvalidInput`` saying
     what to fix: an unknown or planned view, or params that don't fit."""
     try:
-        kind = ViewKind(view)
+        kind: ViewKind | None = ViewKind(view)
     except ValueError:
-        live = ", ".join(k.value for k, s in CATALOG.items() if s.status is ViewStatus.LIVE)
-        raise InvalidInput(f"no view called {view!r}; use one of: {live}") from None
+        kind = None
+    if kind is None or not on_surface(CATALOG[kind], Surface.CARD):
+        live = ", ".join(
+            k.value
+            for k, s in CATALOG.items()
+            if s.status is ViewStatus.LIVE and on_surface(s, Surface.CARD)
+        )
+        raise InvalidInput(f"no view called {view!r}; use one of: {live}")
     spec = _spec(kind)
     try:
         return kind, spec.validate(raw)

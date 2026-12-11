@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Any, Protocol
 
+from nexus.agent.stage_views import anchors_for_template, kind_for_template
 from nexus.application.ideas import Ideas
 from nexus.application.routes import Leg
 from nexus.domain.ledger import UserId
@@ -87,6 +88,21 @@ class Built:
     anchors: list[VoiceAnchor]
     payload: dict[str, Any]
     spoken: str
+    kind: str | None = None
+
+
+def _anchors(template: TemplateId, payload: dict[str, Any]) -> list[VoiceAnchor]:
+    return [
+        VoiceAnchor.model_validate(
+            {
+                "ref": a.ref,
+                "entity_type": a.entity_type,
+                "entity_id": a.entity_id,
+                "label": a.label,
+            }
+        )
+        for a in anchors_for_template(template, payload)
+    ]
 
 
 type AreaRef = tuple[str, str] | str
@@ -309,7 +325,6 @@ async def areas_moodboard(src: Sources, city: str, wants: Sequence[str]) -> Buil
     )
 
     items: list[MoodboardItem] = []
-    anchors: list[VoiceAnchor] = []
     for idx, (area, live_place) in enumerate(zip(AREAS, live_places, strict=True), start=1):
         ref = f"#{idx}"
         pid = live_place.id if live_place and live_place.id else None
@@ -333,12 +348,12 @@ async def areas_moodboard(src: Sources, city: str, wants: Sequence[str]) -> Buil
                 lng=lng,
             )
         )
-        anchors.append(VoiceAnchor(ref=ref, entity_type="area", entity_id=area.id, label=area.name))
 
     payload = validate_payload(
         "visual_moodboard",
         VisualMoodboardPayload(layout="2x2", items=items).model_dump(mode="json"),
     )
+    anchors = _anchors("visual_moodboard", payload)
     names = ", ".join(a.name for a in AREAS[:-1]) + f", and {AREAS[-1].name}"
     spoken = f"Here are four {city_label} areas: {names}. Which two fit best for a basecamp?"
     return Built(
@@ -349,6 +364,7 @@ async def areas_moodboard(src: Sources, city: str, wants: Sequence[str]) -> Buil
         anchors=anchors,
         payload=payload,
         spoken=spoken,
+        kind=kind_for_template("visual_moodboard"),
     )
 
 
@@ -432,7 +448,6 @@ async def compare_areas(
     best_walks = _best_max(walk_counts)
 
     columns: list[ComparisonColumn] = []
-    anchors: list[VoiceAnchor] = []
     for idx, ((ref, area), live_place) in enumerate(zip(pairs, area_places, strict=True)):
         badge = "Calmest mornings" if idx == best_morning else None
         columns.append(
@@ -444,7 +459,6 @@ async def compare_areas(
                 badge=badge,
             )
         )
-        anchors.append(VoiceAnchor(ref=ref, entity_type="area", entity_id=area.id, label=area.name))
 
     metrics = [
         ComparisonMetric(
@@ -477,6 +491,7 @@ async def compare_areas(
         "side_by_side_comparison",
         SideBySideComparisonPayload(columns=columns, metrics=metrics).model_dump(mode="json"),
     )
+    anchors = _anchors("side_by_side_comparison", payload)
     title = " vs ".join(area.name for area in areas)
     summary_parts = [
         f"{area.name} ~{mins} min ({count} coffee)"
@@ -499,6 +514,7 @@ async def compare_areas(
         anchors=anchors,
         payload=payload,
         spoken=lead + tail,
+        kind=kind_for_template("side_by_side_comparison"),
     )
 
 
@@ -578,7 +594,6 @@ async def area_reader(src: Sources, area_id: str, question: str | None) -> Built
     )
 
     sections: list[ReaderSection] = []
-    anchors: list[VoiceAnchor] = []
     for idx, (slug, heading, summary, body) in enumerate(section_specs, start=1):
         ref = f"#{idx}"
         sections.append(
@@ -588,14 +603,6 @@ async def area_reader(src: Sources, area_id: str, question: str | None) -> Built
                 summary=summary,
                 body=body,
                 default_open=(slug == open_key),
-            )
-        )
-        anchors.append(
-            VoiceAnchor(
-                ref=ref,
-                entity_type="section",
-                entity_id=f"{area.id}:{slug}",
-                label=heading,
             )
         )
 
@@ -610,6 +617,7 @@ async def area_reader(src: Sources, area_id: str, question: str | None) -> Built
             pinned=False,
         ).model_dump(mode="json"),
     )
+    anchors = _anchors("deep_dive_reader", payload)
 
     if open_key == "before_8":
         w0, w1 = area.walkable_before_8[0].name, area.walkable_before_8[1].name
@@ -632,6 +640,7 @@ async def area_reader(src: Sources, area_id: str, question: str | None) -> Built
         anchors=anchors,
         payload=payload,
         spoken=spoken,
+        kind=kind_for_template("deep_dive_reader"),
     )
 
 
@@ -699,16 +708,6 @@ async def trip_plan(
     ]
 
     day_1 = itinerary_days[0]
-    anchors = [
-        VoiceAnchor(
-            ref=slot.anchor_ref,
-            entity_type="slot",
-            entity_id=slot.slot_id,
-            label=slot.title,
-        )
-        for slot in day_1.slots
-    ]
-
     payload = validate_payload(
         "itinerary_timeline",
         ItineraryTimelinePayload(
@@ -718,6 +717,7 @@ async def trip_plan(
             issues=[],
         ).model_dump(mode="json"),
     )
+    anchors = _anchors("itinerary_timeline", payload)
 
     unit = "day" if days == 1 else "days"
     rain_note = " with indoor rain backups" if rain_backup else ""
@@ -736,4 +736,5 @@ async def trip_plan(
         anchors=anchors,
         payload=payload,
         spoken=spoken,
+        kind=kind_for_template("itinerary_timeline"),
     )
