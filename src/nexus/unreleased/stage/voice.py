@@ -8,19 +8,30 @@ importing it. Audio bytes and user transcripts are never logged.
 import asyncio
 import base64
 import contextlib
+import json
 import logging
 import re
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Protocol
 
 import httpx
 
+from nexus.application import costs
+from nexus.application.acting import acting_as
 from nexus.application.ports import SpeechToText
 from nexus.application.speech import audio_format as _speech_audio_format
+from nexus.domain.ledger import UserId
 from nexus.unreleased.stage.ports import Emit
 from nexus.unreleased.stage.schemas import AudioMsg, ErrorMsg, VoiceStatusMsg
+from nexus.unreleased.stage.spend import (
+    STAGE_STT_FEATURE,
+    STAGE_TTS_FEATURE,
+    SpeechSpend,
+    is_capped,
+)
 
 log = logging.getLogger(__name__)
 
@@ -137,7 +148,8 @@ class OpenRouterTranscriber:
 
     async def transcribe(self, audio: bytes, mime: str) -> str:
         fmt = mime_to_audio_format(mime)
-        transcript = await self._speech.transcribe(audio, fmt, names=self._names)
+        with costs.scope(STAGE_STT_FEATURE):
+            transcript = await self._speech.transcribe(audio, fmt, names=self._names)
         return transcript.text.strip()
 
 
@@ -226,6 +238,49 @@ def _error_detail(response: httpx.Response) -> str:
     return response.reason_phrase
 
 
+def _tts_usage(response: httpx.Response, text: str) -> tuple[int, int, object]:
+    """Read (input_tokens, output_tokens, cost) from a TTS response.
+
+    Uses the provider response's usage/cost header or JSON field when present; otherwise
+    records zero cost with the character count in ``input_tokens``.
+    """
+    usage: dict[str, Any] = {}
+    for header in ("x-openrouter-usage", "x-usage"):
+        raw = response.headers.get(header)
+        if raw:
+            try:
+                parsed = json.loads(raw)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, dict):
+                usage = parsed
+                break
+    content_type = (response.headers.get("content-type") or "").lower()
+    if not usage and "json" in content_type:
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            raw_usage = data.get("usage")
+            usage = raw_usage if isinstance(raw_usage, dict) else data
+
+    cost: object = usage.get("cost")
+    if cost is None:
+        cost = usage.get("total_cost")
+    if cost is None:
+        for header in ("x-openrouter-cost", "x-usage-cost", "x-cost"):
+            val = response.headers.get(header)
+            if val is not None:
+                cost = val
+                break
+
+    raw_in = usage.get("input_tokens")
+    input_tokens = costs.to_count(raw_in) if raw_in is not None else len(text)
+    output_tokens = costs.to_count(usage.get("output_tokens"))
+    return input_tokens, output_tokens, cost if cost is not None else 0
+
+
 class GeminiTts:
     """OpenRouter ``/audio/speech`` client returning raw 16-bit LE mono PCM."""
 
@@ -273,6 +328,13 @@ class GeminiTts:
             )
             raise TtsError(msg, status=response.status_code, detail=detail)
         self.sample_rate = parse_pcm_rate(response.headers.get("content-type"))
+        input_tokens, output_tokens, cost = _tts_usage(response, text)
+        costs.record(
+            self._model,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost=cost,
+        )
         return response.content
 
 
@@ -301,7 +363,8 @@ class FillerCache:
 
     async def _warm_one(self, phrase: str) -> None:
         try:
-            pcm = await self._tts.synth(phrase)
+            with acting_as(None), costs.scope(STAGE_TTS_FEATURE, user=None):
+                pcm = await self._tts.synth(phrase)
         except Exception as exc:
             log.warning("stage filler warm failed for %r: %s", phrase, exc)
             return
@@ -336,17 +399,29 @@ class _Prepared:
 
 
 class StreamingSpeaker:
-    """Per-connection pipelined TTS speaker with barge-in and turn preemption."""
+    """Per-connection pipelined TTS speaker with barge-in and turn preemption.
+
+    Enforces an optional per-user daily TTS spend cap before synthesizing; when over the cap,
+    replies remain text-only (no audio frames and no error). Because costs are buffered before
+    being flushed to ``model_costs``, calls in flight can overshoot the cap.
+    """
 
     def __init__(
         self,
         emit: Emit,
         tts: TtsSynthesizer,
         fillers: FillerCache | None = None,
+        *,
+        user_id: UserId | None = None,
+        speech_spend: SpeechSpend | None = None,
+        daily_cap_usd: Decimal | None = None,
     ) -> None:
         self._emit = emit
         self._tts = tts
         self._fillers = fillers
+        self._user_id = user_id
+        self._speech_spend = speech_spend
+        self._daily_cap_usd = daily_cap_usd
         self._queue: deque[str] = deque()
         self._active_turn_id: str | None = None
         self._turn_seq: int = 0
@@ -392,6 +467,14 @@ class StreamingSpeaker:
                 self._active_turn_id = turn_id
                 self._turn_seq = 0
                 self._turn_error_emitted = False
+            else:
+                my_gen = self._gen
+            if await is_capped(
+                self._speech_spend, self._user_id, STAGE_TTS_FEATURE, self._daily_cap_usd
+            ):
+                return
+            if self._gen != my_gen:
+                return
             self._queue.extend(sentences)
             if self._worker is None or self._worker.done():
                 self._idle_event.clear()
@@ -437,7 +520,13 @@ class StreamingSpeaker:
                         task.exception()
 
     async def _synth(self, text: str) -> tuple[bytes, int]:
-        pcm = await self._tts.synth(text)
+        scope = (
+            costs.scope(STAGE_TTS_FEATURE, user=self._user_id)
+            if self._user_id is not None
+            else costs.scope(STAGE_TTS_FEATURE)
+        )
+        with scope:
+            pcm = await self._tts.synth(text)
         rate = getattr(self._tts, "sample_rate", DEFAULT_SAMPLE_RATE)
         return pcm, rate
 

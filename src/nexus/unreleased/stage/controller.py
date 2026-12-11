@@ -15,9 +15,11 @@ import contextlib
 import importlib
 import logging
 from collections.abc import Awaitable, Callable
+from decimal import Decimal
 from typing import Any, Literal, Protocol
 from uuid import uuid4
 
+from nexus.application import costs
 from nexus.domain.ledger import UserId
 from nexus.unreleased.stage.actions import (
     changed_refs,
@@ -50,6 +52,12 @@ from nexus.unreleased.stage.schemas import (
     TelemetryMsg,
     TemplateId,
     TextTurnMsg,
+)
+from nexus.unreleased.stage.spend import (
+    STAGE_STT_FEATURE,
+    STT_CAP_MESSAGE,
+    SpeechSpend,
+    is_capped,
 )
 from nexus.unreleased.stage.undo import UndoLog
 
@@ -141,6 +149,8 @@ class StageControllerImpl:
         trip_saver: TripSaver,
         speaker: Speaker,
         undo: UndoLog | None = None,
+        speech_spend: SpeechSpend | None = None,
+        stt_daily_cap_usd: Decimal | None = None,
     ) -> None:
         self._user_id = user_id
         self._store = store
@@ -149,6 +159,8 @@ class StageControllerImpl:
         self._leg_time = leg_time
         self._brain = brain
         self._transcriber = transcriber
+        self._speech_spend = speech_spend
+        self._stt_daily_cap_usd = stt_daily_cap_usd
         self.ops = StageOps(
             user_id, store, emit, publish, undo, speaker=speaker, trip_saver=trip_saver
         )
@@ -263,8 +275,20 @@ class StageControllerImpl:
         await self._start_turn(lambda turn_id: self._audio_turn(bytes(audio), mime, turn_id))
 
     async def _audio_turn(self, audio: bytes, mime: str, turn_id: str) -> None:
+        """Transcribe an utterance under ``stage.stt`` if the user is within their daily cap.
+
+        Because model costs are buffered before flushing to ``model_costs``, calls in flight
+        can overshoot the cap slightly.
+        """
+        if await is_capped(
+            self._speech_spend, self._user_id, STAGE_STT_FEATURE, self._stt_daily_cap_usd
+        ):
+            await self._error(STT_CAP_MESSAGE)
+            await self.ops.status("idle")
+            return
         await self.ops.status("transcribing")
-        text = (await self._transcriber.transcribe(audio, mime)).strip()
+        with costs.scope(STAGE_STT_FEATURE, user=self._user_id):
+            text = (await self._transcriber.transcribe(audio, mime)).strip()
         if not text:
             await self.ops.status("idle", "Didn't catch that")
             return
@@ -441,14 +465,16 @@ def make_controller_factory(
     transcriber: Transcriber | None = None,
     trip_saver: TripSaver | None = None,
     speaker: Speaker | None = None,
-    speaker_factory: Callable[[Emit], Speaker] | None = None,
+    speaker_factory: Callable[[UserId, Emit], Speaker] | None = None,
+    speech_spend: SpeechSpend | None = None,
+    stt_daily_cap_usd: Decimal | None = None,
 ) -> ControllerFactory:
     """A ``ControllerFactory`` with its collaborators injected.
 
     ``brain_factory`` (per user) and ``speaker_factory`` (per socket: the speaker streams audio
-    to that socket's ``emit``) take precedence over the shared ``brain`` and ``speaker``.
-    Defaults: feasibility module, ``OfflineBrain``, ``NoTranscriber``, an in-memory trip saver
-    and a no-op speaker.
+    to that socket's ``emit`` for ``user_id``) take precedence over the shared ``brain`` and
+    ``speaker``. Defaults: feasibility module, ``OfflineBrain``, ``NoTranscriber``, an
+    in-memory trip saver and a no-op speaker.
     """
     shared_itinerary: Itinerary = itinerary if itinerary is not None else FeasibilityItinerary()
     shared_transcriber: Transcriber = transcriber if transcriber is not None else NoTranscriber()
@@ -460,7 +486,7 @@ def make_controller_factory(
         else:
             the_brain = brain if brain is not None else OfflineBrain()
         if speaker_factory is not None:
-            the_speaker = speaker_factory(emit)
+            the_speaker = speaker_factory(user_id, emit)
         else:
             the_speaker = speaker if speaker is not None else NoopSpeaker()
         return StageControllerImpl(
@@ -474,6 +500,8 @@ def make_controller_factory(
             transcriber=shared_transcriber,
             trip_saver=shared_saver,
             speaker=the_speaker,
+            speech_spend=speech_spend,
+            stt_daily_cap_usd=stt_daily_cap_usd,
         )
 
     return factory

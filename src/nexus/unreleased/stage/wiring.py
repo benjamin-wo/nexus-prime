@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from langchain_core.language_models import BaseChatModel
 
+from nexus.domain.ledger import UserId
 from nexus.infra.http import timed_client
 from nexus.infra.llm.factory import LlmNotConfigured, build_chat_models
 from nexus.infra.speech.openrouter import OpenRouterSpeech
@@ -22,6 +23,7 @@ from nexus.unreleased.stage.brain import make_brain_factory, make_sources
 from nexus.unreleased.stage.controller import Transcriber, make_controller_factory
 from nexus.unreleased.stage.ops import Speaker
 from nexus.unreleased.stage.ports import ControllerFactory, Emit
+from nexus.unreleased.stage.spend import SpeechSpend
 from nexus.unreleased.stage.trip_saver import UowTripSaver
 from nexus.unreleased.stage.trips_source import UowTripSource
 from nexus.unreleased.stage.voice import (
@@ -47,7 +49,10 @@ def _model(settings: Settings) -> BaseChatModel | None:
 
 @asynccontextmanager
 async def stage_controllers(
-    settings: Settings, web: "WebRuntime | None"
+    settings: Settings,
+    web: "WebRuntime | None",
+    *,
+    speech_spend: SpeechSpend | None = None,
 ) -> AsyncIterator[ControllerFactory]:
     """The demo's controller factory, holding its HTTP client and filler warm-up for the
     app's lifetime."""
@@ -56,10 +61,12 @@ async def stage_controllers(
         transcriber: Transcriber | None = None
         speaker_factory = None
         warming: asyncio.Task[None] | None = None
+        stt_cap = None
         if key is not None:
             secret = key.get_secret_value()
             speech = OpenRouterSpeech(http, secret, settings.stt_model, settings.stt_fallback_model)
             transcriber = OpenRouterTranscriber(speech)
+            stt_cap = settings.stage_stt_daily_cap_usd
             tts = GeminiTts(
                 http,
                 secret,
@@ -68,10 +75,18 @@ async def stage_controllers(
                 settings.stage_tts_url,
             )
             fillers = FillerCache(tts)
-            warming = asyncio.create_task(_warm(fillers))
+            if settings.stage_tts_daily_cap_usd > 0:
+                warming = asyncio.create_task(_warm(fillers))
 
-            def speaker_factory(emit: Emit) -> Speaker:
-                return StreamingSpeaker(emit, tts, fillers)
+            def speaker_factory(user_id: UserId, emit: Emit) -> Speaker:
+                return StreamingSpeaker(
+                    emit,
+                    tts,
+                    fillers,
+                    user_id=user_id,
+                    speech_spend=speech_spend,
+                    daily_cap_usd=settings.stage_tts_daily_cap_usd,
+                )
         else:
             log.warning("stage demo: OPENROUTER_API_KEY not set; voice is off (text only)")
 
@@ -86,6 +101,8 @@ async def stage_controllers(
             transcriber=transcriber,
             trip_saver=UowTripSaver(web.uow, clock=web.clock) if web else None,
             speaker_factory=speaker_factory,
+            speech_spend=speech_spend,
+            stt_daily_cap_usd=stt_cap,
         )
         try:
             yield factory

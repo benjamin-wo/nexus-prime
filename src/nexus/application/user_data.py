@@ -78,6 +78,10 @@ AREAS: tuple[Area, ...] = (
     Area("features.json",
          "Which preview features are switched on or off for you, who set each and when.",
          ("user_features",)),
+    Area("stage.json",
+         "Your Stage screens (title, template, kind, pinned state and content) and what you "
+         "opened, glanced at or dismissed on the Stage.",
+         ("stage_screens", "stage_events")),
     Area("memories.json", "What Nexus remembers about you.", ("memories",)),
     Area("chat.json", "Your chat history and what you asked for that Nexus could not do.",
          ("chat_log", "capability_gaps")),
@@ -99,8 +103,6 @@ NOT_EXPORTED: dict[str, str] = {
     "transaction_sources": "internal keys that stop an imported item being imported twice",
     "budget_alerts": "internal markers that an alert was already sent",
     "trip_reminders": "internal markers that a reminder was already sent",
-    "stage_screens": "screens of the unreleased Stage demo: demo data, not part of the product",
-    "stage_events": "what you glanced at or dismissed on the unreleased Stage demo: demo data",
     "serp_searches": "how many live fare and price searches you ran each day: a count for "
     "the daily limit, never what was searched for",
 }
