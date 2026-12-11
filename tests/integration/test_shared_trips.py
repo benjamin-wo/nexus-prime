@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import pytest
 from alembic import command
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, APIWebSocketRoute
 from httpx import Response
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -903,8 +903,15 @@ def _guards(route: APIRoute) -> set[str]:
 def test_only_the_routes_a_guest_needs_let_a_guest_in() -> None:
     open_to_guests: set[tuple[str, str]] = set()
     unguarded: set[tuple[str, str]] = set()
+    sockets: set[str] = set()
     for router in ROUTERS:
         for route in router.routes:
+            if isinstance(route, APIWebSocketRoute):
+                # A WebSocket can't take ``Auth`` (it has no Request): the route signs the
+                # session in itself, and tests/unit/unreleased/test_stage_api.py shows it
+                # refuses a stranger (4401), a guest and another origin.
+                sockets.add(route.path)
+                continue
             assert isinstance(route, APIRoute)
             guards = _guards(route)
             for method in (route.methods or set()) - {"HEAD", "OPTIONS"}:
@@ -912,6 +919,7 @@ def test_only_the_routes_a_guest_needs_let_a_guest_in() -> None:
                     open_to_guests.add((method, route.path))
                 elif not guards:
                     unguarded.add((method, route.path))
+    assert sockets == {"/api/unreleased/stage/ws"}
     t = "/api/travel/trips/{trip_id}"
     assert open_to_guests == {
         ("GET", "/api/me"),

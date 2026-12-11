@@ -3115,6 +3115,32 @@
   "methods": [
    "GET"
   ],
+  "path": "/api/unreleased/stage/recent",
+  "endpoint": "recent",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "list",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/unreleased/stage/{screen_id}/pin",
+  "endpoint": "pin",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": null,
+  "status_code": 204
+ },
+ {
+  "methods": [
+   "GET"
+  ],
   "path": "/api/views/{kind}",
   "endpoint": "get_view",
   "dependencies": [

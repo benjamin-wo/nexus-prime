@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.elements import ColumnElement
 
 from nexus.domain.ledger import UserId
+from nexus.infra.db import stage_tables  # noqa: F401  (adds the Stage demo's tables to metadata)
 from nexus.infra.db.tables import demo_costs, jobs, metadata, model_costs, users
 
 # Columns that are tied to the user by something other than ``user_id``. Every other owned
@@ -106,6 +107,9 @@ ERASE_ORDER: tuple[str, ...] = (
     "routines",
     "trip_reminders",
     "serp_searches",
+    # The unreleased Stage demo: events, then the screens they point at.
+    "stage_events",
+    "stage_screens",
     # Sign-in state, then the invites the user made or used, then the user.
     "web_sessions",
     "login_links",
