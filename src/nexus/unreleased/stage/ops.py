@@ -6,11 +6,13 @@ it should be, and reaches every open socket the same way. The model never suppli
 it passes a spoken ref ("#2", "two", "Okazaki") and ``resolve`` returns the server-side anchor.
 """
 
+import asyncio
+import contextlib
 import re
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, runtime_checkable
 from uuid import uuid4
 
 from nexus.domain.ledger import UserId
@@ -69,6 +71,18 @@ class Speaker(Protocol):
     async def speak(self, text: str, turn_id: str) -> None: ...
 
     async def stop(self) -> None: ...
+
+
+@runtime_checkable
+class TurnAwareSpeaker(Protocol):
+    """A speaker that can keep "speaking" up across one turn's filler and reply."""
+
+    def hold(self, turn_id: str) -> None: ...
+
+    async def drain(self, turn_id: str) -> None: ...
+
+
+DRAIN_TIMEOUT_S = 120.0
 
 
 class NoopSpeaker:
@@ -343,6 +357,20 @@ class StageOps:
     async def stop_speaking(self) -> None:
         await self.speaker.stop()
 
+    def begin_turn(self, turn_id: str) -> None:
+        """Start a turn: tag its audio, and keep the speaker from going idle mid-turn."""
+        self.turn_id = turn_id
+        if isinstance(self.speaker, TurnAwareSpeaker):
+            self.speaker.hold(turn_id)
+
+    async def drain_speech(self) -> None:
+        """Wait until this turn's audio has all been sent (the last frame is out)."""
+        if not isinstance(self.speaker, TurnAwareSpeaker):
+            return
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(DRAIN_TIMEOUT_S):
+                await self.speaker.drain(self.turn_id)
+
     # --- confirm sheets ----------------------------------------------------------------
 
     async def overlay(
@@ -380,10 +408,20 @@ class StageOps:
     def has_pending_overlay(self, overlay_id: str) -> bool:
         return overlay_id in self._pending
 
+    async def _latest_itinerary(self) -> StageScreen | None:
+        """The most recent itinerary in recent screens, even when another screen is showing."""
+        found = [s for s in await self.recent() if s.template == "itinerary_timeline"]
+        if not found:
+            return None
+        newest = max(found, key=lambda s: s.created_at)
+        return await self.store.get(self.user_id, newest.screen_id)
+
     async def offer_save(self, title: str) -> str | None:
         """Open the save-draft confirm sheet for the active itinerary; None if there is none."""
         screen = await self.active()
         if screen is None or screen.template != "itinerary_timeline":
+            screen = await self._latest_itinerary()
+        if screen is None:
             await self.say("There's no itinerary to save yet.")
             return None
         itinerary = ItineraryTimelinePayload.model_validate(screen.payload)

@@ -109,6 +109,14 @@ def parse_add(text: str) -> AddArgs | None:
     return AddArgs(title=title, start=start, duration_min=min(max(minutes, 5), 600), kind=kind)
 
 
+def plan_args(text: str, today: date, *, rain_backup: bool) -> PlanTripArgs:
+    """plan_trip arguments from the words: "3 days", "late March" (default 4 days)."""
+    days_match = _DAYS_RE.search(text)
+    days = parse_ref(days_match.group(1).casefold()) if days_match is not None else None
+    start = late_march(today).isoformat() if "late march" in text.casefold() else None
+    return PlanTripArgs(days=min(days or 4, 7), rain_backup=rain_backup, start_date=start)
+
+
 class FallbackRouter:
     """Keyword rules over the storyboard's beats; ``run`` returns the line to speak."""
 
@@ -125,7 +133,7 @@ class FallbackRouter:
             title = normalise_title(fast.arg or "") if fast is not None else normalise_title("")
             return self._speech(await self._tools.save_draft(ops, SaveDraftArgs(title=title)))
         if kind == "edit":
-            return await self._edit(text, ops)
+            return await self._edit(text, ops) or NOT_UNDERSTOOD
         anchors = screen.anchors if screen is not None else []
         refs = find_refs(text, anchors, await ops.selected())
         if kind == "compare":
@@ -159,13 +167,23 @@ class FallbackRouter:
             ops.basecamp = AREAS_BY_ID[named].name
         if ops.basecamp is None:
             return "Which area should be your basecamp? Open one and tap Pin."
-        days_match = _DAYS_RE.search(text)
-        days = parse_ref(days_match.group(1).casefold()) if days_match is not None else None
-        start = late_march(self._today()).isoformat() if "late march" in text.casefold() else None
-        args = PlanTripArgs(days=days or 4, rain_backup=True, start_date=start)
+        args = plan_args(text, self._today(), rain_backup=True)
         return self._speech(await self._tools.plan_trip(ops, args))
 
-    async def _edit(self, text: str, ops: StageOps) -> str:
+    async def sure_edit(self, text: str, ops: StageOps) -> str | None:
+        """Run an edit whose every part is spelled out ("move X before lunch", "add ... at 3").
+
+        None, with nothing changed, when anything needs guessing (a pronoun, an unknown stop):
+        that one is left to the model.
+        """
+        screen = await ops.active()
+        if screen is None or screen.template != "itinerary_timeline":
+            return None
+        if detect_kind(text, screen.template) != "edit":
+            return None
+        return await self._edit(text, ops, sure=True)
+
+    async def _edit(self, text: str, ops: StageOps, *, sure: bool = False) -> str | None:
         screen = await ops.active()
         if screen is None or screen.template != "itinerary_timeline":
             return "There's no itinerary on screen to edit yet."
@@ -183,6 +201,8 @@ class FallbackRouter:
             before = moved.group("dir").casefold() in ("before", "above", "ahead of")
             slot_ref: str | None = what
             if what.casefold() in _PRONOUNS:
+                if sure:
+                    return None
                 slot_ref = selected_title
                 if slot_ref is None:
                     # No tap to go on: the stop right after the meal is the one being pulled up.
@@ -190,11 +210,19 @@ class FallbackRouter:
                     if meal is not None and meal + 1 < len(day.slots):
                         slot_ref = day.slots[meal + 1].title
             # A stop already right before the target stays put: the move is then a no-op.
+            if sure and (
+                slot_ref is None
+                or resolve_slot(day, slot_ref) is None
+                or resolve_slot(day, where) is None
+            ):
+                return None
             if slot_ref is not None:
                 move = MoveArgs(
                     slot=slot_ref, before=where if before else None, after=None if before else where
                 )
         add = parse_add(text)
+        if sure and add is not None and _DURATION_RE.search(text) is None:
+            return None  # no length spoken: let the model choose one
         remove: str | None = None
         removed = _REMOVE_RE.search(text)
         if removed is not None:
@@ -202,6 +230,10 @@ class FallbackRouter:
             remove = selected_title if what.casefold() in _PRONOUNS else what
             if remove is not None and resolve_slot(day, remove) is None:
                 remove = None
+                if sure:
+                    return None
+        if sure and move is None and add is None and remove is None:
+            return None
         if move is None and add is None and remove is None:
             return "What should I change? For example, move a stop before lunch."
         result = await self._tools.edit_day(

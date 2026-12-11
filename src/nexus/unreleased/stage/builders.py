@@ -23,6 +23,7 @@ from nexus.domain.places import Place, Point, metres_between
 from nexus.domain.routes import Mode
 from nexus.unreleased.stage.day_templates import BASECAMP_DAYS
 from nexus.unreleased.stage.fixtures import (
+    AREA_LANDMARKS,
     AREAS,
     AREAS_BY_ID,
     KYOTO_STATION_LAT,
@@ -109,6 +110,11 @@ def _chip(text: str) -> str:
 
 def _photo_url(place_id: str | None) -> str | None:
     return f"/api/travel/places/{place_id}/photo" if place_id else None
+
+
+def _place_photo_url(place: Place | None) -> str | None:
+    """The photo endpoint for a place, only when Places says it has a photo (else it 404s)."""
+    return _photo_url(place.id) if place is not None and place.id and place.photo else None
 
 
 def _fold(text: str) -> str:
@@ -213,7 +219,7 @@ async def _search_area_place(src: Sources, area: AreaFixture, city: str) -> Plac
     if src.places is None:
         return None
     found = await _live(
-        src.places.search(src.user_id, f"{area.name}, {city}"),
+        src.places.search(src.user_id, f"{AREA_LANDMARKS.get(area.id, area.name)}, {city}"),
         src.timeout_s,
         f"places.search:{area.id}",
     )
@@ -314,14 +320,13 @@ async def areas_moodboard(src: Sources, city: str, wants: Sequence[str]) -> Buil
                 if live_place.photo and live_place.photo.author
                 else "Google Maps"
             )
-        lat = live_place.location.lat if live_place and live_place.location else area.lat
-        lng = live_place.location.lng if live_place and live_place.location else area.lng
+        lat, lng = area.lat, area.lng
         items.append(
             MoodboardItem(
                 anchor_ref=ref,
                 title=area.name,
                 subtitle=_tailored_subtitle(area, wants),
-                image_url=_photo_url(pid),
+                image_url=_place_photo_url(live_place),
                 attribution=attribution,
                 place_id=pid,
                 lat=lat,
@@ -429,14 +434,13 @@ async def compare_areas(
     columns: list[ComparisonColumn] = []
     anchors: list[VoiceAnchor] = []
     for idx, ((ref, area), live_place) in enumerate(zip(pairs, area_places, strict=True)):
-        pid = live_place.id if live_place and live_place.id else None
         badge = "Calmest mornings" if idx == best_morning else None
         columns.append(
             ComparisonColumn(
                 anchor_ref=ref,
                 title=area.name,
                 subtitle=area.subtitle,
-                image_url=_photo_url(pid),
+                image_url=_place_photo_url(live_place),
                 badge=badge,
             )
         )
@@ -599,7 +603,7 @@ async def area_reader(src: Sources, area_id: str, question: str | None) -> Built
         "deep_dive_reader",
         DeepDiveReaderPayload(
             subtitle=area.subtitle,
-            image_url=_photo_url(pid),
+            image_url=_place_photo_url(live_place),
             source_label=SOURCE_LABEL,
             sections=sections,
             pin_label=f"Pin {area.name} as basecamp",

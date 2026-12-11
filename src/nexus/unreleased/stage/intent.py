@@ -49,6 +49,16 @@ _PLAN_RE = re.compile(
 )
 _RESEARCH_RE = re.compile(r"\bkyoto\b|\bareas?\b|\bneighbou?rhoods?\b|\bplan\b|\btrip\b")
 
+_BASE = r"base(?:\s?camp)?"
+_PIN_RE = re.compile(
+    r"\block(?:ed)?\b.*\bin\b|\bpin\b"
+    rf"|\b(?:make|use|set|take|choose)\b.*\bas\b.*\b{_BASE}\b"
+    rf"|\b(?:make|set)\b.*\b(?:the|our|my)\s+{_BASE}\b"
+)
+_PLAN_ASK_RE = re.compile(
+    r"\bsketch\b|\bitinerary\b|\bplan\b|\bday\s*(?:1|one)\b|\bdays\b|\brain\b"
+)
+
 _UNDO_RE = re.compile(r"\bundo\b")
 _BACK_RE = re.compile(r"\bgo back\b(?:\s+to)?(?P<what>.*)$", re.IGNORECASE)
 _SHOW_DAY_RE = re.compile(
@@ -90,6 +100,15 @@ class Intent:
     refs: list[str]
     pill: str
     filler: str
+
+
+@dataclass(frozen=True)
+class PinIntent:
+    """ "Lock Okazaki in and sketch Day 1 with a rain backup": pin, and maybe plan too."""
+
+    area: str | None  # the area named in the utterance, if any
+    plan: bool
+    rain_backup: bool
 
 
 @dataclass(frozen=True)
@@ -212,6 +231,18 @@ def parse_fast(text: str) -> FastPath | None:
     if _RECENT_RE.search(stripped):
         return FastPath("recent")
     return None
+
+
+def parse_pin(text: str) -> PinIntent | None:
+    """A request to pin the basecamp ("lock it in", "pin Okazaki", "use this as base")."""
+    t = text.casefold()
+    if _SAVE_RE.search(t) or _PIN_RE.search(t) is None:
+        return None
+    return PinIntent(
+        area=find_area(text),
+        plan=_PLAN_ASK_RE.search(t) is not None,
+        rain_backup="rain" in t,
+    )
 
 
 def normalise_title(raw: str, default: str = "Kyoto draft") -> str:

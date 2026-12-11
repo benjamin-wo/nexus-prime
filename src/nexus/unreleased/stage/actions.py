@@ -4,6 +4,8 @@ Each helper changes the Stage only through ``StageOps``, so a spoken "undo" and 
 behave identically.
 """
 
+from nexus.unreleased.stage.builders import find_area
+from nexus.unreleased.stage.fixtures import AREAS_BY_ID
 from nexus.unreleased.stage.ops import StageOps
 from nexus.unreleased.stage.schemas import (
     DeepDiveReaderPayload,
@@ -126,3 +128,33 @@ async def pin_screen(ops: StageOps, screen: StageScreen, *, pinned: bool) -> boo
             ops.basecamp = None
     await ops.patch(updated, [], undoable=False)
     return True
+
+
+def area_of_anchor(anchor: VoiceAnchor | None) -> str | None:
+    """The Kyoto area slug an area anchor stands for; None for anything else."""
+    if anchor is None or anchor.entity_type != "area":
+        return None
+    return anchor.entity_id if anchor.entity_id in AREAS_BY_ID else find_area(anchor.label)
+
+
+async def pin_area(ops: StageOps, slug: str, active: StageScreen | None = None) -> None:
+    """Pin ``slug`` as the basecamp, the way the reader's Pin toggle does.
+
+    The area's reader is pinned (the active one, else the latest one in recent) so its toggle
+    shows pinned; ``ops.basecamp`` is set either way.
+    """
+    area = AREAS_BY_ID[slug]
+    reader = active if active is not None else await ops.active()
+    if (
+        reader is None
+        or reader.template != "deep_dive_reader"
+        or (find_area(screen_subject(reader)) != slug)
+    ):
+        reader = None
+        for summary in await ops.recent():
+            if summary.template == "deep_dive_reader" and find_area(summary.title) == slug:
+                reader = await ops.store.get(ops.user_id, summary.screen_id)
+                break
+    if reader is not None:
+        await pin_screen(ops, reader, pinned=True)
+    ops.basecamp = area.name
