@@ -1,6 +1,6 @@
 # 0007. One view catalog, two surfaces: cards in the chat and the Stage
 
-- **Status:** Proposed
+- **Status:** Accepted for the internal cohort (owner only), 2026-12-12. Alpha and later cohorts are still proposed.
 - **Date:** 2026-12-12
 - **Builds on:** [ADR 0005](0005-prime-views.md) (the view catalog, `present`, figures from code, eval-first) and [ADR 0006](0006-spoken-canvas.md) (the spoken part).
 - **Amends:** ADR 0005 decision 3 ("views are read-only") for views that opt in to editing (decision 3 below). ADR 0006 decision 7 ("the canvas replaces the tabs") and decision 9 (spoken audio fetched per sentence over `POST /api/speech`), see decisions 2 and 5.
@@ -83,6 +83,59 @@ Nothing in this ADR may change what a current user sees, hears or stores until t
    - The brain's conversation history moves from process memory to Postgres, so it survives deploys and works with more than one server.
    - Telemetry records kinds, refs and timings, never params, transcripts or audio, as ADR 0005 and 0006 require.
 
+## Internal cohort: what was built (2026-12-12)
+
+Built on branch `adr7/internal` (from `demo/unreleased-stage`), local only. The owner has the Stage on real trips; every other user's web app, `/api/me` (apart from the new `stage_enabled: false`), chat, cards and Telegram replies are as before.
+
+- **Guardrail** (rule 1): `tests/unit/test_views_unchanged.py` snapshots every live ADR 0005 view (spec, params schema, captions, keys, summaries, the `view.show` frame), the `present` tool's schema and `PRESENT_RULE`, against `tests/unit/fixtures/views_golden.json` generated from main (`95d0141`). It passes on the branch and fails if a live view's text or shape changes.
+- **Per-user switch** (rule 2): migration `0088` adds `user_features` (row-level security as in 0056; exported and erased with the user). `application/features.py` `feature_on(uow, global_on, user, feature)`: the global flag off means off for everyone without reading the table; otherwise the user's row decides and no row means off. The owner (the user with the admin Telegram id) is seeded on at Stage startup with `ON CONFLICT DO NOTHING`, so a row the owner turned off stays off; an owner who signs up after startup is seeded at the next start. The Stage socket closes 4404 and its HTTP routes answer 404 for users without the switch. `GET /api/me` (and the two login responses, which return the same model) carry `stage_enabled`; `/api/config` is unchanged.
+- **Entry point** (open question answered by the owner): a "Stage" link in the chat drawer's header, drawn only when `stage_enabled` is true.
+- **One catalog** (decision 1): `agent/view_capabilities.py` (`Surface`, `Capabilities`: surfaces, anchors, editable, checks, payload, template; defaults are ADR 0005) and `agent/stage_views.py` register `travel.areas`, `travel.compare_areas`, `travel.area_notes` and `travel.itinerary` with `surfaces={stage}` and a new `ViewStatus.STAGE`. Every card path (`present`'s description and checks, `surfaced`, the views API) filters to card views, so the model's card choices are unchanged; `present` with a Stage view gets the same error as an unknown view. Stage payload validation and anchors read the catalog; screens carry an optional `kind`. Known debt: the catalog imports the payload models from `unreleased/stage/schemas.py`; they move under `agent/` before alpha.
+- **The itinerary on real data** (decisions 3, 4, 6): `trip_itinerary.py` builds the payload from a trip's dates, day labels and entries in `domain.itinerary` order (plans keep their real times and are pinned; untimed plans flow; hotels are a pinned 15:00 check-in; flights and trains show on departure and arrival days). Fast paths with no model call list and open the user's trips ("show my trips", "open my Osaka trip", "open trip 2") and switch days; the model gets `open_trip_itinerary` with trip names, never ids. Pointing ("#2", ordinals, stop names, meal words) resolves on the server; a turn that only points is answered from the screen with no model call, anything else still reaches the model. Edits change the screen (the draft) only, with undo and the feasibility check after each. Saving goes through the confirm sheet and always creates a **new** trip ("<destination> (Stage plan)") with the plans recreated through the Trips use cases; the original trip and its entries are only read, and a failed save removes what it made. Hotels, flights and trains are not copied into the new trip (copies would send their reminders twice) and nothing about money is copied. Only `travel.itinerary` declares `editable`; a test asserts no `finance.*`, `invest.*` or `health.*` view has edits, anchors, checks or the Stage surface.
+- **Costs and privacy** (rules 6 and 8): Stage speech-to-text and text-to-speech are recorded in `model_costs` as `stage.stt` and `stage.tts` for the signed-in user (filler warm-up under no user; cached fillers cost nothing). Daily per-user caps `STAGE_STT_DAILY_CAP_USD` and `STAGE_TTS_DAILY_CAP_USD` (default $1 each, 0 turns that direction off): over the speech-to-text cap voice pauses with a message and typing still works; over the text-to-speech cap replies are text only. Caps are soft: costs are buffered, so calls in flight can overshoot. Stage screens and events moved from `NOT_EXPORTED` into Export all my data (`stage.json`) and are still erased with the user.
+- **Kill switch** (rule 7): verified live. With `STAGE_DEMO_ENABLED=false` the owner's `stage_enabled` is false, the socket is refused, the routes answer 404 and the entry point is gone, while their `user_features` row stays on and the schema stays at 0088. Settings are read at startup, so the "reload" is restarting the API process with the changed variable; no migration is reversed.
+- **Migrations:** the Stage tables are `0087` and `user_features` is `0088`. When rebasing onto a main that has PR #326's `0086`, set `0087`'s `down_revision` to `"0086"`.
+
+### Live run (owner and a second account, local, made-up data)
+
+As the owner: "Show my trips", "Open my Osaka trip" (pushed in about 35 ms with no model call), "What's the second stop?" (highlighted and answered from the screen in about 19 ms, no model call), "Move the Old Town walk to 4pm" (patched after about 1.4 s, but placed at 15:30: the model can only move a stop relative to others and said so), "Undo", "Drop the market lunch" (patched in about 50 ms), "Save this as Osaka plan" and Confirm. Result: a new trip "Osaka plan" with 4 plans; the original Osaka trip kept its 6 entries and its `updated_at`. As a member with web access: `stage_enabled` false, no Stage link, the socket refused, `/api/unreleased/stage/recent` 404. Telegram was not exercised live (the local server has no webhook); its replies are covered by the unchanged-views guardrail and the Telegram test suites.
+
+### Checks
+
+Unit tests (2701), mypy, ruff, tsc, the unchanged-views guardrail and the 14 Stage Playwright specs pass. Vitest has 11 date and locale formatting failures, the same on main. The integration suite has the same 12 failures and 36 errors on the branch as on main, and none of its own: setup errors in `test_views_api` (18) and `test_web_voice` (18), and failures in `test_health_foundation`, `test_serp_budget`, `test_shared_trips_security`, `test_telegram_webhook`, `test_views_api` (views off), `test_voice_notes`, `test_web_api` (research), `test_web_moves` (3), `test_web_voice` (no speech model) and `test_whereabouts`. Most read settings that a local `.env` supplies.
+
+### Eval baseline (`python -m nexus.evals --area stage --repeat 3`)
+
+119 made-up cases (63 pointing, 40 edits graded on the resulting itinerary, 16 fast paths), 357 runs. Model `deepseek/deepseek-v4.1-flash` via OpenRouter; text-to-speech `google/gemini-3.8-flash-lite-tts`.
+
+| Figure | Result | Proposed gate | |
+|---|---|---|---|
+| Pointing accuracy | 92.1% | >= 95% | **missed** |
+| Edit accuracy | 90.0% | >= 90% | met, no margin |
+| Fast-path coverage (all turns) | 61.3% | none | |
+| Time to highlight, in process | median 0.16 ms, p90 0.45 ms | < 200 ms | met |
+| Time to first audio, all | median 662 ms, p90 2.56 s | < 1.5 s | met on the median |
+| Time to first audio, synthesised first line | median 2.24 s, p90 3.09 s | | over 1.5 s on its own |
+
+Read with care: the highlight figure is measured inside the server (the live socket round trip was about 19 ms); the first-audio median passes because half the turns open with a cached filler. The nine cases that failed every round:
+
+- Pointing: "the hotel" lights nothing (labels say "Check in"); "move #2 before lunch" lights only #2; "breakfast" lights the lunch slot; on the moodboard and comparison, "what about #4" and "which is better, #1 or #2" light nothing (lock-on there needs a verb).
+- Edits: three "apply the fix" phrasings fail because voice has no apply-fix tool (the fix is a tap today); "move Belem Tower to 2 pm" lands at 13:30 because the edit tool can't set an existing stop's start time.
+
+The internal cohort's exit gate ("evals pass the gates in decision 7") is **not met yet**: pointing and synthesised first audio need work before alpha.
+
+### Changed from the draft
+
+- The entry point is the chat drawer header link only (no Settings toggle yet; rows are set by hand).
+- Stage-only views are kept out of cards by surface and a `stage` status rather than by a separate registry.
+- `stage_enabled` also appears on the login responses (same model as `/api/me`).
+- The kill switch takes a process restart, not a live reload.
+- Saving copies plans only, not bookings or costs.
+
+### Before alpha
+
+Pointing gaps above; an apply-fix and a set-time edit for voice; a synthesised first line under 1.5 s (or a filler on every turn); a way for the owner to set rows without SQL; the brain's history in Postgres; the consent text naming the speech providers; moving the Stage payload models under `agent/`; and a decision on copying bookings into a saved plan.
+
 ## Consequences
 
 - **Good:** one list of views, one set of eval gates, one component per view for both surfaces. The Stage's strengths (pointing, edits, undo, recall, speech) become capabilities any view can take on when it needs them, not a second product.
@@ -102,7 +155,8 @@ Nothing in this ADR may change what a current user sees, hears or stores until t
 
 ## Open questions
 
-- Is the Stage's entry point a button in the chat header, a Settings toggle, or both?
+- ~~Is the Stage's entry point a button in the chat header, a Settings toggle, or both?~~ The chat header, for the internal cohort (owner, 2026-12-12). A Settings toggle comes with beta's opt-in.
+- Should a saved plan copy the source trip's hotels, flights and trains (and their reminders)?
 - At general release, does the Stage become the desktop home, as ADR 0006 proposed?
 - If OpenRouter's realtime speech (for example Qwen realtime) becomes available, can it be used as the speech layer only, keeping Nexus's tools and confirm step (ADR 0006 decision 2)?
 - Should trip members (not only owners) be able to edit a shared trip's itinerary on the Stage, and with what notifications?
