@@ -1,0 +1,220 @@
+"""The offline router: the demo's six storyboard beats from keyword rules, with no model.
+
+``FallbackRouter`` reads the utterance with the same helpers as the brain's lock-on step
+(``intent.py``) and calls the same tools with sensible defaults, so the screens it produces are
+exactly what the model would have produced. The brain uses it whenever the model is missing,
+errors or times out before doing anything.
+"""
+
+import re
+from collections.abc import Callable
+from datetime import date
+from typing import Any
+
+from nexus.unreleased.stage.actions import pin_screen, screen_subject
+from nexus.unreleased.stage.builders import find_area
+from nexus.unreleased.stage.fixtures import AREAS_BY_ID
+from nexus.unreleased.stage.intent import (
+    detect_kind,
+    find_refs,
+    normalise_title,
+    parse_fast,
+)
+from nexus.unreleased.stage.ops import StageOps, parse_ref
+from nexus.unreleased.stage.schemas import ItineraryTimelinePayload, SlotKind
+from nexus.unreleased.stage.tools import (
+    AddArgs,
+    CompareAreasArgs,
+    EditDayArgs,
+    MoveArgs,
+    OpenAreaArgs,
+    PlanTripArgs,
+    Result,
+    SaveDraftArgs,
+    ShowAreasArgs,
+    StageTools,
+    resolve_slot,
+)
+from nexus.unreleased.stage.trip_saver import late_march
+
+NOT_UNDERSTOOD = "Sorry, I didn't catch that. Try asking for Kyoto areas, a comparison, or Day 1."
+_PRONOUNS = {"it", "this", "that", "this one", "that one", "this stop", "that stop", "this place"}
+_MOVE_RE = re.compile(
+    r"\bmove\s+(?P<what>.+?)\s+(?P<dir>before|after|above|below|ahead of)\s+"
+    r"(?P<where>.+?)(?=\s+(?:and|then)\b|[.,!?;]|$)",
+    re.IGNORECASE,
+)
+_REMOVE_RE = re.compile(
+    r"\b(?:remove|delete|drop)\s+(?P<what>.+?)(?=\s+(?:and|then)\b|[.,!?;]|$)", re.IGNORECASE
+)
+_ADD_RE = re.compile(r"\badd\b(?P<rest>.*)$", re.IGNORECASE)
+_DURATION_RE = re.compile(r"(\d+)\s*-?\s*(min(?:ute)?s?|hours?|hrs?)\b", re.IGNORECASE)
+_TIME_RE = re.compile(
+    r"\b(?:at|around)\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?(?!\w)", re.IGNORECASE
+)
+_DAYS_RE = re.compile(r"\b(\d{1,2}|one|two|three|four|five|six|seven)[\s-]+days?\b", re.IGNORECASE)
+_FILLER_WORDS = {"a", "an", "the", "another", "break", "stop", "stop:", "for", "of", "to", "my"}
+_KINDS: tuple[tuple[tuple[str, ...], SlotKind], ...] = (
+    (("reset", "rest", "nap", "downtime", "hotel"), "reset"),
+    (("coffee", "cafe", "café", "espresso"), "cafe"),
+    (("lunch", "dinner", "breakfast", "brunch", "meal", "eat"), "meal"),
+    (("walk", "stroll"), "walk"),
+    (("shop", "shopping", "market"), "shopping"),
+)
+_CRITERIA = {
+    "transit": "transit",
+    "crowd": "crowds",
+    "coffee": "coffee",
+    "walk": "walkable",
+}
+
+
+def parse_time(hour: int, minute: int, meridiem: str | None) -> str | None:
+    """ "3" -> "15:00" (small hours mean afternoon), "3 am" -> "03:00"; None if out of range."""
+    if not (0 <= minute <= 59) or not (0 <= hour <= 23):
+        return None
+    flag = (meridiem or "").replace(".", "").casefold()
+    if flag == "pm":
+        hour = hour % 12 + 12
+    elif flag == "am":
+        hour %= 12
+    elif 1 <= hour <= 7:
+        hour += 12
+    return f"{hour:02d}:{minute:02d}"
+
+
+def parse_add(text: str) -> AddArgs | None:
+    """ "add a 90-minute reset at 3" -> a 90-minute Reset at 15:00; None without a time."""
+    match = _ADD_RE.search(text)
+    if match is None:
+        return None
+    rest = match.group("rest")
+    time_match = _TIME_RE.search(rest)
+    if time_match is None:
+        return None
+    start = parse_time(int(time_match.group(1)), int(time_match.group(2) or 0), time_match.group(3))
+    if start is None:
+        return None
+    minutes = 60
+    duration = _DURATION_RE.search(rest)
+    if duration is not None:
+        minutes = int(duration.group(1)) * (60 if duration.group(2).casefold()[0] == "h" else 1)
+    words_text = _TIME_RE.sub(" ", _DURATION_RE.sub(" ", rest))
+    words = [
+        w for w in re.findall(r"[\w'\u2019-]+", words_text) if w.casefold() not in _FILLER_WORDS
+    ]
+    title = " ".join(words).strip().capitalize() or "Break"
+    folded = title.casefold()
+    kind: SlotKind = next((k for names, k in _KINDS if any(n in folded for n in names)), "sight")
+    return AddArgs(title=title, start=start, duration_min=min(max(minutes, 5), 600), kind=kind)
+
+
+class FallbackRouter:
+    """Keyword rules over the storyboard's beats; ``run`` returns the line to speak."""
+
+    def __init__(self, tools: StageTools, today: Callable[[], date]) -> None:
+        self._tools = tools
+        self._today = today
+
+    async def run(self, text: str, ops: StageOps) -> str:
+        screen = await ops.active()
+        template = screen.template if screen is not None else None
+        kind = detect_kind(text, template)
+        if kind == "save":
+            fast = parse_fast(text)
+            title = normalise_title(fast.arg or "") if fast is not None else normalise_title("")
+            return self._speech(await self._tools.save_draft(ops, SaveDraftArgs(title=title)))
+        if kind == "edit":
+            return await self._edit(text, ops)
+        anchors = screen.anchors if screen is not None else []
+        refs = find_refs(text, anchors, await ops.selected())
+        if kind == "compare":
+            if len(refs) < 2:
+                return "Which two areas should I compare? Say a pair, like number one and two."
+            criteria = [name for key, name in _CRITERIA.items() if key in text.casefold()]
+            return self._speech(
+                await self._tools.compare_areas(ops, CompareAreasArgs(refs=refs, criteria=criteria))
+            )
+        if kind == "open":
+            ref = refs[0] if refs else None
+            return self._speech(
+                await self._tools.open_area(ops, OpenAreaArgs(ref=ref, question=text))
+            )
+        if kind == "plan":
+            return await self._plan(text, ops)
+        if kind == "research":
+            return self._speech(
+                await self._tools.show_areas(ops, ShowAreasArgs(city="Kyoto", wants=[text]))
+            )
+        return NOT_UNDERSTOOD
+
+    async def _plan(self, text: str, ops: StageOps) -> str:
+        screen = await ops.active()
+        named = find_area(text)
+        if screen is not None and screen.template == "deep_dive_reader":
+            subject = find_area(screen_subject(screen))
+            if ops.basecamp is None and (named is None or named == subject):
+                await pin_screen(ops, screen, pinned=True)
+        if named is not None and (ops.basecamp is None or find_area(ops.basecamp) != named):
+            ops.basecamp = AREAS_BY_ID[named].name
+        if ops.basecamp is None:
+            return "Which area should be your basecamp? Open one and tap Pin."
+        days_match = _DAYS_RE.search(text)
+        days = parse_ref(days_match.group(1).casefold()) if days_match is not None else None
+        start = late_march(self._today()).isoformat() if "late march" in text.casefold() else None
+        args = PlanTripArgs(days=days or 4, rain_backup=True, start_date=start)
+        return self._speech(await self._tools.plan_trip(ops, args))
+
+    async def _edit(self, text: str, ops: StageOps) -> str:
+        screen = await ops.active()
+        if screen is None or screen.template != "itinerary_timeline":
+            return "There's no itinerary on screen to edit yet."
+        itinerary = ItineraryTimelinePayload.model_validate(screen.payload)
+        day = next((d for d in itinerary.days if d.key == itinerary.active_day), itinerary.days[0])
+        selected = await ops.selected()
+        selected_title = (
+            selected.label if selected is not None and selected.entity_type == "slot" else None
+        )
+        move: MoveArgs | None = None
+        moved = _MOVE_RE.search(text)
+        if moved is not None:
+            what = moved.group("what").strip()
+            where = moved.group("where").strip()
+            before = moved.group("dir").casefold() in ("before", "above", "ahead of")
+            slot_ref: str | None = what
+            if what.casefold() in _PRONOUNS:
+                slot_ref = selected_title
+                if slot_ref is None:
+                    # No tap to go on: the stop right after the meal is the one being pulled up.
+                    meal = next((i for i, s in enumerate(day.slots) if s.kind == "meal"), None)
+                    if meal is not None and meal + 1 < len(day.slots):
+                        slot_ref = day.slots[meal + 1].title
+            # A stop already right before the target stays put: the move is then a no-op.
+            if slot_ref is not None:
+                move = MoveArgs(
+                    slot=slot_ref, before=where if before else None, after=None if before else where
+                )
+        add = parse_add(text)
+        remove: str | None = None
+        removed = _REMOVE_RE.search(text)
+        if removed is not None:
+            what = removed.group("what").strip()
+            remove = selected_title if what.casefold() in _PRONOUNS else what
+            if remove is not None and resolve_slot(day, remove) is None:
+                remove = None
+        if move is None and add is None and remove is None:
+            return "What should I change? For example, move a stop before lunch."
+        result = await self._tools.edit_day(
+            ops, EditDayArgs(day=None, move=move, add=add, remove=remove)
+        )
+        return self._speech(result)
+
+    @staticmethod
+    def _speech(result: Result) -> str:
+        spoken: Any = result.get("spoken")
+        if isinstance(spoken, str) and spoken:
+            return spoken
+        error = str(result.get("error", "")).split(";")[0].strip()
+        if result.get("already_said"):
+            return ""
+        return f"Sorry, {error}." if error else NOT_UNDERSTOOD
