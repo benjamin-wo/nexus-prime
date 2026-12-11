@@ -356,6 +356,25 @@ class StreamingSpeaker:
         self._gen: int = 0
         self._idle_event: asyncio.Event = asyncio.Event()
         self._idle_event.set()
+        self._hold_turn: str | None = None
+        self._speaking: bool = False
+
+    def hold(self, turn_id: str) -> None:
+        """Keep "speaking" up across this turn's passes (filler, then reply).
+
+        While held, the speaker never emits ``idle`` itself: the owner of the turn calls
+        ``drain`` once the turn's text is complete and emits the final ``idle`` after it.
+        """
+        self._hold_turn = turn_id
+
+    async def drain(self, turn_id: str) -> None:
+        """Wait until everything queued has streamed (last frame out), then release the hold."""
+        try:
+            await self._idle_event.wait()
+        finally:
+            if self._hold_turn == turn_id:
+                self._hold_turn = None
+                self._speaking = False
 
     async def speak(self, text: str, turn_id: str) -> None:
         try:
@@ -369,6 +388,7 @@ class StreamingSpeaker:
                 await self._cancel_tasks()
                 if self._gen != my_gen:
                     return
+                self._speaking = False
                 self._active_turn_id = turn_id
                 self._turn_seq = 0
                 self._turn_error_emitted = False
@@ -382,6 +402,8 @@ class StreamingSpeaker:
 
     async def stop(self) -> None:
         self._gen += 1
+        self._hold_turn = None
+        self._speaking = False
         self._active_turn_id = None
         self._turn_seq = 0
         self._turn_error_emitted = False
@@ -484,7 +506,9 @@ class StreamingSpeaker:
 
                     last_rate = rate
                     if not speaking:
-                        await self._emit(VoiceStatusMsg(state="speaking"))
+                        if not self._speaking:
+                            self._speaking = True
+                            await self._emit(VoiceStatusMsg(state="speaking"))
                         if self._gen != gen:
                             return
                         speaking = True
@@ -520,7 +544,8 @@ class StreamingSpeaker:
                         )
                         self._turn_seq += 1
                         await self._emit(msg)
-                    if self._gen == gen:
+                    if self._gen == gen and self._hold_turn != turn_id:
+                        self._speaking = False
                         await self._emit(VoiceStatusMsg(state="idle"))
 
                 if not self._queue:

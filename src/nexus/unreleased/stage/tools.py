@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nexus.agent.tools.core import inline_refs
 from nexus.domain.ledger import UserId
-from nexus.unreleased.stage.actions import changed_refs, switch_day
+from nexus.unreleased.stage.actions import changed_refs, pin_area, switch_day
 from nexus.unreleased.stage.builders import (
     Sources,
     area_reader,
@@ -84,6 +84,10 @@ class PlanTripArgs(ToolArgs):
     days: int = Field(default=4, ge=1, le=7)
     rain_backup: bool = Field(default=True, description="Add indoor swaps for outdoor stops")
     start_date: str | None = Field(default=None, description="ISO date of day 1, if known")
+    basecamp: str | None = Field(
+        default=None,
+        description="Area to pin as basecamp first (ref or name): use it for 'lock in Okazaki'",
+    )
 
 
 class MoveArgs(ToolArgs):
@@ -151,7 +155,8 @@ SPECS: tuple[ToolSpec, ...] = (
     ToolSpec(
         "plan_trip",
         "Sketch the day-by-day itinerary from the user's pinned basecamp, with a feasibility "
-        "check. Needs a pinned basecamp.",
+        "check. Needs a pinned basecamp: pass basecamp (ref or name) to pin it first, e.g. when "
+        "the user says 'lock Okazaki in and sketch Day 1'.",
         PlanTripArgs,
     ),
     ToolSpec(
@@ -354,6 +359,14 @@ class StageTools:
     # --- planning ----------------------------------------------------------------------
 
     async def plan_trip(self, ops: StageOps, args: PlanTripArgs) -> Result:
+        if args.basecamp:
+            pinned = find_area(args.basecamp)
+            if pinned is None:
+                found = await self._area(ops, args.basecamp)
+                if isinstance(found, dict):
+                    return found
+                pinned = found[1]
+            await pin_area(ops, pinned)
         slug = find_area(ops.basecamp) if ops.basecamp else None
         if slug is None:
             return _error(

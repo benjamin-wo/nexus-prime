@@ -4,7 +4,8 @@ A turn runs in this order, so the screen reacts before anything slow happens:
 
 1. Lock-on (deterministic, no model): find the anchors the utterance points at, pulse them with a
    pill naming the intent, and play a cached filler line.
-2. Fast paths (no model): undo, go back, show day N, recent screens, save as.
+2. Fast paths (no model): undo, go back, show day N, recent screens, save as, and "lock it in"
+   (pin the basecamp, then plan the days when the same breath asks for them).
 3. The model, with tools (at most 4 tool rounds, 20 s overall).
 4. If the model is missing, errors or times out before doing anything: the offline router, which
    covers the storyboard's six beats with keyword rules.
@@ -26,20 +27,24 @@ from langchain_core.runnables import Runnable
 
 from nexus.application.clock import utcnow
 from nexus.domain.ledger import UserId
-from nexus.unreleased.stage.actions import undo_screen
-from nexus.unreleased.stage.builders import IdeasLike, PlacesLike, RoutesLike, Sources
+from nexus.unreleased.stage.actions import area_of_anchor, pin_area, screen_subject, undo_screen
+from nexus.unreleased.stage.builders import IdeasLike, PlacesLike, RoutesLike, Sources, find_area
 from nexus.unreleased.stage.controller import Brain
 from nexus.unreleased.stage.feasibility import LegTime
+from nexus.unreleased.stage.fixtures import AREAS_BY_ID
 from nexus.unreleased.stage.intent import (
+    FILLERS,
     FastPath,
+    PinIntent,
     lock_on,
     normalise_title,
     parse_fast,
+    parse_pin,
     trim_spoken,
 )
 from nexus.unreleased.stage.legs import routes_leg_time
 from nexus.unreleased.stage.ops import StageOps
-from nexus.unreleased.stage.router import FallbackRouter
+from nexus.unreleased.stage.router import FallbackRouter, plan_args
 from nexus.unreleased.stage.schemas import ItineraryTimelinePayload, StageScreen
 from nexus.unreleased.stage.tools import (
     NavigateArgs,
@@ -66,6 +71,9 @@ How a trip comes together: show_areas for the first request (then ask which two 
 compare_areas for two areas, open_area for one (it can be pinned as the basecamp), plan_trip \
 once a basecamp is pinned, edit_day to move, add or remove stops, navigate to go back, switch \
 day or show recent screens, save_draft to save the itinerary (the user confirms on screen). \
+"Lock it in", "lock Okazaki in" or "pin it" means pin the basecamp, then plan: call plan_trip with \
+basecamp set to that area (the one named, else the one on screen). Never tell the user to tap \
+Pin, and never open a screen that is already active: check <active_stage> first. \
 If a tool returns an error, fix the call or tell the user plainly what is missing. After a tool \
 succeeds, say its result in one or two spoken sentences; the screen already shows the details.
 """
@@ -126,8 +134,14 @@ class StageBrain:
         fast = parse_fast(text)
         spoken = ""
 
+        pin = parse_pin(text) if fast is None else None
+
         # 1. Lock-on, before any slow work.
-        if fast is None or fast.kind == "save":
+        if pin is not None:
+            await ops.target([], "Sketching Day 1…" if pin.plan else "Pinning basecamp…")
+            if pin.plan:
+                await ops.say(FILLERS["plan"])
+        elif fast is None or fast.kind == "save":
             intent = lock_on(
                 text,
                 screen.template if screen is not None else None,
@@ -139,15 +153,41 @@ class StageBrain:
                 await ops.say(intent.filler)
 
         # 2. Fast paths, 3. the model, 4. the offline router.
-        if fast is not None:
+        if pin is not None:
+            spoken = await self._pin(pin, text, ops, screen)
+        elif fast is not None:
             spoken = await self._fast(fast, ops, screen)
         else:
-            spoken = await self._think(text, ops)
+            sure = await self._router.sure_edit(text, ops)
+            spoken = sure if sure is not None else await self._think(text, ops)
 
         spoken = trim_spoken(spoken)
         if spoken:
             await ops.say(spoken)
         self._history.append((text, spoken or "Done."))
+
+    # --- pinning -----------------------------------------------------------------------
+
+    async def _pin(
+        self, pin: PinIntent, text: str, ops: StageOps, screen: StageScreen | None
+    ) -> str:
+        """Pin the basecamp (no model), then plan the days if the same breath asked for them."""
+        slug = pin.area
+        if slug is None and screen is not None and screen.template == "deep_dive_reader":
+            slug = find_area(screen_subject(screen))
+        if slug is None:
+            slug = area_of_anchor(await ops.selected())
+        if slug is None:
+            return "Which area should be your basecamp? Open one and say lock it in."
+        await pin_area(ops, slug, screen)
+        if not pin.plan:
+            return f"{AREAS_BY_ID[slug].name} is your basecamp. Say sketch Day 1 when you're ready."
+        args = plan_args(text, self._today(), rain_backup=pin.rain_backup)
+        try:
+            return await self._spoken(self._tools.plan_trip(ops, args))
+        except Exception:
+            log.exception("stage plan after pin failed")
+            return "Sorry, something went wrong."
 
     # --- fast paths --------------------------------------------------------------------
 

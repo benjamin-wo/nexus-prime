@@ -217,7 +217,7 @@ class StageControllerImpl:
     async def _start_turn(self, run: Callable[[str], Awaitable[None]]) -> None:
         await self._cancel_turn()
         turn_id = f"turn_{uuid4().hex[:12]}"
-        self.ops.turn_id = turn_id
+        self.ops.begin_turn(turn_id)
         self._turn = asyncio.create_task(self._guard(run, turn_id))
 
     async def _guard(self, run: Callable[[str], Awaitable[None]], turn_id: str) -> None:
@@ -248,6 +248,7 @@ class StageControllerImpl:
         await self.ops.status("thinking")
         await self.ops.transcript("user", text)
         await self._brain.turn(text, self.ops, turn_id)
+        await self.ops.drain_speech()  # the final idle comes after the turn's last audio frame
         await self.ops.status("idle")
 
     async def _audio_end(self) -> None:

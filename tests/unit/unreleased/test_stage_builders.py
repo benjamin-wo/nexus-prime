@@ -177,10 +177,10 @@ async def test_areas_moodboard_fixtures_and_wants() -> None:
 async def test_areas_moodboard_uses_live_place_photo_url() -> None:
     places = FakePlaces(
         {
-            "okazaki": [
+            "heian shrine": [
                 Place(
                     id="ChIJokazaki12345",
-                    name="Okazaki",
+                    name="Heian Shrine",
                     location=Point(35.0136, 135.7834),
                     photo=PlacePhoto(name="places/x/photos/y", author="Jane Doe", author_url=None),
                 )
@@ -194,6 +194,33 @@ async def test_areas_moodboard_uses_live_place_photo_url() -> None:
     assert by_title["Okazaki"]["place_id"] == "ChIJokazaki12345"
     assert by_title["Okazaki"]["attribution"] == "Jane Doe"
     assert by_title["Higashiyama"]["image_url"] is None
+
+
+async def test_area_images_come_from_a_landmark_and_only_when_it_has_a_photo() -> None:
+    photo = PlacePhoto(name="places/x/photos/y", author=None, author_url=None)
+    places = FakePlaces(
+        {
+            "kiyomizu-dera": [Place(id="pid_kiyomizu", name="Kiyomizu-dera", photo=photo)],
+            "heian shrine": [Place(id="pid_heian", name="Heian Shrine")],  # no photo
+            "bamboo grove": [Place(id="pid_bamboo", name="Bamboo Grove", photo=photo)],
+            "nishiki market": [Place(id="pid_nishiki", name="Nishiki Market", photo=photo)],
+        }
+    )
+    src = Sources(user_id=USER_ID, places=places)
+    built = await areas_moodboard(src, "Kyoto", [])
+    by_title = {item["title"]: item for item in built.payload["items"]}
+    assert by_title["Higashiyama"]["image_url"] == "/api/travel/places/pid_kiyomizu/photo"
+    assert by_title["Arashiyama"]["image_url"] == "/api/travel/places/pid_bamboo/photo"
+    assert by_title["Nakagyo"]["image_url"] == "/api/travel/places/pid_nishiki/photo"
+    # The landmark has no photo (the photo endpoint would 404): the UI's placeholder is deliberate.
+    assert by_title["Okazaki"]["image_url"] is None
+    assert places.queries.count("Heian Shrine, Kyoto") == 1
+    assert not any(q.startswith("Okazaki") for q in places.queries)
+
+    reader = await area_reader(src, "okazaki", None)
+    assert reader.payload["image_url"] is None
+    reader = await area_reader(src, "higashiyama", None)
+    assert reader.payload["image_url"] == "/api/travel/places/pid_kiyomizu/photo"
 
 
 async def test_compare_areas_preserves_refs_and_marks_best_index() -> None:
@@ -237,8 +264,8 @@ async def test_compare_areas_uses_live_routes_and_live_coffee_count() -> None:
                 # Far away (> 800m) should not be counted
                 Place(id="far", name="Far Cafe", location=Point(35.0500, 135.7835)),
             ],
-            "higashiyama, kyoto": [Place(id="pid_higa", name="Higashiyama")],
-            "okazaki, kyoto": [Place(id="pid_oka", name="Okazaki")],
+            "kiyomizu-dera, kyoto": [Place(id="pid_higa", name="Higashiyama")],
+            "heian shrine, kyoto": [Place(id="pid_oka", name="Okazaki")],
             "kyoto station": [Place(id="pid_station", name="Kyoto Station")],
         }
     )

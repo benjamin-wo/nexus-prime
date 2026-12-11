@@ -201,6 +201,14 @@ AREAS: tuple[AreaFixture, ...] = (
     ),
 )
 
+# The landmark whose Places photo stands for each area (a bare area name often has no photo).
+AREA_LANDMARKS: dict[str, str] = {
+    "higashiyama": "Kiyomizu-dera",
+    "okazaki": "Heian Shrine",
+    "arashiyama": "Arashiyama Bamboo Grove",
+    "nakagyo": "Nishiki Market",
+}
+
 AREAS_BY_ID: dict[str, AreaFixture] = {area.id: area for area in AREAS}
 
 

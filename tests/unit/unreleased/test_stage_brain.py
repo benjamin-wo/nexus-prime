@@ -554,12 +554,13 @@ async def test_a_brain_per_user_keeps_its_history() -> None:
 class Demo:
     """The controller and a model-less brain, driven like the browser would."""
 
-    def __init__(self) -> None:
+    def __init__(self, model: ScriptedModel | None = None) -> None:
         self.store = FakeStore()
         self.wire = Wire()
         self.speaker = FakeSpeaker()
         self.saver = FakeSaver()
-        self.brain = StageBrain(None, make_sources(), None, clock=lambda: NOW)
+        self.model = model
+        self.brain = StageBrain(model, make_sources(), None, clock=lambda: NOW)
         self.controller = StageControllerImpl(
             USER,
             self.store,
@@ -594,7 +595,25 @@ class _NoAudio:
 
 
 async def test_the_six_beat_storyboard_runs_end_to_end_with_no_model() -> None:
-    demo = Demo()
+    await run_storyboard(Demo())
+
+
+async def test_the_six_beat_storyboard_with_a_model_never_asks_it_to_lock_in_or_edit() -> None:
+    model = scripted(
+        call("show_areas", city="Kyoto", wants=["quiet mornings"]),
+        say("Here are four areas. Which two fit best?"),
+        call("compare_areas", refs=["#1", "#2"]),
+        say("Okazaki is calmer."),
+        call("open_area", ref="#2", question="walkable before 8 am"),
+        say("Okazaki has early canal walks."),
+    )
+    demo = Demo(model)
+    await run_storyboard(demo, model)
+    assert model.script == []
+    assert len(model.seen) == 6  # beats 4 and 5 and 6 never reached the model
+
+
+async def run_storyboard(demo: "Demo", model: ScriptedModel | None = None) -> None:
 
     # 1. Research: a moodboard of four areas, and the agent asks which two fit.
     await demo.say(
@@ -630,11 +649,15 @@ async def test_the_six_beat_storyboard_runs_end_to_end_with_no_model() -> None:
     deep = await demo.active()
     assert deep.template == "deep_dive_reader" and deep.title == "Okazaki"
 
-    # 4. Arrange: tap Pin, then lock Okazaki in and sketch Day 1 with a rain backup.
-    await demo.tap("pin")
-    assert demo.brain is not None
+    # 4. Arrange: no tap on Pin; "lock Okazaki in and sketch Day 1" pins it and plans, no model.
+    asked = len(model.seen) if model is not None else 0
     demo.wire.clear()
     await demo.say("Lock Okazaki in and sketch Day 1 with a rain backup.")
+    assert (len(model.seen) if model is not None else 0) == asked
+    assert demo.controller.ops.basecamp == "Okazaki"
+    pinned = await demo.store.get(USER, deep.screen_id)
+    assert pinned is not None and pinned.pinned and pinned.payload["pinned"] is True
+    assert len(demo.wire.of("stage.push")) == 1  # the itinerary only: Okazaki is not re-opened
     trip = await demo.active()
     assert trip.template == "itinerary_timeline"
     itinerary = ItineraryTimelinePayload.model_validate(trip.payload)
@@ -644,11 +667,12 @@ async def test_the_six_beat_storyboard_runs_end_to_end_with_no_model() -> None:
     assert [i for i in itinerary.issues if i.day_key == "day_1"] == []
     assert demo.speaker.spoken[-1][0].startswith("Drafted 4 days from Okazaki")
 
-    # 5. Co-edit: tap Kiyomizu-dera, "move it before lunch and add a 90-minute reset at 3".
-    kiyomizu = next(a for a in trip.anchors if a.label == "Kiyomizu-dera")
-    await demo.tap("select_anchor", kiyomizu.ref)
+    # 5. Co-edit, one patch: Kiyomizu-dera before lunch, the amber fix, the fixed 3 pm reset.
     demo.wire.clear()
-    await demo.say("Move it before lunch and add a 90-minute reset at 3.")
+    asked = len(model.seen) if model is not None else 0
+    await demo.say("Move Kiyomizu-dera before lunch and add a 90-minute reset at 3.")
+    assert (len(model.seen) if model is not None else 0) == asked
+    assert len(demo.wire.of("stage.patch")) == 1
     patch = demo.wire.of("stage.patch")[0]
     assert patch.undoable is True
     edited = ItineraryTimelinePayload.model_validate(patch.screen.payload)
@@ -658,6 +682,7 @@ async def test_the_six_beat_storyboard_runs_end_to_end_with_no_model() -> None:
     assert [(i.kind, i.suggested_start) for i in day_issues] == [("transit_gap", "12:45")]
     reset = edited.days[0].slots[-1]
     assert (reset.title, reset.start, reset.duration_min) == ("Reset", "15:00", 90)
+    assert reset.fixed_start is True
 
     # Voice navigation: the comparison comes back with no refetch, then Day 2 and the stack.
     await demo.say("Go back to the comparison")

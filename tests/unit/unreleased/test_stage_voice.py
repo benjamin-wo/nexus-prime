@@ -11,7 +11,16 @@ import pytest
 
 from nexus.infra.speech.openrouter import OpenRouterSpeech
 from nexus.settings import Settings
-from nexus.unreleased.stage.schemas import AudioMsg, ErrorMsg, ServerMessage, VoiceStatusMsg
+from nexus.unreleased.stage.controller import FeasibilityItinerary, StageControllerImpl
+from nexus.unreleased.stage.ops import StageOps
+from nexus.unreleased.stage.schemas import (
+    AudioMsg,
+    BargeInMsg,
+    ErrorMsg,
+    ServerMessage,
+    TextTurnMsg,
+    VoiceStatusMsg,
+)
 from nexus.unreleased.stage.voice import (
     FILLER_PHRASES,
     KYOTO_VOCABULARY,
@@ -27,6 +36,8 @@ from nexus.unreleased.stage.voice import (
     parse_pcm_rate,
     split_sentences,
 )
+
+from .stage_fakes import USER, FakeSaver, FakeStore, Wire
 
 TTS_URL = "https://openrouter.ai/api/v1/audio/speech"
 
@@ -550,3 +561,107 @@ async def test_streaming_speaker_trailing_failure_still_closes_turn() -> None:
     assert [m.last for m in audio] == [False, True]
     statuses = [m.state for m in emitted if isinstance(m, VoiceStatusMsg)]
     assert statuses == ["speaking", "idle"]
+
+
+# --- One turn's status: no idle between the filler and the reply -------------------------
+
+
+class _FakeTts:
+    sample_rate = 24000
+
+    async def synth(self, text: str) -> bytes:
+        await asyncio.sleep(0)
+        return b"\x01" * 100
+
+
+def _trace(wire: Wire) -> list[str]:
+    out: list[str] = []
+    for m in wire.all:
+        if isinstance(m, VoiceStatusMsg):
+            out.append(m.state)
+        elif isinstance(m, AudioMsg):
+            out.append("last" if m.last else "frame")
+    return out
+
+
+async def test_a_held_turn_stays_speaking_between_the_filler_and_the_reply() -> None:
+    emitted: list[ServerMessage] = []
+
+    async def emit(msg: ServerMessage) -> None:
+        emitted.append(msg)
+
+    speaker = StreamingSpeaker(emit, _FakeTts())
+    speaker.hold("t1")
+    await speaker.speak("Comparing those two.", "t1")
+    await speaker.wait_idle()  # the filler is out; the model is still thinking
+    await speaker.speak("Okazaki is calmer.", "t1")
+    await speaker.drain("t1")
+
+    statuses = [m.state for m in emitted if isinstance(m, VoiceStatusMsg)]
+    assert statuses == ["speaking"]  # the owner of the turn emits the final idle
+    audio = [m for m in emitted if isinstance(m, AudioMsg)]
+    assert [m.seq for m in audio] == list(range(len(audio)))
+    assert audio[-1].last is True
+
+    speaker.hold("t2")
+    await speaker.speak("Next turn.", "t2")
+    await speaker.drain("t2")
+    assert [m.state for m in emitted if isinstance(m, VoiceStatusMsg)] == ["speaking", "speaking"]
+
+
+class _FillerThenReply:
+    """A brain that says a filler, thinks for a while, then says the reply."""
+
+    async def turn(self, text: str, ops: StageOps, turn_id: str) -> None:
+        await ops.say("Comparing those two.")
+        await asyncio.sleep(0.05)
+        await ops.say("Okazaki is calmer. Nakagyo is closer to the station.")
+
+
+def _controller(wire: Wire, speaker: StreamingSpeaker) -> StageControllerImpl:
+    return StageControllerImpl(
+        USER,
+        FakeStore(),
+        wire.emit,
+        wire.publish,
+        itinerary=FeasibilityItinerary(),
+        brain=_FillerThenReply(),
+        transcriber=_NoTranscriber(),
+        trip_saver=FakeSaver(),
+        speaker=speaker,
+    )
+
+
+class _NoTranscriber:
+    async def transcribe(self, audio: bytes, mime: str) -> str:
+        return ""
+
+
+async def test_the_turns_final_idle_follows_its_last_audio_frame() -> None:
+    wire = Wire()
+    controller = _controller(wire, StreamingSpeaker(wire.emit, _FakeTts()))
+    await controller.handle(TextTurnMsg(text="compare one and two"))
+    await controller.wait_turn()
+
+    trace = _trace(wire)
+    trace = trace[trace.index("thinking") :]
+    assert trace.count("idle") == 1 and trace[-1] == "idle"
+    assert trace[-2] == "last"  # the last frame of the turn is out before the idle
+    assert trace.index("speaking") < trace.index("frame")
+    # Nothing but audio frames between "speaking" and the final idle (no idle in the gap).
+    middle = trace[trace.index("speaking") + 1 : -1]
+    assert set(middle) <= {"frame", "last", "speaking"}
+
+
+async def test_barge_in_goes_straight_to_listening() -> None:
+    wire = Wire()
+    speaker = StreamingSpeaker(wire.emit, _FakeTts())
+    controller = _controller(wire, speaker)
+    await controller.handle(TextTurnMsg(text="compare one and two"))
+    await asyncio.sleep(0.01)
+    wire.clear()
+    await controller.handle(BargeInMsg())
+    await controller.wait_turn()
+    states = [m.state for m in wire.all if isinstance(m, VoiceStatusMsg)]
+    assert states[0] == "listening"
+    assert "idle" not in states
