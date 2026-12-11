@@ -181,6 +181,10 @@ class Settings(BaseSettings):
     # on). The fallback answers when STT_MODEL fails; blank = no fallback. ---
     stt_model: str = Field(default=DEFAULT_STT_MODEL, min_length=1)
     stt_fallback_model: str | None = DEFAULT_STT_FALLBACK_MODEL
+    # --- Stage demo text to speech (OpenRouter audio/speech, uses OPENROUTER_API_KEY). ---
+    stage_tts_model: str = "google/gemini-3.8-flash-lite-tts"
+    stage_tts_voice: str = "Kore"
+    stage_tts_url: str = "https://openrouter.ai/api/v1/audio/speech"
     llm_request_timeout_seconds: float = Field(default=30.0, gt=0)
     llm_max_retries: int = Field(default=2, ge=0)
 
