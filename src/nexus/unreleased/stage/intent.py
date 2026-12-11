@@ -7,17 +7,19 @@ looks up), so it is fast and testable.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from nexus.unreleased.stage.builders import find_area
 from nexus.unreleased.stage.fixtures import AREAS_BY_ID
-from nexus.unreleased.stage.ops import parse_ref
+from nexus.unreleased.stage.ops import DEFAULT_SAVE_TITLE, parse_ref
 from nexus.unreleased.stage.schemas import StageSummary, TemplateId, VoiceAnchor
 
-IntentKind = Literal["research", "compare", "open", "plan", "edit", "save"]
-FastKind = Literal["undo", "back", "show_day", "recent", "save"]
+IntentKind = Literal["research", "compare", "open", "plan", "edit", "save", "point"]
+FastKind = Literal["undo", "back", "show_day", "recent", "save", "trips", "open_trip"]
 
+# Pointing at a stop ("point") has no filler: the highlight is the answer.
 FILLERS: dict[IntentKind, str] = {
     "research": "Pulling up Kyoto now.",
     "compare": "Comparing those two.",
@@ -32,7 +34,20 @@ MAX_SPOKEN_SENTENCES = 2
 
 _NUM = r"(?:\d{1,2}|one|two|three|four|five|six|first|second|third|fourth|fifth|sixth)"
 _HASH_RE = re.compile(r"#\s*(\d{1,2})\b")
-_NUMBERED_RE = re.compile(rf"\b(?:number|no\.?|option|item|area)\s*({_NUM})\b")
+_NUMBERED_RE = re.compile(rf"\b(?:number|no\.?|option|item|area|stop)\s*({_NUM})\b")
+_ORDINAL_STOP_RE = re.compile(
+    r"\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last)"
+    r"\s+(?:stop|one|place|item|slot|spot)\b"
+)
+_MEAL_RE = re.compile(r"\b(lunch|dinner|breakfast|brunch)\b")
+_WORD_RE = re.compile(r"[a-z0-9]+")
+# Words that can follow a verb in an edit or a question without naming a stop.
+_NOT_A_STOP_NAME = {
+    "move", "show", "open", "remove", "delete", "drop", "swap", "push", "shift", "tell", "what",
+    "when", "where", "this", "that", "stop", "stops", "place", "after", "before", "about", "from",
+    "with", "into", "have", "does", "time", "next", "last", "first", "second", "third", "fourth",
+    "day", "days", "undo", "save", "okay", "please", "again", "there", "here", "than", "then",
+}  # fmt: skip
 _PAIR_RE = re.compile(
     rf"\b({_NUM})\s*(?:and|&|,|with|versus|vs\.?|to)\s*(?:number\s*|#\s*)?({_NUM})\b"
 )
@@ -62,7 +77,33 @@ _PLAN_ASK_RE = re.compile(
 _UNDO_RE = re.compile(r"\bundo\b")
 _BACK_RE = re.compile(r"\bgo back\b(?:\s+to)?(?P<what>.*)$", re.IGNORECASE)
 _SHOW_DAY_RE = re.compile(
-    rf"\b(?:show|go to|switch to|open|see)(?:\s+me)?\s+day\s*(?P<n>{_NUM})\b", re.IGNORECASE
+    rf"\b(?:show|go to|switch to|open|see|jump to|take me to)(?:\s+me)?\s+day\s*(?P<n>{_NUM})\b"
+    rf"|\bwhat(?:'s|s| is)\s+on\s+day\s*(?P<m>{_NUM})\b"
+    rf"|^\s*(?:on\s+)?day\s*(?P<k>{_NUM})\s*(?:please)?[\s.!?]*$",
+    re.IGNORECASE,
+)
+_ASK = r"(?:(?:please|can you|could you)\s+)?"
+_OPEN_VERBS = r"(?:open|show|pull up|bring up|go to|see|load|take me to|list)(?:\s+me)?"
+_TRIPS_RE = re.compile(
+    rf"^{_ASK}(?:{_OPEN_VERBS}\s+)?(?:(?:all\s+)?(?:of\s+)?(?:my|the)\s+)?(?:upcoming\s+)?trips"
+    r"(?:\s+(?:please|now))?[\s.!?]*$"
+    r"|^what trips do i have\b",
+    re.IGNORECASE,
+)
+_OPEN_TRIP_RE = re.compile(
+    rf"^{_ASK}{_OPEN_VERBS}\s+(?:my|the)\s+(?P<dest>.+?)\s+(?:trip|itinerary)"
+    r"(?:\s+(?:please|now))?[\s.!?]*$",
+    re.IGNORECASE,
+)
+_OPEN_TRIP_TO_RE = re.compile(
+    rf"^{_ASK}{_OPEN_VERBS}\s+(?:my|the)\s+(?:trip|itinerary)\s+(?:to|for|in)\s+(?P<dest>.+?)"
+    r"[\s.!?]*$",
+    re.IGNORECASE,
+)
+_OPEN_TRIP_N_RE = re.compile(
+    rf"^{_ASK}{_OPEN_VERBS}\s+(?:my\s+)?trip\s+(?:number\s+|no\.?\s*|#\s*)?(?P<dest>{_NUM})"
+    r"[\s.!?]*$",
+    re.IGNORECASE,
 )
 _RECENT_RE = re.compile(
     r"\b(?:show|open|see)(?:\s+me)?(?:\s+(?:my|the|all))?\s+recent(?:\s+screens?)?\b", re.IGNORECASE
@@ -100,6 +141,7 @@ class Intent:
     refs: list[str]
     pill: str
     filler: str
+    only_pointing: bool = False  # nothing but a reference to stops: the highlight is the answer
 
 
 @dataclass(frozen=True)
@@ -135,11 +177,18 @@ def detect_kind(text: str, active_template: TemplateId | None) -> IntentKind | N
     return None
 
 
-def find_refs(text: str, anchors: list[VoiceAnchor], selected: VoiceAnchor | None) -> list[str]:
+def find_refs(
+    text: str,
+    anchors: list[VoiceAnchor],
+    selected: VoiceAnchor | None,
+    meals: Sequence[VoiceAnchor] = (),
+) -> list[str]:
     """Anchor refs the utterance points at, in the order spoken.
 
-    Understands "#1", "number two", "one and two", "the first two", an anchor's label on the
-    screen, and "this one" (the selected anchor). Refs that are not on the screen are dropped.
+    Understands "#1", "number two", "one and two", "the first two", "the second stop", "the
+    last one", an anchor's label on the screen, a stop named by part of its name ("Kiyomizu"),
+    a meal word ("lunch", resolved among ``meals``, the open day's meal stops) and "this one"
+    (the selected anchor). Refs that are not on the screen are dropped.
     """
     t = text.casefold()
     present = {a.ref for a in anchors}
@@ -160,11 +209,19 @@ def find_refs(text: str, anchors: list[VoiceAnchor], selected: VoiceAnchor | Non
         count = parse_ref(m.group(1)) or 0
         for n in range(1, count + 1):
             add(m.start() + n * 0.01, n)
+    for m in _ORDINAL_STOP_RE.finditer(t):
+        if m.group(1) == "last":
+            if anchors:
+                found.append((m.start(), anchors[-1].ref))
+        else:
+            add(m.start(), parse_ref(m.group(1)))
     for anchor in anchors:
         label = anchor.label.casefold()
         pos = t.find(label) if len(label) >= 3 else -1
         if pos >= 0:
             found.append((pos, anchor.ref))
+    if not found:
+        found += _named_stops(t, anchors) + _meal_refs(t, meals)
     if not found:
         slug = find_area(text)
         if slug is not None:
@@ -180,17 +237,80 @@ def find_refs(text: str, anchors: list[VoiceAnchor], selected: VoiceAnchor | Non
     return refs
 
 
+def _named_stops(t: str, anchors: list[VoiceAnchor]) -> list[tuple[float, str]]:
+    """Stops whose name has a word the utterance uses ("Kiyomizu" for "Kiyomizu-dera"),
+    when exactly one stop does."""
+    found: list[tuple[float, str]] = []
+    for m in _WORD_RE.finditer(t):
+        word = m.group()
+        if len(word) < 4 or word in _NOT_A_STOP_NAME:
+            continue
+        hits = [
+            a.ref
+            for a in anchors
+            if a.entity_type == "slot" and word in _WORD_RE.findall(a.label.casefold())
+        ]
+        if len(hits) == 1:
+            found.append((m.start(), hits[0]))
+    return found
+
+
+def _meal_refs(t: str, meals: Sequence[VoiceAnchor]) -> list[tuple[float, str]]:
+    """The meal stop a meal word means: one named for it, else the day's first meal."""
+    meal = _MEAL_RE.search(t)
+    if meal is None or not meals:
+        return []
+    named = next((a for a in meals if meal.group(1) in a.label.casefold()), meals[0])
+    return [(meal.start(), named.ref)]
+
+
+_FILLER_WORDS = {
+    "what", "whats", "what's", "is", "are", "where", "wheres", "where's", "show", "me", "which",
+    "the", "that", "this", "one", "please", "and", "it", "a", "stop", "stops", "s",
+}  # fmt: skip
+
+
+def _only_pointing(text: str, anchors: list[VoiceAnchor], meals: Sequence[VoiceAnchor]) -> bool:
+    """Whether, once the words that point at stops are taken out ("#2", "the second stop",
+    "stop 3", a stop's name or a word of it, "lunch"), only question and filler words are
+    left. "What's the second stop?" is; "drop the second stop" or "move it to 3pm" is not."""
+    t = text.casefold().replace("\u2019", "'")
+    for pattern in (_HASH_RE, _NUMBERED_RE, _ORDINAL_STOP_RE, _MEAL_RE):
+        t = pattern.sub(" ", t)
+    slot_words = {
+        w
+        for a in [*anchors, *meals]
+        if a.entity_type == "slot"
+        for w in _WORD_RE.findall(a.label.casefold())
+    }
+    labels = sorted((a.label.casefold() for a in anchors if a.entity_type == "slot"), key=len)
+    for label in reversed(labels):
+        t = t.replace(label, " ")
+    words = re.findall(r"[a-z0-9']+", t)
+    return all(w in _FILLER_WORDS or (len(w) >= 4 and w in slot_words) for w in words)
+
+
 def lock_on(
     text: str,
     active_template: TemplateId | None,
     anchors: list[VoiceAnchor],
     selected: VoiceAnchor | None,
+    meals: Sequence[VoiceAnchor] = (),
 ) -> Intent | None:
-    """The intent, the anchors to pulse and a pill naming it; None when nothing is clear."""
+    """The intent, the anchors to pulse and a pill naming it; None when nothing is clear.
+
+    On an itinerary, words that only point at stops ("what's the second stop", "lunch") are an
+    intent of their own: the stops light up and no model call is needed to do that.
+    """
     kind = detect_kind(text, active_template)
+    refs = find_refs(text, anchors, selected, meals)
     if kind is None:
-        return None
-    refs = find_refs(text, anchors, selected)
+        if active_template != "itinerary_timeline" or not refs:
+            return None
+        labels = {a.ref: a.label for a in anchors}
+        pill = "Looking at " + ", ".join(labels.get(r, r) for r in refs[:2]) + "…"
+        pure = _only_pointing(text, anchors, meals)
+        return Intent(kind="point", refs=refs, pill=pill, filler="", only_pointing=pure)
     labels = {a.ref: a.label for a in anchors}
     pill = _pill(kind, refs, labels)
     return Intent(kind=kind, refs=refs, pill=pill, filler=FILLERS[kind])
@@ -213,7 +333,8 @@ def _pill(kind: IntentKind, refs: list[str], labels: dict[str, str]) -> str:
 
 
 def parse_fast(text: str) -> FastPath | None:
-    """The utterances that need no model: undo, go back, show day N, recent screens, save as."""
+    """The utterances that need no model: undo, go back, show day N, recent screens, save as,
+    and the user's own trips (list them, open one)."""
     stripped = text.strip()
     save = _SAVE_AS_RE.search(stripped)
     if save is not None:
@@ -225,11 +346,26 @@ def parse_fast(text: str) -> FastPath | None:
         return FastPath("back", back.group("what").strip(" .!?,"))
     day = _SHOW_DAY_RE.search(stripped)
     if day is not None:
-        number = parse_ref(day.group("n").casefold())
+        number = parse_ref((day.group("n") or day.group("m") or day.group("k")).casefold())
         if number is not None:
             return FastPath("show_day", str(number))
+    trip = parse_trip(stripped)
+    if trip is not None:
+        return trip
     if _RECENT_RE.search(stripped):
         return FastPath("recent")
+    return None
+
+
+def parse_trip(text: str) -> FastPath | None:
+    """ "show my trips" lists them; "open my Tokyo trip", "show my Tokyo itinerary", "open my
+    trip to Tokyo" or "open trip 2" opens one. Anything else is not about the user's trips."""
+    if _TRIPS_RE.search(text) is not None:
+        return FastPath("trips")
+    for pattern in (_OPEN_TRIP_RE, _OPEN_TRIP_TO_RE, _OPEN_TRIP_N_RE):
+        found = pattern.search(text)
+        if found is not None:
+            return FastPath("open_trip", found.group("dest").strip())
     return None
 
 
@@ -245,7 +381,7 @@ def parse_pin(text: str) -> PinIntent | None:
     )
 
 
-def normalise_title(raw: str, default: str = "Kyoto draft") -> str:
+def normalise_title(raw: str, default: str = DEFAULT_SAVE_TITLE) -> str:
     """ "my kyoto march draft." -> "Kyoto March draft": no article, no stray punctuation."""
     title = _ARTICLES_RE.sub("", " ".join(raw.split()).strip(" .!?,\"'“”"))
     if not title:

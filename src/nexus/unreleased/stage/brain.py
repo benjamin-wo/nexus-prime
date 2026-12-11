@@ -27,7 +27,14 @@ from langchain_core.runnables import Runnable
 
 from nexus.application.clock import utcnow
 from nexus.domain.ledger import UserId
-from nexus.unreleased.stage.actions import area_of_anchor, pin_area, screen_subject, undo_screen
+from nexus.unreleased.stage.actions import (
+    area_of_anchor,
+    describe_stops,
+    meal_anchors,
+    pin_area,
+    screen_subject,
+    undo_screen,
+)
 from nexus.unreleased.stage.builders import IdeasLike, PlacesLike, RoutesLike, Sources, find_area
 from nexus.unreleased.stage.controller import Brain
 from nexus.unreleased.stage.feasibility import LegTime
@@ -35,6 +42,7 @@ from nexus.unreleased.stage.fixtures import AREAS_BY_ID
 from nexus.unreleased.stage.intent import (
     FILLERS,
     FastPath,
+    Intent,
     PinIntent,
     lock_on,
     normalise_title,
@@ -48,26 +56,36 @@ from nexus.unreleased.stage.router import FallbackRouter, plan_args
 from nexus.unreleased.stage.schemas import ItineraryTimelinePayload, StageScreen
 from nexus.unreleased.stage.tools import (
     NavigateArgs,
+    OpenTripArgs,
     Result,
     SaveDraftArgs,
     StageTools,
 )
+from nexus.unreleased.stage.trips_source import TripsLike
 
 log = logging.getLogger(__name__)
 
+MAX_TRIPS_LISTED = 12
+TRIP_FAST = ("trips", "open_trip")
 TOOL_ROUNDS = 4
 TURN_BUDGET_S = 20.0
 HISTORY_TURNS = 8
 
 SYSTEM_PROMPT = """\
-You are Nexus, a calm Kyoto trip co-planner on a voice-first stage. The user talks and taps; \
-the screen on the stage changes through your tools.
+You are Nexus, a calm trip co-planner on a voice-first stage. The user talks and taps; \
+the screen on the stage changes through your tools. You can open the user's own trips and plan \
+a new Kyoto trip from scratch.
 
 Your reply is SPOKEN aloud: at most 2 short sentences and 45 words, no lists, no markdown, no \
 emoji. Quote only figures that appear in tool results; never invent places, times, distances \
 or numbers. Pass the user's spoken refs ("#2", "Okazaki", "lunch") to tools, never ids.
 
-How a trip comes together: show_areas for the first request (then ask which two areas fit), \
+The user's own trips are listed in <trips>: open_trip_itinerary opens one by name or number \
+and its stops and times are real, so never invent or add stops of your own; edit_day edits only \
+the screen, and save_draft always makes a NEW trip, so say the original trip is never changed. \
+If <trips> is none, say plainly that they have no trips yet.
+
+How a new trip comes together: show_areas for the first request (then ask which two areas fit), \
 compare_areas for two areas, open_area for one (it can be pinned as the basecamp), plan_trip \
 once a basecamp is pinned, edit_day to move, add or remove stops, navigate to go back, switch \
 day or show recent screens, save_draft to save the itinerary (the user confirms on screen). \
@@ -115,6 +133,7 @@ class StageBrain:
     ) -> None:
         self._model = model
         self._clock = clock
+        self._sources = sources
         self._budget = turn_budget_s
         self._tools = StageTools(sources, leg_time, self._today)
         self._router = FallbackRouter(self._tools, self._today)
@@ -132,9 +151,12 @@ class StageBrain:
             return
         screen = await ops.active()
         fast = parse_fast(text)
+        if fast is not None and fast.kind in TRIP_FAST and self._sources(ops.user_id).trips is None:
+            fast = None  # no trips behind this socket: leave it to the planner
         spoken = ""
 
         pin = parse_pin(text) if fast is None else None
+        intent: Intent | None = None
 
         # 1. Lock-on, before any slow work.
         if pin is not None:
@@ -147,13 +169,17 @@ class StageBrain:
                 screen.template if screen is not None else None,
                 screen.anchors if screen is not None else [],
                 await ops.selected(),
+                meal_anchors(screen),
             )
             if intent is not None:
                 await ops.target(intent.refs, intent.pill, screen=screen)
-                await ops.say(intent.filler)
+                if intent.filler:
+                    await ops.say(intent.filler)
 
         # 2. Fast paths, 3. the model, 4. the offline router.
-        if pin is not None:
+        if intent is not None and intent.only_pointing:
+            spoken = describe_stops(screen, intent.refs)  # "What's the second stop?": no model
+        elif pin is not None:
             spoken = await self._pin(pin, text, ops, screen)
         elif fast is not None:
             spoken = await self._fast(fast, ops, screen)
@@ -206,6 +232,11 @@ class StageBrain:
             )
         if fast.kind == "recent":
             return await self._spoken(self._tools.navigate(ops, NavigateArgs(action="open_stack")))
+        if fast.kind == "trips":
+            return await self._spoken(self._tools.list_trips(ops))
+        if fast.kind == "open_trip":
+            args = OpenTripArgs(trip=fast.arg or "next")
+            return await self._spoken(self._tools.open_trip_itinerary(ops, args))
         title = normalise_title(fast.arg or "")
         return await self._spoken(self._tools.save_draft(ops, SaveDraftArgs(title=title)))
 
@@ -244,7 +275,17 @@ class StageBrain:
         if self._bound is None:
             self._bound = model.bind_tools(self._tools.schemas())
         messages: list[BaseMessage] = [
-            SystemMessage(content=f"{SYSTEM_PROMPT}\n{await self._stage_block(ops)}"),
+            SystemMessage(
+                content="\n".join(
+                    part
+                    for part in (
+                        SYSTEM_PROMPT,
+                        await self._stage_block(ops),
+                        await self._trips_block(ops),
+                    )
+                    if part
+                )
+            ),
         ]
         for said, replied in self._history:
             messages += [HumanMessage(content=said), AIMessage(content=replied)]
@@ -302,11 +343,26 @@ class StageBrain:
         lines.append("</active_stage>")
         return "\n".join(lines)
 
+    async def _trips_block(self, ops: StageOps) -> str:
+        """The user's trips by number and name (never ids); empty when trips are not wired."""
+        trips = self._sources(ops.user_id).trips
+        if trips is None:
+            return ""
+        try:
+            found = await trips.list_trips(ops.user_id)
+        except Exception:
+            log.warning("stage trips lookup failed", exc_info=True)
+            return ""
+        rows = [f"{t.ref} {t.destination} ({t.when()})" for t in found[:MAX_TRIPS_LISTED]]
+        return "\n".join(["<trips>", "; ".join(rows) or "none", "</trips>"])
+
     @staticmethod
     def _itinerary_lines(screen: StageScreen) -> list[str]:
         itinerary = ItineraryTimelinePayload.model_validate(screen.payload)
         day = next((d for d in itinerary.days if d.key == itinerary.active_day), None)
         lines = [f"days: {', '.join(d.key for d in itinerary.days)}"]
+        if itinerary.source_trip is not None:
+            lines.append(f"source: the user's own {itinerary.city} trip (real stops)")
         if day is not None:
             lines.append(f"active_day: {day.key} ({day.label})")
             lines.append(
@@ -322,11 +378,12 @@ def make_sources(
     places: PlacesLike | None = None,
     routes: RoutesLike | None = None,
     ideas: IdeasLike | None = None,
+    trips: TripsLike | None = None,
 ) -> Callable[[UserId], Sources]:
-    """Per-user data sources over the app's (optional) Places, Routes and IdeaFinder."""
+    """Per-user data sources over the app's (optional) Places, Routes, IdeaFinder and trips."""
 
     def sources(user_id: UserId) -> Sources:
-        return Sources(user_id=user_id, places=places, routes=routes, ideas=ideas)
+        return Sources(user_id=user_id, places=places, routes=routes, ideas=ideas, trips=trips)
 
     return sources
 

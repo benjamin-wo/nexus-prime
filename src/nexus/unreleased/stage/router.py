@@ -20,8 +20,8 @@ from nexus.unreleased.stage.intent import (
     normalise_title,
     parse_fast,
 )
-from nexus.unreleased.stage.ops import StageOps, parse_ref
-from nexus.unreleased.stage.schemas import ItineraryTimelinePayload, SlotKind
+from nexus.unreleased.stage.ops import StageOps, ordinal_ref, parse_ref
+from nexus.unreleased.stage.schemas import ItineraryTimelinePayload, PlanKind
 from nexus.unreleased.stage.tools import (
     AddArgs,
     CompareAreasArgs,
@@ -54,7 +54,7 @@ _TIME_RE = re.compile(
 )
 _DAYS_RE = re.compile(r"\b(\d{1,2}|one|two|three|four|five|six|seven)[\s-]+days?\b", re.IGNORECASE)
 _FILLER_WORDS = {"a", "an", "the", "another", "break", "stop", "stop:", "for", "of", "to", "my"}
-_KINDS: tuple[tuple[tuple[str, ...], SlotKind], ...] = (
+_KINDS: tuple[tuple[tuple[str, ...], PlanKind], ...] = (
     (("reset", "rest", "nap", "downtime", "hotel"), "reset"),
     (("coffee", "cafe", "café", "espresso"), "cafe"),
     (("lunch", "dinner", "breakfast", "brunch", "meal", "eat"), "meal"),
@@ -67,6 +67,11 @@ _CRITERIA = {
     "coffee": "coffee",
     "walk": "walkable",
 }
+
+
+def _is_ordinal(ref: str) -> bool:
+    """ "the second stop" names a stop by place in the list: left to the model, not guessed."""
+    return ordinal_ref(ref) is not None
 
 
 def parse_time(hour: int, minute: int, meridiem: str | None) -> str | None:
@@ -106,7 +111,7 @@ def parse_add(text: str) -> AddArgs | None:
     joined = " ".join(words).strip()
     title = joined[:1].upper() + joined[1:] or "Break"
     folded = title.casefold()
-    kind: SlotKind = next((k for names, k in _KINDS if any(n in folded for n in names)), "sight")
+    kind: PlanKind = next((k for names, k in _KINDS if any(n in folded for n in names)), "sight")
     return AddArgs(title=title, start=start, duration_min=min(max(minutes, 5), 600), kind=kind)
 
 
@@ -213,6 +218,8 @@ class FallbackRouter:
             # A stop already right before the target stays put: the move is then a no-op.
             if sure and (
                 slot_ref is None
+                or _is_ordinal(slot_ref)
+                or _is_ordinal(where)
                 or resolve_slot(day, slot_ref) is None
                 or resolve_slot(day, where) is None
             ):
@@ -229,7 +236,9 @@ class FallbackRouter:
         if removed is not None:
             what = removed.group("what").strip()
             remove = selected_title if what.casefold() in _PRONOUNS else what
-            if remove is not None and resolve_slot(day, remove) is None:
+            if remove is not None and (
+                resolve_slot(day, remove) is None or (sure and _is_ordinal(remove))
+            ):
                 remove = None
                 if sure:
                     return None

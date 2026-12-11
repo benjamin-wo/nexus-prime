@@ -49,6 +49,7 @@ from nexus.unreleased.stage.schemas import (
     VoiceAnchor,
     validate_payload,
 )
+from nexus.unreleased.stage.trips_source import TripsLike
 
 log = logging.getLogger(__name__)
 
@@ -76,6 +77,7 @@ class Sources:
     places: PlacesLike | None = None
     routes: RoutesLike | None = None
     ideas: IdeasLike | None = None
+    trips: TripsLike | None = None
     timeout_s: float = 2.5
 
 

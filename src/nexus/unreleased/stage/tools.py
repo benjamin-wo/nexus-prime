@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from nexus.agent.tools.core import inline_refs
 from nexus.domain.ledger import UserId
+from nexus.unreleased.stage import trip_tools
 from nexus.unreleased.stage.actions import changed_refs, pin_area, switch_day
 from nexus.unreleased.stage.builders import (
     Sources,
@@ -42,7 +43,7 @@ from nexus.unreleased.stage.schemas import (
     ItineraryDay,
     ItinerarySlot,
     ItineraryTimelinePayload,
-    SlotKind,
+    PlanKind,
     StageScreen,
     VoiceAnchor,
 )
@@ -100,7 +101,7 @@ class AddArgs(ToolArgs):
     title: str
     start: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="24-hour HH:MM")
     duration_min: int = Field(ge=5, le=600)
-    kind: SlotKind = "sight"
+    kind: PlanKind = "sight"
 
 
 class EditDayArgs(ToolArgs):
@@ -120,6 +121,14 @@ class NavigateArgs(ToolArgs):
 
 class SaveDraftArgs(ToolArgs):
     title: str = Field(min_length=1, max_length=80, description="Kyoto March draft")
+
+
+class OpenTripArgs(ToolArgs):
+    trip: str = Field(
+        min_length=1,
+        max_length=80,
+        description="One of the user's trips by name or number: Tokyo, 2, next",
+    )
 
 
 @dataclass(frozen=True)
@@ -172,8 +181,15 @@ SPECS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         "save_draft",
-        "Open the confirm sheet to save the itinerary on screen as a trip draft.",
+        "Open the confirm sheet to save the itinerary on screen as a trip draft. Saving always "
+        "makes a NEW trip; the user's own trip is never changed.",
         SaveDraftArgs,
+    ),
+    ToolSpec(
+        "open_trip_itinerary",
+        "Open one of the user's own trips as an itinerary on the stage: its real stops and "
+        "times. Pass the trip's name or number from <trips>. Use it for 'open my Tokyo trip'.",
+        OpenTripArgs,
     ),
 )
 
@@ -219,9 +235,10 @@ def resolve_slot(day: ItineraryDay, ref: str) -> ItinerarySlot | None:
     """A stop of ``day`` by ref ("#5"), name ("Kiyomizu"), or meal word ("lunch")."""
     anchors = _day_anchors(day)
     found = match_anchor(anchors, ref)
-    if found is None and ref.strip().casefold() in _MEALS:
-        meal = next((s for s in day.slots if s.kind == "meal"), None)
-        return meal
+    word = ref.strip().casefold()
+    if found is None and word in _MEALS:
+        meals = [s for s in day.slots if s.kind == "meal"]
+        return next((s for s in meals if word in s.title.casefold()), meals[0] if meals else None)
     if found is None:
         return None
     return next(s for s in day.slots if s.slot_id == found.entity_id)
@@ -528,8 +545,17 @@ class StageTools:
             return _error("that screen is no longer available")
         return {"recalled": target.crumb, "spoken": f"Back to {screen_name(target)}."}
 
+    async def list_trips(self, ops: StageOps) -> Result:
+        """ "Show my trips": the user's trips by name (no screen change)."""
+        return await trip_tools.list_trips(self._sources(ops.user_id).trips, ops.user_id)
+
+    async def open_trip_itinerary(self, ops: StageOps, args: OpenTripArgs) -> Result:
+        return await trip_tools.open_trip(
+            ops, self._sources(ops.user_id).trips, self._leg_time, self._today(), args.trip
+        )
+
     async def save_draft(self, ops: StageOps, args: SaveDraftArgs) -> Result:
-        title = normalise_title(args.title)
+        title = await ops.save_title(normalise_title(args.title))
         if await ops.offer_save(title) is None:
             return {"error": "there is no itinerary on screen to save", "already_said": True}
         return {

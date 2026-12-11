@@ -9,6 +9,7 @@ from nexus.application.trips import TripDraft, create_trip, local_today
 from nexus.application.users import get_user
 from nexus.domain.ledger import UserId
 from nexus.domain.trips import MAX_NOTES
+from nexus.unreleased.stage.plan_saver import save_plan_trip
 from nexus.unreleased.stage.schemas import ItineraryDay, ItineraryTimelinePayload
 
 type UowFactory = Callable[[], UnitOfWork]
@@ -61,6 +62,10 @@ class UowTripSaver:
         now = self._clock()
         try:
             user = await get_user(self._uow(), user_id)
+            if itinerary.source_trip is not None:
+                # Opened from the user's own trip: a new trip with its plans, never an update.
+                made = await save_plan_trip(self._uow, user, title, itinerary, now=now)
+                return made.destination
             start, end = trip_dates(itinerary.days, local_today(user, now))
             draft = TripDraft(
                 destination=itinerary.city or "Kyoto",

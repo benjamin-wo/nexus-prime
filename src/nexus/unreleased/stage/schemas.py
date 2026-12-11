@@ -88,7 +88,9 @@ class DeepDiveReaderPayload(Wire):
     pinned: bool = False
 
 
-SlotKind = Literal["sight", "meal", "cafe", "reset", "walk", "shopping"]
+PlanKind = Literal["sight", "meal", "cafe", "reset", "walk", "shopping"]
+# A real trip also has stays and journeys: shown on the timeline, never added by the model.
+SlotKind = Literal["sight", "meal", "cafe", "reset", "walk", "shopping", "stay", "flight", "train"]
 
 
 class ItinerarySlot(Wire):
@@ -131,6 +133,9 @@ class ItineraryTimelinePayload(Wire):
     days: list[ItineraryDay]
     active_day: str  # a day key
     issues: list[FeasibilityIssue] = Field(default_factory=list)
+    # The user's trip this screen was opened from (its id, server side); None for a draft made
+    # from scratch. Saving a screen with one makes a NEW trip and never touches that one.
+    source_trip: str | None = None
 
 
 class _CatalogPayloads(Mapping[str, type[Wire]]):
