@@ -21,6 +21,7 @@ from nexus.application.routes import Leg
 from nexus.domain.ledger import UserId
 from nexus.domain.places import Place, Point, metres_between
 from nexus.domain.routes import Mode
+from nexus.unreleased.stage.day_templates import BASECAMP_DAYS
 from nexus.unreleased.stage.fixtures import (
     AREAS,
     AREAS_BY_ID,
@@ -630,108 +631,6 @@ async def area_reader(src: Sources, area_id: str, question: str | None) -> Built
     )
 
 
-@dataclass(frozen=True, slots=True)
-class _SlotSpec:
-    place_id: str
-    start: str
-    fixed_start: bool = False
-    duration_override: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class _DayTemplate:
-    theme: str
-    stops: tuple[_SlotSpec, ...]
-
-
-# Day 1 from Okazaki: the exact 6-stop storyboard day.
-_DAY_OKAZAKI_STORYBOARD = _DayTemplate(
-    theme="Okazaki & Higashiyama",
-    stops=(
-        # Timed for the demo's co-edit beat: moving Kiyomizu-dera above the 12:00 lunch makes
-        # it run late, and the feasibility check offers the one-tap shift to 12:45.
-        _SlotSpec("nanzenji", "07:30", duration_override=45),
-        _SlotSpec("keage_incline", "08:25", duration_override=30),
-        _SlotSpec("blue_bottle_nanzenji", "09:00"),
-        _SlotSpec("heian_shrine", "09:45", duration_override=45),
-        _SlotSpec("okazaki_lunch", "12:00", fixed_start=True),
-        _SlotSpec("kiyomizu_dera", "13:35", duration_override=75),
-    ),
-)
-
-_DAY_PHILOSOPHER_GION = _DayTemplate(
-    theme="Philosopher's Path & Gion",
-    stops=(
-        _SlotSpec("philosophers_path", "08:00"),
-        _SlotSpec("kyoto_municipal_museum", "10:00"),
-        _SlotSpec("gion_lunch", "12:00", fixed_start=True),
-        _SlotSpec("sannenzaka_ninenzaka", "13:45"),
-        _SlotSpec("yasaka_shrine", "14:45"),
-        _SlotSpec("gion_shirakawa", "15:45"),
-    ),
-)
-
-_DAY_HIGASHIYAMA = _DayTemplate(
-    theme="Higashiyama & Gion",
-    stops=(
-        _SlotSpec("kiyomizu_dera", "07:30"),
-        _SlotSpec("sannenzaka_ninenzaka", "09:15"),
-        _SlotSpec("arabica_higashiyama", "10:15"),
-        _SlotSpec("yasaka_shrine", "11:00"),
-        _SlotSpec("gion_lunch", "12:00", fixed_start=True),
-        _SlotSpec("gion_shirakawa", "14:00"),
-    ),
-)
-
-_DAY_ARASHIYAMA = _DayTemplate(
-    theme="Arashiyama",
-    stops=(
-        _SlotSpec("arashiyama_bamboo", "07:30"),
-        _SlotSpec("tenryuji", "08:30"),
-        _SlotSpec("arabica_arashiyama", "09:45"),
-        _SlotSpec("arashiyama_lunch", "12:00", fixed_start=True),
-        _SlotSpec("kyoto_national_museum", "14:30"),
-    ),
-)
-
-_DAY_NAKAGYO = _DayTemplate(
-    theme="Nakagyo & Nishiki",
-    stops=(
-        _SlotSpec("weekenders_coffee", "08:00"),
-        _SlotSpec("nishiki_market", "09:30"),
-        _SlotSpec("nishiki_lunch", "12:00", fixed_start=True),
-        _SlotSpec("kyoto_national_museum", "14:00"),
-    ),
-)
-
-_BASECAMP_DAYS: dict[str, tuple[_DayTemplate, ...]] = {
-    "okazaki": (
-        _DAY_OKAZAKI_STORYBOARD,
-        _DAY_PHILOSOPHER_GION,
-        _DAY_ARASHIYAMA,
-        _DAY_NAKAGYO,
-    ),
-    "higashiyama": (
-        _DAY_HIGASHIYAMA,
-        _DAY_OKAZAKI_STORYBOARD,
-        _DAY_ARASHIYAMA,
-        _DAY_NAKAGYO,
-    ),
-    "arashiyama": (
-        _DAY_ARASHIYAMA,
-        _DAY_OKAZAKI_STORYBOARD,
-        _DAY_HIGASHIYAMA,
-        _DAY_NAKAGYO,
-    ),
-    "nakagyo": (
-        _DAY_NAKAGYO,
-        _DAY_OKAZAKI_STORYBOARD,
-        _DAY_HIGASHIYAMA,
-        _DAY_ARASHIYAMA,
-    ),
-}
-
-
 async def day_plan(
     src: Sources,
     basecamp_id: str,
@@ -744,7 +643,7 @@ async def day_plan(
     if day_number < 1:
         raise ValueError(f"day_number must be >= 1, got {day_number}")
     area = _require_area(basecamp_id)
-    templates = _BASECAMP_DAYS[area.id]
+    templates = BASECAMP_DAYS[area.id]
     template = templates[(day_number - 1) % len(templates)]
 
     iso_date = (start_date + timedelta(days=day_number - 1)).isoformat() if start_date else None
