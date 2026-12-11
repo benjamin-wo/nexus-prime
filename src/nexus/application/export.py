@@ -114,9 +114,43 @@ def _trips(data: dict[str, list[Row]], me: UserId) -> Row:
     }
 
 
+def _stage(data: dict[str, list[Row]], me: UserId) -> Row:
+    """The user's Stage screens (with their catalog view kind) and telemetry events."""
+    from nexus.agent.stage_views import kind_for_template
+
+    screens = [
+        {
+            "screen_id": r["id"],
+            "template": r["template"],
+            "kind": kind_for_template(r["template"]),
+            "title": r["title"],
+            "crumb": r["crumb"],
+            "pinned": r["pinned"],
+            "created_at": r["created_at"],
+            "payload": r["payload"],
+        }
+        for r in data["stage_screens"]
+        if r.get("user_id", me) == me
+    ]
+    events = [
+        {
+            "id": r["id"],
+            "screen_id": r["screen_id"],
+            "kind": r["event"],
+            "dwell_ms": r["dwell_ms"],
+            "created_at": r["created_at"],
+        }
+        for r in data["stage_events"]
+        if r.get("user_id", me) == me
+    ]
+    return {"stage_screens": screens, "stage_events": events}
+
+
 def _area(area: Area, data: dict[str, list[Row]], me: UserId, files: dict[UUID, str]) -> Row:
     if area.file == "trips.json":
         return _trips(data, me)
+    if area.file == "stage.json":
+        return _stage(data, me)
     out: Row = {}
     for table in area.tables:
         rows = data[table]

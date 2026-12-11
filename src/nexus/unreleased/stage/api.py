@@ -49,6 +49,7 @@ from nexus.unreleased.stage.schemas import (
     TextTurnMsg,
     TranscriptMsg,
 )
+from nexus.unreleased.stage.spend import PgSpeechSpend
 from nexus.unreleased.stage.wiring import stage_controllers
 
 log = logging.getLogger(__name__)
@@ -79,7 +80,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         if getattr(app.state, "stage_controllers", None) is not None:  # a test installed its own
             yield
             return
-        async with stage_controllers(app.state.settings, getattr(app.state, "web", None)) as f:
+        web: WebRuntime | None = getattr(app.state, "web", None)
+        spend = PgSpeechSpend(engine, clock=web.clock if web is not None else utcnow)
+        async with stage_controllers(app.state.settings, web, speech_spend=spend) as f:
             install_controllers(app, f)
             yield
     finally:

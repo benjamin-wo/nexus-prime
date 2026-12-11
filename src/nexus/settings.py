@@ -5,6 +5,7 @@ process instead of falling back to a default.
 """
 
 import json
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from typing import Annotated, Literal, Self
@@ -190,6 +191,9 @@ class Settings(BaseSettings):
     stage_tts_model: str = "google/gemini-3.8-flash-lite-tts"
     stage_tts_voice: str = "Kore"
     stage_tts_url: str = "https://openrouter.ai/api/v1/audio/speech"
+    # Daily per-user spend caps (USD, UTC day) for Stage speech; 0 disables that direction.
+    stage_stt_daily_cap_usd: Decimal = Field(default=Decimal("1.00"), ge=Decimal(0))
+    stage_tts_daily_cap_usd: Decimal = Field(default=Decimal("1.00"), ge=Decimal(0))
     llm_request_timeout_seconds: float = Field(default=30.0, gt=0)
     llm_max_retries: int = Field(default=2, ge=0)
 
