@@ -31,3 +31,18 @@ async def test_moving_kiyomizu_before_lunch_offers_1245_and_the_fix_sticks() -> 
     )
     assert issues == []
     assert next(s for s in fixed.slots if s.slot_id == issue.slot_id).start == "12:45"
+
+
+async def test_every_basecamp_plan_starts_without_issues() -> None:
+    """A fresh plan must not greet the user with amber pills: the only conflicts on screen
+    should be ones the user's own edits create."""
+    from nexus.unreleased.stage.schemas import ItineraryTimelinePayload
+
+    for basecamp in ("okazaki", "higashiyama", "arashiyama", "nakagyo"):
+        built = await builders.trip_plan(
+            builders.Sources(user_id=UserId(uuid4())), basecamp, 4, None, True
+        )
+        checked = await feasibility.check_trip(
+            ItineraryTimelinePayload.model_validate(built.payload), None
+        )
+        assert checked.issues == [], (basecamp, checked.issues)

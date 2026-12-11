@@ -40,7 +40,7 @@ DAY_PHILOSOPHER_GION = DayTemplate(
     theme="Philosopher's Path & Gion",
     stops=(
         SlotSpec("philosophers_path", "08:00"),
-        SlotSpec("kyoto_municipal_museum", "10:00"),
+        SlotSpec("kyoto_municipal_museum", "10:00", fixed_start=True),  # opens 10:00
         SlotSpec("gion_lunch", "12:00", fixed_start=True),
         SlotSpec("sannenzaka_ninenzaka", "13:45"),
         SlotSpec("yasaka_shrine", "14:45"),
@@ -64,7 +64,7 @@ DAY_ARASHIYAMA = DayTemplate(
     theme="Arashiyama",
     stops=(
         SlotSpec("arashiyama_bamboo", "07:30"),
-        SlotSpec("tenryuji", "08:30"),
+        SlotSpec("tenryuji", "08:45", fixed_start=True),  # opens 08:30
         SlotSpec("arabica_arashiyama", "09:45"),
         SlotSpec("arashiyama_lunch", "12:00", fixed_start=True),
         SlotSpec("kyoto_national_museum", "14:30"),
@@ -75,7 +75,7 @@ DAY_NAKAGYO = DayTemplate(
     theme="Nakagyo & Nishiki",
     stops=(
         SlotSpec("weekenders_coffee", "08:00"),
-        SlotSpec("nishiki_market", "09:30"),
+        SlotSpec("nishiki_market", "09:30", fixed_start=True),  # opens 09:30
         SlotSpec("nishiki_lunch", "12:00", fixed_start=True),
         SlotSpec("kyoto_national_museum", "14:00"),
     ),
