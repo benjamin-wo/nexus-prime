@@ -282,18 +282,21 @@ async def test_the_channel_is_dropped_when_the_last_socket_leaves(
     await again()
 
 
-async def test_a_big_screen_travels_as_a_pointer_and_arrives_as_a_push(
+async def test_a_big_screen_travels_as_a_pointer_and_keeps_its_kind(
     broadcaster: PostgresBroadcaster, store: PgStageStore, alice: UserId, bob: UserId
 ) -> None:
     big = screen("big", "Big one", pad=20_000)
-    patch = PatchMsg(screen=big, changed_refs=["#1"])
+    patch = PatchMsg(screen=big, changed_refs=["#1"], undoable=True)
     assert len(patch.model_dump_json()) > INLINE_LIMIT  # more than a notification can carry
     inbox = Inbox()
     await broadcaster.subscribe(alice, inbox)
     await store.save(alice, big)
     await broadcaster.publish(alice, patch)
     got = await inbox.next()
-    assert isinstance(got, PushMsg) and got.screen == big  # re-read from the store
+    # Re-read from the store, still a patch: the highlights and the undo chip survive.
+    assert got == PatchMsg(screen=big, changed_refs=["#1"], undoable=True)
+    await broadcaster.publish(alice, PushMsg(screen=big))
+    assert await inbox.next() == PushMsg(screen=big)
 
     small = PatchMsg(screen=screen("small"), changed_refs=["#1"])
     await store.save(alice, small.screen)
@@ -304,7 +307,7 @@ async def test_a_big_screen_travels_as_a_pointer_and_arrives_as_a_push(
     await store.save(bob, screen("big", "Bob's big one", pad=20_000))
     await broadcaster.publish(alice, PatchMsg(screen=screen("big", pad=20_000)))
     got = await inbox.next()
-    assert isinstance(got, PushMsg) and got.screen.title == "Big one"
+    assert isinstance(got, PatchMsg) and got.screen.title == "Big one"
 
 
 async def test_a_pointer_to_a_screen_that_is_gone_is_dropped(

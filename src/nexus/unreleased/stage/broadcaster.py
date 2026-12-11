@@ -146,7 +146,14 @@ class PostgresBroadcaster:
             if not isinstance(message, PushMsg | PatchMsg):
                 log.warning("stage message of %s too large to publish", message.type)
                 return
-            payload = json.dumps({"type": "stage.ref", "screen_id": message.screen.screen_id})
+            ref: dict[str, object] = {"type": "stage.ref", "screen_id": message.screen.screen_id}
+            if isinstance(message, PatchMsg):  # keep what makes it a patch: highlights and undo
+                ref |= {
+                    "kind": "patch",
+                    "changed_refs": list(message.changed_refs),
+                    "undoable": message.undoable,
+                }
+            payload = json.dumps(ref)
         async with self._engine.connect() as db:
             await db.execute(
                 text("SELECT pg_notify(:channel, :payload)"),
@@ -196,7 +203,15 @@ class PostgresBroadcaster:
                 screen = await self._store.get(user_id, str(raw.get("screen_id", "")))
                 if screen is None:
                     return
-                message: ServerMessage = PushMsg(screen=screen)
+                message: ServerMessage = (
+                    PatchMsg(
+                        screen=screen,
+                        changed_refs=[str(r) for r in raw.get("changed_refs", [])],
+                        undoable=bool(raw.get("undoable", False)),
+                    )
+                    if raw.get("kind") == "patch"
+                    else PushMsg(screen=screen)
+                )
             else:
                 message = _MESSAGES.validate_python(raw)
         except Exception:
