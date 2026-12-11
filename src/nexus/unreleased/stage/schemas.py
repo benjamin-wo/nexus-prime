@@ -104,6 +104,7 @@ class ItinerarySlot(Wire):
     transit_to_next_min: int | None = None  # filled by the feasibility check
     transit_mode: Literal["walk", "transit", "drive"] | None = None
     rain_swap: str | None = None  # indoor alternative shown as a tag
+    fixed_start: bool = False  # a booking (lunch at 12:00): reflow never moves it
 
 
 class ItineraryDay(Wire):

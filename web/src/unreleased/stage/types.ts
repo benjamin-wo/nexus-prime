@@ -77,6 +77,7 @@ export interface ItinerarySlot {
   transit_to_next_min: number | null;
   transit_mode: "walk" | "transit" | "drive" | null;
   rain_swap: string | null;
+  fixed_start: boolean; // a booking: reflow never moves it
 }
 export interface ItineraryDay {
   key: string; // "day_1"
