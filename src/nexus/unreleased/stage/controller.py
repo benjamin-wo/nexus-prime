@@ -19,6 +19,13 @@ from typing import Any, Literal, Protocol
 from uuid import uuid4
 
 from nexus.domain.ledger import UserId
+from nexus.unreleased.stage.actions import (
+    changed_refs,
+    pin_screen,
+    switch_day,
+    sync_slot_anchors,
+    undo_screen,
+)
 from nexus.unreleased.stage.ops import (
     InMemoryTripSaver,
     NoopSpeaker,
@@ -33,7 +40,6 @@ from nexus.unreleased.stage.schemas import (
     AudioStartMsg,
     BargeInMsg,
     ClientMessage,
-    DeepDiveReaderPayload,
     ErrorMsg,
     FeasibilityIssue,
     ItineraryDay,
@@ -44,7 +50,6 @@ from nexus.unreleased.stage.schemas import (
     TelemetryMsg,
     TemplateId,
     TextTurnMsg,
-    VoiceAnchor,
 )
 from nexus.unreleased.stage.undo import UndoLog
 
@@ -119,58 +124,6 @@ class NoTranscriber:
 
 def _find_day(itinerary: ItineraryTimelinePayload, day_key: str) -> ItineraryDay | None:
     return next((d for d in itinerary.days if d.key == day_key), None)
-
-
-def _slot_positions(days: list[ItineraryDay]) -> dict[str, tuple[int, str, str]]:
-    """slot_id -> (index in its day, start, anchor_ref)."""
-    return {
-        slot.slot_id: (i, slot.start, slot.anchor_ref)
-        for day in days
-        for i, slot in enumerate(day.slots)
-    }
-
-
-def _changed_refs(before: list[ItineraryDay], after: list[ItineraryDay]) -> list[str]:
-    """Anchor refs (in ``after``) of slots whose index or start differ from ``before``."""
-    old = _slot_positions(before)
-    refs: list[str] = []
-    for slot_id, (index, start, ref) in _slot_positions(after).items():
-        previous = old.get(slot_id)
-        if previous is None or previous[0] != index or previous[1] != start:
-            refs.append(ref)
-    return refs
-
-
-def _undone_refs(restored: list[ItineraryDay], current: list[ItineraryDay]) -> list[str]:
-    """Anchor refs (in ``restored``) of slots that differ from what is on screen now."""
-    now = _slot_positions(current)
-    refs: list[str] = []
-    for slot_id, (index, start, ref) in _slot_positions(restored).items():
-        seen = now.get(slot_id)
-        if seen is None or seen[0] != index or seen[1] != start:
-            refs.append(ref)
-    return refs
-
-
-def _sync_slot_anchors(anchors: list[VoiceAnchor], days: list[ItineraryDay]) -> list[VoiceAnchor]:
-    """Keep slot anchors pointing at their slot after a reorder renumbers the refs."""
-    slots = {slot.slot_id: slot for day in days for slot in day.slots}
-    synced: list[VoiceAnchor] = []
-    for anchor in anchors:
-        slot = slots.get(anchor.entity_id) if anchor.entity_type == "slot" else None
-        if slot is None:
-            synced.append(anchor)
-        else:
-            synced.append(anchor.model_copy(update={"ref": slot.anchor_ref, "label": slot.title}))
-    return synced
-
-
-def _subject(screen: StageScreen) -> str:
-    """What a deep dive is about: its area or place anchor, else its title."""
-    for anchor in screen.anchors:
-        if anchor.entity_type in ("area", "place"):
-            return anchor.label
-    return screen.title
 
 
 class StageControllerImpl:
@@ -389,20 +342,8 @@ class StageControllerImpl:
         await self.ops.target([anchor.ref], screen=screen)
 
     async def _pin(self, screen: StageScreen, *, pinned: bool) -> None:
-        if not await self._store.set_pinned(self._user_id, screen.screen_id, pinned):
+        if not await pin_screen(self.ops, screen, pinned=pinned):
             await self._error("That screen is no longer available.")
-            return
-        updated = screen.model_copy(update={"pinned": pinned})
-        if screen.template == "deep_dive_reader":
-            reader = DeepDiveReaderPayload.model_validate(screen.payload)
-            payload = reader.model_copy(update={"pinned": pinned}).model_dump(mode="json")
-            updated = updated.model_copy(update={"payload": payload})
-            subject = _subject(screen)
-            if pinned:
-                self.ops.basecamp = subject
-            elif self.ops.basecamp == subject:
-                self.ops.basecamp = None
-        await self.ops.patch(updated, [], undoable=False)
 
     async def _recall(self, msg: ActionMsg) -> None:
         target_id = msg.payload.get("target_screen_id")
@@ -413,20 +354,8 @@ class StageControllerImpl:
             await self._error("That screen is no longer available.")
 
     async def _switch_tab(self, msg: ActionMsg, screen: StageScreen) -> None:
-        day_key = msg.payload.get("day_key")
-        itinerary = ItineraryTimelinePayload.model_validate(screen.payload)
-        keys = [d.key for d in itinerary.days]
-        if not isinstance(day_key, str) or day_key not in keys:
+        if not await switch_day(self.ops, screen, msg.payload.get("day_key")):
             await self._error("Unknown day.")
-            return
-        payload = itinerary.model_copy(update={"active_day": day_key}).model_dump(mode="json")
-        await self.ops.patch(screen.model_copy(update={"payload": payload}), [], undoable=False)
-        await self.ops.nav(
-            "switch_tab",
-            day_key,
-            f"→ Day {keys.index(day_key) + 1}",
-            screen_id=screen.screen_id,
-        )
 
     async def _recompute(
         self,
@@ -443,10 +372,10 @@ class StageControllerImpl:
         patched = screen.model_copy(
             update={
                 "payload": updated.model_dump(mode="json"),
-                "anchors": _sync_slot_anchors(screen.anchors, days),
+                "anchors": sync_slot_anchors(screen.anchors, days),
             }
         )
-        await self.ops.patch(patched, _changed_refs([old_day], [checked]), undoable=True)
+        await self.ops.patch(patched, changed_refs([old_day], [checked]), undoable=True)
 
     async def _reorder(self, msg: ActionMsg, screen: StageScreen) -> None:
         day_key = msg.payload.get("day_key")
@@ -499,25 +428,7 @@ class StageControllerImpl:
             await self._settle()
 
     async def _undo(self, screen: StageScreen) -> None:
-        previous = self.ops.undo.pop(screen.screen_id)
-        if previous is None:
-            await self.ops.status("idle", "Nothing to undo")
-            return
-        # Pinning and the open tab are not edits: keep them as they are now.
-        restored = previous.model_copy(update={"pinned": screen.pinned})
-        refs: list[str] = []
-        if previous.template == "itinerary_timeline" and screen.template == "itinerary_timeline":
-            before = ItineraryTimelinePayload.model_validate(previous.payload)
-            now = ItineraryTimelinePayload.model_validate(screen.payload)
-            refs = _undone_refs(before.days, now.days)
-            active_day = (
-                now.active_day
-                if any(d.key == now.active_day for d in before.days)
-                else before.active_day
-            )
-            payload = before.model_copy(update={"active_day": active_day})
-            restored = restored.model_copy(update={"payload": payload.model_dump(mode="json")})
-        await self.ops.patch(restored, refs, undoable=False)
+        await undo_screen(self.ops, screen)
 
 
 def make_controller_factory(
