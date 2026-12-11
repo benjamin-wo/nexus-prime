@@ -12,9 +12,9 @@ code from tool results, and an anchor ref (``#1``) is resolved to its entity on 
 
 from collections.abc import Iterator, Mapping
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Wire(BaseModel):
@@ -165,13 +165,28 @@ def validate_payload(template: TemplateId, payload: dict[str, Any]) -> dict[str,
     return PAYLOADS[template].model_validate(payload).model_dump(mode="json")
 
 
+def _kind_of(template: str) -> str | None:
+    """The catalog view kind of a Stage template (ADR 0007): read from the catalog, imported
+    here lazily because the catalog's Stage views import these payload models."""
+    from nexus.agent.stage_views import kind_for_template
+
+    return kind_for_template(template)
+
+
 # --- Screens -----------------------------------------------------------------------------
 
 
 class StageScreen(Wire):
     screen_id: str
     template: TemplateId
-    kind: str | None = None
+    kind: str | None = None  # the catalog view kind; always follows from ``template``
+
+    @model_validator(mode="after")
+    def _fill_kind(self) -> Self:
+        if self.kind is None:
+            self.kind = _kind_of(self.template)
+        return self
+
     title: str
     glasses_chip: str = Field(max_length=48)
     crumb: str  # short breadcrumb label: "Moodboard", "Compare", "Day 1"
@@ -184,7 +199,14 @@ class StageScreen(Wire):
 class StageSummary(Wire):
     screen_id: str
     template: TemplateId
-    kind: str | None = None
+    kind: str | None = None  # the catalog view kind; always follows from ``template``
+
+    @model_validator(mode="after")
+    def _fill_kind(self) -> Self:
+        if self.kind is None:
+            self.kind = _kind_of(self.template)
+        return self
+
     title: str
     crumb: str
     pinned: bool
