@@ -73,7 +73,7 @@ Nothing in this ADR may change what a current user sees, hears or stores until t
 
 5. **Other channels stay as they are.** The Telegram bot's replies don't change; the Mini App and the iOS shell (ADR 0003) load the same web app and show the Stage entry only when `stage_enabled` is true for that user. The native bridge is unchanged.
 
-6. **Separate storage and costs.** Stage screens and events stay in their own tables (`stage_screens`, `stage_events`, migration `0086` today, **renumbered** against `claude/food-ai-first`'s `0086` before either merges). Speech-to-text and text-to-speech join `costs` as their own features with daily per-user caps (ADR 0006 decision 11), so Stage use can't eat into anyone's other allowances.
+6. **Separate storage and costs.** Stage screens and events stay in their own tables (`stage_screens`, `stage_events`, migration `0087`, renumbered so it follows `claude/food-ai-first`'s `0086`; its `down_revision` moves to `0086` when that lands). Speech-to-text and text-to-speech join `costs` as their own features with daily per-user caps (ADR 0006 decision 11), so Stage use can't eat into anyone's other allowances.
 
 7. **Rollback is a switch.** Turning the global flag off closes Stage sockets (code 4404), hides the entry point and leaves every user on today's app; stored screens are kept for when it comes back. A user's own switch does the same for that user. No migration has to be reversed to roll back.
 

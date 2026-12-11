@@ -1,4 +1,4 @@
-"""Tables of the unreleased Stage demo (migration 0086), on the shared ``metadata``.
+"""Tables of the unreleased Stage demo (migration 0087), on the shared ``metadata``.
 
 Kept out of ``tables.py``, which is at its size limit (tests/unit/test_module_size.py). Anything
 that needs the complete schema must import this module as well: the repository, the user-data

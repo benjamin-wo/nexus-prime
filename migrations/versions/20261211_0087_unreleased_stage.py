@@ -11,7 +11,11 @@ dismissed) and for how long. Rows are the user's own, deleted with them and by d
 Row-level security is the policy 0056 gave the other user-owned tables (copied here on purpose:
 a migration keeps meaning what it meant).
 
-Revision ID: 0086
+Numbered 0087 because PR #326 (``claude/food-ai-first``) takes 0086. Until that lands this
+revises 0085; when rebasing onto a main that has 0086, set ``down_revision`` to "0086" so the
+chain keeps one head.
+
+Revision ID: 0087
 Revises: 0085
 Create Date: 2026-12-11
 """
@@ -22,7 +26,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0086"
+revision: str = "0087"
 down_revision: str | None = "0085"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
