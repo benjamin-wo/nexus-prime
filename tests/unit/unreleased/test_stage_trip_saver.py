@@ -70,3 +70,15 @@ async def test_a_database_error_becomes_a_trip_save_error() -> None:
     itinerary = ItineraryTimelinePayload(city="Kyoto", days=[day(1)], active_day="day_1")
     with pytest.raises(TripSaveError, match="Couldn't save the draft"):
         await saver.save_draft(USER, "x", itinerary)
+
+
+async def test_an_unexpected_error_is_logged_and_never_shown() -> None:
+    def broken() -> None:
+        raise RuntimeError("relation trips: connection to 10.0.0.5 refused")
+
+    saver = UowTripSaver(broken)  # type: ignore[arg-type]
+    itinerary = ItineraryTimelinePayload(city="Kyoto", days=[day(1)], active_day="day_1")
+    with pytest.raises(TripSaveError) as raised:
+        await saver.save_draft(USER, "x", itinerary)
+    assert "10.0.0.5" not in str(raised.value)
+    assert "try again" in str(raised.value)

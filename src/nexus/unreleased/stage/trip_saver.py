@@ -1,5 +1,6 @@
 """Saves a Stage itinerary as a real trip, through the app's existing trip code."""
 
+import logging
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 
@@ -7,10 +8,13 @@ from nexus.application.clock import utcnow
 from nexus.application.ports import UnitOfWork
 from nexus.application.trips import TripDraft, create_trip, local_today
 from nexus.application.users import get_user
+from nexus.domain.errors import NexusError
 from nexus.domain.ledger import UserId
 from nexus.domain.trips import MAX_NOTES
 from nexus.unreleased.stage.plan_saver import save_plan_trip
 from nexus.unreleased.stage.schemas import ItineraryDay, ItineraryTimelinePayload
+
+_log = logging.getLogger(__name__)
 
 type UowFactory = Callable[[], UnitOfWork]
 
@@ -75,6 +79,11 @@ class UowTripSaver:
                 notes=itinerary_notes(title, itinerary),
             )
             trip = await create_trip(self._uow(), user, draft, now=now)
-        except Exception as exc:
+        except NexusError as exc:
+            # Domain errors are written for the user ("keep at most 50 trips").
             raise TripSaveError(f"Couldn't save the draft: {exc}") from exc
+        except Exception as exc:
+            # Anything else may carry SQL or internals: log it, show a fixed line.
+            _log.exception("stage trip save failed")
+            raise TripSaveError("Couldn't save the draft. Please try again.") from exc
         return trip.destination
