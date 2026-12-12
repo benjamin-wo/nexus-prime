@@ -26,6 +26,7 @@
     "change_itinerary_entry",
     "combine_duplicate_transactions",
     "connect_email",
+    "correct_food",
     "create_trip",
     "delete_category",
     "delete_transaction",
