@@ -55,7 +55,7 @@ class World:
 
 
 async def save(world: World, screen: ItineraryTimelinePayload, title: str = "Busan (Stage plan)"):  # type: ignore[no-untyped-def]
-    return await save_plan_trip(world.uow, USER_ROW, title, screen, now=NOW)
+    return await save_plan_trip(world.uow, USER_ROW, title, screen, now=NOW)  # type: ignore[arg-type]
 
 
 async def test_saving_makes_a_new_trip_with_the_same_dates_and_the_plans_recreated() -> None:
@@ -132,10 +132,11 @@ async def test_the_edits_on_the_screen_are_what_gets_saved() -> None:
         ("Reset", 2),
     ]
     lunch, _, reset = day_one
+    assert lunch.draft.at is not None
     assert (lunch.draft.at.strftime("%H:%M"), lunch.draft.ends_at) == (
         "13:45",
         datetime(2027, 3, 12, 14, 45).time(),
-    )  # type: ignore[union-attr]
+    )
     assert (reset.draft.at, reset.draft.ends_at, reset.draft.category) == (
         datetime(2027, 3, 12, 15, 30).time(),
         datetime(2027, 3, 12, 17, 0).time(),
@@ -193,5 +194,5 @@ async def test_another_users_trip_id_cannot_be_saved_from() -> None:
     screen = (await world.screen()).model_copy(update={"source_trip": str(uuid4())})
     other = replace(USER_ROW, id=UserId(uuid4()))
     with pytest.raises(Exception, match="no trip"):
-        await save_plan_trip(world.uow, other, "x", screen, now=NOW)
+        await save_plan_trip(world.uow, other, "x", screen, now=NOW)  # type: ignore[arg-type]
     assert world.new_trips() == []
