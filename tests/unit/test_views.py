@@ -205,6 +205,7 @@ def _status(name: str, spent: str, limit: str) -> Any:
         name=name,
         spent=sgd(spent),
         budget=SimpleNamespace(limit=sgd(limit)),
+        remaining=sgd(limit) - sgd(spent),
         percent=int(Decimal(spent) * 100 // Decimal(limit)),
     )
 
@@ -223,6 +224,7 @@ def test_the_budgets_summary_names_the_most_used_first() -> None:
         "name": "Dining Out",
         "spent": json("450.00"),
         "limit": json("400.00"),
+        "left": json("-50.00"),
         "percent": 112,
     }
     assert summary(ViewKind.BUDGETS, []) == {"count": 0, "over": 0, "budgets": []}
@@ -268,9 +270,20 @@ def test_the_trip_summary_is_its_money() -> None:
     assert out is not None and out["budget"] is None and out["spent"] == json("80.00")
 
 
+def _row(symbol: str, day_percent: str | None, price: str = "100.0000") -> Any:
+    """A holding at its latest price; a ``day_percent`` of None has no day before to compare."""
+    valued = SimpleNamespace(
+        day_percent=None if day_percent is None else Decimal(day_percent),
+        price=Money(Decimal(price), "USD"),
+    )
+    return SimpleNamespace(
+        holding=SimpleNamespace(position=SimpleNamespace(symbol=symbol)), valued=valued
+    )
+
+
 def test_the_portfolio_summary_is_its_totals() -> None:
     valued = SimpleNamespace(
-        rows=[object(), object()],
+        rows=[_row("AAA", None), _row("BBB", "0.00")],
         value=sgd("12000.00"),
         cost=sgd("10000.00"),
         gain=sgd("2000.00"),
@@ -284,6 +297,35 @@ def test_the_portfolio_summary_is_its_totals() -> None:
         "gain": json("2000.00"),
         "day_change": None,
         "as_of": "2026-09-25",
+        "movers": [],  # no day to compare with, or a flat one
+    }
+
+
+def test_the_portfolio_summary_names_the_biggest_movers_first() -> None:
+    unpriced = SimpleNamespace(
+        holding=SimpleNamespace(position=SimpleNamespace(symbol="ZZZ")), valued=None
+    )
+    rows = [
+        _row("UP", "1.40", "50.0000"),
+        _row("DOWN", "-8.23", "120.5000"),
+        unpriced,
+        _row("FLAT", "0.00"),
+        _row("MID", "-2.59"),
+        _row("A", "0.10"),
+        _row("B", "-0.20"),
+        _row("C", "0.30"),
+    ]
+    valued = SimpleNamespace(
+        rows=rows, value=None, cost=None, gain=None, day_change=sgd("-544.52"), as_of=None
+    )
+    out = summary(ViewKind.PORTFOLIO, valued)
+    assert out is not None
+    # Largest absolute move first, at most five, nothing for an unpriced or a flat holding.
+    assert [m["symbol"] for m in out["movers"]] == ["DOWN", "MID", "UP", "C", "B"]
+    assert out["movers"][0] == {
+        "symbol": "DOWN",
+        "change_pct": "-8.23",
+        "price": {"amount": "120.50", "currency": "USD"},
     }
 
 

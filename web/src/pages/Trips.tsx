@@ -6,7 +6,7 @@ import { ApiError, api, type ScreenshotRead, type TripDetail } from "../api";
 import { Icon } from "../components/Icon";
 import { base64 } from "../files";
 import { type AddPreset, AddSheet } from "./TripAdd";
-import { PhotoCredit, coverStyle, day, isMember, sharedBy, todayIso, tripWhen, useHome } from "./TripBits";
+import { NoPhotoCover, PhotoCredit, coverStyle, day, isMember, sharedBy, stopsOf, todayIso, tripInitial, tripWhen, useHome } from "./TripBits";
 import { type Fix, type Go, type Stage, stageOf } from "./TripStage";
 import { ArrangeProvider } from "./TripArrange";
 import { TripMap } from "./TripMap";
@@ -215,7 +215,9 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
           <Link className="trip-icon-button" to="/travel" aria-label="Back to trips">
             <Icon name="chevron" size={20} className="icon-back" />
           </Link>
-          <span className="trip-slim-thumb" style={data ? coverStyle(data.trip) : undefined} aria-hidden="true" />
+          <span className="trip-slim-thumb" style={data ? coverStyle(data.trip) : undefined} aria-hidden="true">
+            {data && !data.trip.photo && tripInitial(data.trip.destination)}
+          </span>
           <div className="trip-slim-title">
             <SlimName className="trip-slim-name">{data?.trip.destination ?? "Trip"}</SlimName>
             {data && <span className="trip-slim-dates">{dates}</span>}
@@ -226,6 +228,7 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
       {cover && (
         <header className="trip-hero">
           <div ref={photo} className={`trip-hero-photo${data?.trip.photo ? "" : " no-photo"}`} style={data ? coverStyle(data.trip) : undefined}>
+            {data && !data.trip.photo && <NoPhotoCover className="trip-hero-cover" destination={data.trip.destination} stops={stopsOf(data)} name={false} />}
             <div className="trip-hero-bar" aria-hidden={away || undefined} inert={away}>
               <ButtonLink className="trip-bar-button" to="/travel" aria-label="Back to trips">
                 <Icon name="chevron" size={16} className="icon-back" />

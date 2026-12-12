@@ -62,6 +62,9 @@ describe("ChatDrawer streaming a typed message", () => {
 
     const live = document.querySelector('[aria-live="polite"]') as HTMLElement;
     expect(await screen.findByRole("status", { name: "Nexus is typing" })).toBeInTheDocument();
+    // The header's mark thinks while the reply is on its way, and breathes again when it is not.
+    const headerMark = () => document.querySelector("#chat-title")!.parentElement!.querySelector(".nexus-mark");
+    expect(headerMark()).toHaveClass("nexus-mark-thinking");
 
     await stream.send(frame("step", { label: "Logging the expense", state: "running" }));
     const steps = await screen.findByRole("status", { name: "What Nexus is doing" });

@@ -253,6 +253,13 @@ function daysLeft(timezone: string): number {
   return new Date(Date.UTC(y, m, 0)).getUTCDate() - d;
 }
 
+/** How much of the month is left, for the nudge: "with 8 days to go", "with 1 day to go", and on the month's last day
+ * "on the last day of the month" (not "with 0 days to go"). */
+export function monthToGo(left: number): string {
+  if (left <= 0) return "on the last day of the month";
+  return `with ${left} ${left === 1 ? "day" : "days"} to go`;
+}
+
 /** One line about the budget closest to running out, with the two things worth a tap. Without budgets there is nothing to say: the headline offers to set one. */
 function Nudge({
   budgets,
@@ -270,8 +277,7 @@ function Nudge({
   return (
     <section className="nudge" aria-label="From Nexus">
       <p>
-        You've used <span className="hl">{tightest.percent}%</span> of {what}{" "}
-        with {left} {left === 1 ? "day" : "days"} to go.
+        You've used <span className="hl">{tightest.percent}%</span> of {what} {monthToGo(left)}.
       </p>
       <ChipGroup aria-label="Budget actions">
         <Chip
@@ -523,14 +529,11 @@ export function Dashboard({
         budgetsLoaded={budgets !== undefined}
         overall={overall}
       />
+      {/* The headline already says what was spent; the tiles below add the rest. What went into it is a note under it. */}
+      {conversionNote(spent) && <p className="caption">{conversionNote(spent)}</p>}
 
       {!past && <Nudge budgets={budgets} timezone={me.user.timezone} onAsk={onAsk} />}
       <div className="tiles tiles-quiet">
-        <StatTile
-          label="Spent"
-          value={spent ? formatMoney(spent.total) : summary.isError ? "–" : "…"}
-          extra={conversionNote(spent)}
-        />
         <StatTile
           label="Received"
           value={received ? formatMoney(received.total) : summary.isError ? "–" : "…"}

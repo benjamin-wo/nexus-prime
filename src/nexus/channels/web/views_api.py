@@ -16,6 +16,7 @@ from pydantic import Field, ValidationError
 
 from nexus.agent import view_data
 from nexus.agent.tools.core import ToolContext
+from nexus.agent.view_capabilities import Surface, on_surface
 from nexus.agent.views import CATALOG, ViewKind, ViewStatus
 from nexus.channels.web.security import Auth, Runtime
 from nexus.channels.web.shapes import Model, MoneyOut
@@ -40,6 +41,8 @@ class BudgetRow(Model):
     name: str
     spent: MoneyOut | None
     limit: MoneyOut | None
+    # What is left to spend; negative when the budget is over.
+    left: MoneyOut | None = None
     percent: int
 
 
@@ -68,6 +71,12 @@ class TripFigures(Figures):
     to_spend: MoneyOut | None
 
 
+class MoverRow(Model):
+    symbol: str
+    change_pct: str
+    price: MoneyOut | None
+
+
 class PortfolioFigures(Figures):
     holdings: int
     value: MoneyOut | None
@@ -75,6 +84,8 @@ class PortfolioFigures(Figures):
     gain: MoneyOut | None
     day_change: MoneyOut | None
     as_of: str | None
+    # The holdings that moved most in the last session, biggest first (none on a flat day).
+    movers: list[MoverRow] = Field(default_factory=list)
 
 
 class WorkoutFigures(Figures):
@@ -229,7 +240,7 @@ async def get_view(kind: str, request: Request, auth: Auth, web: Runtime) -> Vie
     except ValueError:
         raise HTTPException(status_code=404) from None
     spec = CATALOG[found]
-    if spec.status is not ViewStatus.LIVE:
+    if spec.status is not ViewStatus.LIVE or not on_surface(spec, Surface.CARD):
         raise HTTPException(status_code=404)
     try:
         params = spec.validate(dict(request.query_params))

@@ -57,6 +57,8 @@ SOURCE_URL_ENV = "CATCH_UP_SOURCE_URL"
 # Tables this never touches, with the reason. Everything else in `public` is merged.
 EXCLUDED_TABLES: dict[str, str] = {
     "alembic_version": "schema bookkeeping, owned by Alembic on each side",
+    "stage_screens": "unreleased Stage demo (migration 0087): throwaway demo screens",
+    "stage_events": "unreleased Stage demo (migration 0087): throwaway demo telemetry",
     "checkpoints": "LangGraph checkpoint (migration 0003): chat-thread scratch state",
     "checkpoint_blobs": "LangGraph checkpoint (migration 0003): chat-thread scratch state",
     "checkpoint_writes": "LangGraph checkpoint (migration 0003): chat-thread scratch state",
@@ -135,6 +137,7 @@ CHANGE_COLUMNS: dict[str, tuple[str, ...]] = {
     "trip_paid_by_others": ("created_at", "settled_at"),
     "trip_reminders": ("sent_at",),
     "trip_shares": ("created_at",),
+    "user_features": ("set_at",),
     "user_identities": ("created_at",),
     "routines": ("created_at", "updated_at"),
     "training_plans": ("updated_at",),

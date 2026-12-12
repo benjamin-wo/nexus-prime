@@ -53,6 +53,7 @@ const Settings = lazyNamed(() => import("./pages/Settings"), "Settings");
 const SettingsSection = lazyNamed(() => import("./pages/Settings"), "SettingsSection");
 const TripInvite = lazyNamed(() => import("./pages/TripInvite"), "TripInvite");
 const Upcoming = lazyNamed(() => import("./pages/Upcoming"), "Upcoming");
+const StagePage = lazyNamed(() => import("./unreleased/stage/StagePage"), "StagePage");
 /** Dev only: every building block in each state. Vite folds import.meta.env.DEV to false in a production
  * build, so the import is dropped and the page never ships. */
 const BlocksGallery = import.meta.env.DEV ? lazyNamed(() => import("./pages/BlocksGallery"), "BlocksGallery") : null;
@@ -333,7 +334,7 @@ function Cockpit({ me }: { me: Me }) {
           }}
         />
       )}
-      {chat && <ChatDrawer ask={chat.ask} restoreScroll={chat.restoreScroll} onOpenView={openView} demo={me.demo} onClose={closeChat} onChanged={changed} />}
+      {chat && <ChatDrawer ask={chat.ask} restoreScroll={chat.restoreScroll} onOpenView={openView} demo={me.demo} stage={me.stage_enabled} onClose={closeChat} onChanged={changed} />}
       {saved && (
         <Toast
           message={savedMessage(saved.tx, saved.fresh)}
@@ -419,6 +420,20 @@ function Gate() {
       {/* The resume's link: starts a demo account. Anyone already signed in just goes in. */}
       <Route path="/demo" element={me.data ? <Navigate to={landing(me.data)} replace /> : <DemoPage />} />
       <Route path="/login" element={me.data ? <Navigate to={landing(me.data)} replace /> : <LoginPage />} />
+      <Route
+        path="/unreleased/stage"
+        element={
+          !me.data ? (
+            <Navigate to="/login" replace />
+          ) : me.data.user.role === "guest" ? (
+            <Navigate to="/travel" replace />
+          ) : (
+            <RoutedPage>
+              <StagePage />
+            </RoutedPage>
+          )
+        }
+      />
       <Route
         path="*"
         element={

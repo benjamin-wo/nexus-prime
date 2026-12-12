@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { Budget, BudgetMonth, FeedItem, TripDetail } from "./api";
-import { dateLabel, forToday, headline, notableMove, type Part } from "./brief";
+import type { Budget, BudgetMonth, CashFlow, FeedItem, TripDetail } from "./api";
+import { dateLabel, dayRibbon, forToday, headline, notableMove, primeLine, type Part } from "./brief";
 
 const sgd = (amount: string) => ({ amount, currency: "SGD" });
 const text = (parts: Part[]) => parts.map((p) => p.text).join("");
@@ -113,7 +113,7 @@ describe("forToday", () => {
 
   it("writes a trip row: the next plan while it is on, lodging or a start close by while it is coming", () => {
     expect(forToday({ trip: trip("ongoing"), tripNext: { text: "Check in at Hotel Kumo", time: "15:00" } })[0]).toMatchObject({
-      title: "Check in at Hotel Kumo", sub: "Tokyo, from 15:00", word: "Today", when: "today", link: "/travel/trips/t1",
+      title: "Check in at Hotel Kumo", sub: "Tokyo, from 15:00", word: "Look", when: "today", lead: "Today", link: "/travel/trips/t1",
     });
     expect(forToday({ trip: trip("ongoing"), tripNext: null })).toEqual([]);
     expect(forToday({ trip: trip("upcoming", 2) })[0]).toMatchObject({ title: "Tokyo still needs a place to stay", sub: "Starts in 12 days" });
@@ -129,7 +129,7 @@ describe("forToday", () => {
       move: move(-5.1),
     });
     expect(rows.map((r) => r.title)).toEqual(["B now", "Tokyo still needs a place to stay", "NVDA is down 5% today", "A soon", "C today"]);
-    expect(rows.find((r) => r.title === "C today")).toMatchObject({ word: "Today", when: "today" });
+    expect(rows.find((r) => r.title === "C today")).toMatchObject({ word: "Look", when: "today", lead: "Today" });
     expect(rows.find((r) => r.title === "B now")).toMatchObject({ word: "Look", when: "now", sub: "Money" });
   });
 
@@ -155,5 +155,107 @@ describe("forToday", () => {
   it("never says how many things there are", () => {
     const rows = forToday({ needs: [need(), need({ text: "Other" })], trip: trip("upcoming", 2), move: move(-5.1) });
     for (const r of rows) expect(`${r.title} ${r.sub ?? ""} ${r.word}`).not.toMatch(/\bthings?\b|\d+ (items|things)/);
+  });
+});
+
+
+describe("For today's leads and meters", () => {
+  const item = (over: Partial<FeedItem>): FeedItem => ({
+    department: "accounting", kind: "bill", text: "x", link: "/accounting/budgets", urgent: false, when: "soon", actions: [], ...over,
+  });
+  const bill = (days: number) =>
+    item({ text: `Rent (1,850.00 SGD) ${days === 1 ? "due tomorrow" : days === 0 ? "due today" : `due in ${days} days`}`, subject: "Rent", days_until: days, when: days <= 0 ? "now" : "soon" });
+  const budget = (percent: number) =>
+    item({
+      kind: "budget", text: `Dining Out budget is at ${percent}% (341.80 SGD of 375.00 SGD)`, subject: "Dining Out", percent, urgent: percent >= 100, when: percent >= 100 ? "now" : "soon",
+    });
+
+  it("leads a bill with when it is due, in rust within a day, and keeps what it is as the title", () => {
+    expect(forToday({ needs: [bill(1)] })[0]).toMatchObject({ lead: "Tomorrow", warn: true, title: "Rent (1,850.00 SGD)", sub: undefined });
+    expect(forToday({ needs: [bill(3)] })[0]).toMatchObject({ lead: "In 3 days", warn: false, title: "Rent (1,850.00 SGD)" });
+    expect(forToday({ needs: [bill(0)] })[0]).toMatchObject({ lead: "Today", warn: true });
+    expect(forToday({ needs: [bill(-2)] })[0]).toMatchObject({ lead: "Overdue", warn: true });
+  });
+
+  it("gives a budget a meter in place of its figures", () => {
+    const row = forToday({ needs: [budget(91)] })[0];
+    expect(row).toMatchObject({ lead: "This month", title: "Dining Out budget is at 91%", meter: { percent: 91 } });
+    expect(row.title).not.toMatch(/SGD/);
+    expect(forToday({ needs: [budget(104)] })[0]).toMatchObject({ warn: true, meter: { percent: 104 } });
+  });
+
+  it("leads the rest by how soon, and a market row by its session", () => {
+    expect(forToday({ needs: [item({ text: "2 receipts", when: "soon" }), item({ text: "A", when: "today" })] }).map((r) => r.lead)).toEqual(["Soon", "Today"]);
+    expect(forToday({ move: { symbol: "NVDA", percent: -8.2, session: "previous" } })[0]).toMatchObject({ lead: "Last session" });
+    expect(forToday({ move: { symbol: "NVDA", percent: -8.2, session: "live" } })[0]).toMatchObject({ lead: "Today" });
+  });
+});
+
+describe("primeLine", () => {
+  const item = (over: Partial<FeedItem>): FeedItem => ({
+    department: "accounting", kind: "bill", text: "x", link: "/", urgent: false, when: "soon", actions: [], ...over,
+  });
+  const rent = item({ text: "Rent (1,850.00 SGD) due tomorrow", subject: "Rent", days_until: 1 });
+  const dining = item({ kind: "budget", text: "Dining Out budget is at 91% (1 of 2)", subject: "Dining Out", percent: 91 });
+
+  it("puts a bill due within a day and a budget nearly spent ahead of the market", () => {
+    const rows = forToday({ needs: [dining, rent], move: { symbol: "NVDA", percent: -8.2, session: "previous" } });
+    expect(rows.map((r) => r.kind === "market")).toEqual([false, false, true]);
+    expect(primeLine(rows)).toBe("Rent is due tomorrow and dining out is nearly spent.");
+  });
+
+  it("names the one or two most pressing things in a sentence", () => {
+    expect(primeLine(forToday({ needs: [rent, dining] }))).toBe("Rent is due tomorrow and dining out is nearly spent.");
+    expect(primeLine(forToday({ needs: [rent] }))).toBe("Rent is due tomorrow.");
+    expect(primeLine(forToday({ needs: [item({ kind: "bill", text: "Visa due in 3 days", subject: "Visa", days_until: 3 }), rent] }))).toBe(
+      "Rent is due tomorrow and Visa is due in 3 days.",
+    );
+  });
+
+  it("says a budget is over, and uses the market and trip in their own words", () => {
+    expect(primeLine(forToday({ needs: [item({ ...dining, percent: 104 })] }))).toBe("Dining out is over budget.");
+    expect(primeLine(forToday({ move: { symbol: "NVDA", percent: -8.2, session: "previous" } }))).toBe("NVDA fell 8% in the last session.");
+    expect(primeLine(forToday({ needs: [item({ kind: "budget", text: "Overall budget is at 90% (a of b)", subject: "Overall", percent: 90 })] }))).toBe(
+      "The month's budget is nearly spent.",
+    );
+  });
+
+  it("keeps a proper name's capital in the second clause, and drops the second clause when it runs long", () => {
+    const rows = forToday({ needs: [item({ text: "Visa due in 3 days", subject: "Visa", days_until: 3 })], move: { symbol: "NVDA", percent: -8.2, session: "previous" } });
+    expect(primeLine(rows)).toBe("NVDA fell 8% in the last session and Visa is due in 3 days.");
+    const long = item({ text: "A very long sentence about something that needs to be looked at today at length, please" });
+    expect(primeLine(forToday({ needs: [rent, long] }))).toBe("Rent is due tomorrow.");
+  });
+
+  it("is a calm plain line when nothing needs the person, and never narrates the screen", () => {
+    expect(primeLine([])).toBe("Nothing needs you today.");
+    expect(primeLine(forToday({ needs: [rent, dining] }))).not.toMatch(/below|things? need|\d+ (items|things)/i);
+  });
+});
+
+describe("dayRibbon", () => {
+  const sgd = (amount: string) => ({ amount, currency: "SGD" });
+  const flow = (outs: string[], today: string): CashFlow => ({
+    start: "2026-11-01", end: "2026-11-30", today, currency: "SGD",
+    days: outs.map((o, i) => ({ day: `2026-11-${String(i + 1).padStart(2, "0")}`, money_in: sgd("0"), money_out: sgd(o), net: sgd("0"), expected: [], expected_net: sgd("0") })),
+    logged_in: sgd("0"), logged_out: sgd("0"), expected_in: sgd("0"), expected_out: sgd("0"), unknown_amounts: 0, unconverted: [],
+  });
+
+  it("draws one bar a day up to today, to the dearest day's scale, with today's marked", () => {
+    const r = dayRibbon(flow(["60", "260", "0", "130", "999"], "2026-11-04"))!;
+    expect(r.bars.map((b) => b.day)).toEqual(["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"]);
+    expect(r.bars.map((b) => b.share)).toEqual([60 / 260, 1, 0, 0.5]);
+    expect(r.bars.map((b) => b.today)).toEqual([false, false, false, true]);
+    expect(r.from).toBe("1 Nov");
+  });
+
+  it("says in words which day cost most", () => {
+    expect(dayRibbon(flow(["60", "260", "10"], "2026-11-03"))!.alt).toBe("Spending each day this month; the most was 260 on 2 Nov.");
+  });
+
+  it("is left out with no spending, a single day or no data", () => {
+    expect(dayRibbon(flow(["0", "0", "0"], "2026-11-03"))).toBeNull();
+    expect(dayRibbon(flow(["50", "0"], "2026-11-01"))).toBeNull();
+    expect(dayRibbon(undefined)).toBeNull();
   });
 });

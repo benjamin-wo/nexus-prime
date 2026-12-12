@@ -166,6 +166,8 @@ export type Me = {
   joined_trip?: string | null;
   /** Set while this is the public demo account (made-up data, ends at `expires_at`); null for a real user. */
   demo?: Demo | null;
+  /** The Stage (ADR 0007) is switched on for this person: the way in is drawn only when true. Missing is false. */
+  stage_enabled?: boolean;
   /** `show_invest`, `show_travel` and `show_health`: whether Invest, Travel and Health are in the menu. Null is not decided
    * (hidden; chat turns it on the first time it is used), false is switched off. */
   preferences?: { track_cards: boolean; show_invest?: boolean | null; show_travel?: boolean | null; show_health?: boolean | null };
@@ -457,6 +459,11 @@ export type FeedItem = {
   when: "now" | "today" | "soon";
   /** Buttons that settle the item; `path` is relative to /api. */
   actions: FeedAction[];
+  /** What it is about, as data (a bill, a budget or a trip budget): its name, the days until a bill is due
+   * (negative once overdue) and the share of a budget used. */
+  subject?: string | null;
+  days_until?: number | null;
+  percent?: number | null;
 };
 export type FeedAction = {
   key: string;

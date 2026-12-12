@@ -225,6 +225,10 @@ async def test_portfolio_figures_are_what_the_tool_states(world: World) -> None:
     body = (await get(world, OWNER, "invest.portfolio")).json()
     summary = body["summary"]
     assert summary["holdings"] == 2 and "NVDA" in text and "TSLA" in text
+    # The movers are holdings of this portfolio, each with a signed percent and a price.
+    assert {m["symbol"] for m in summary["movers"]} <= {"NVDA", "TSLA"}
+    for mover in summary["movers"]:
+        assert Decimal(mover["change_pct"]) != 0 and mover["price"]["currency"] == "USD"
     for figure in ("value", "cost", "gain"):  # stated by the tool when it has them
         if summary[figure] is not None:
             assert amount(summary[figure]) in text

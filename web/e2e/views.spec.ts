@@ -7,7 +7,7 @@ const SHOTS = process.env.SHOT_DIR;
 
 async function ask(page: import("@playwright/test").Page, text: string) {
   await openChat(page);
-  const chat = page.getByRole("dialog", { name: "Chat" });
+  const chat = page.getByRole("dialog", { name: "Prime" });
   await chat.getByLabel("Message").fill(text);
   await chat.getByRole("button", { name: "Send" }).click();
   return chat;
@@ -31,13 +31,13 @@ test("how am I doing this month? gives an outlook card, and Open shows the page"
   await expect(page).toHaveURL(/\/accounting\?month=2026-09$/);
   if (phone) {
     // The chat closed; a slim bar brings it back where it was.
-    await expect(page.getByRole("dialog", { name: "Chat" })).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Prime" })).toBeHidden();
     await expect(page.getByText(/spent in September/)).toBeVisible();
     const back = page.getByRole("button", { name: "← Back to chat" });
     await expect(back).toBeVisible();
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/views-back-to-chat-phone.png` });
     await back.click();
-    await expect(page.getByRole("dialog", { name: "Chat" }).getByRole("region", { name: "Your outlook for September 2026" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Prime" }).getByRole("region", { name: "Your outlook for September 2026" })).toBeVisible();
     await expect(back).toBeHidden();
   } else {
     // The page changed behind the chat, which is still open.

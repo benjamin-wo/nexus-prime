@@ -14,7 +14,7 @@ import "./button.css";
  * - `danger`: `btn-danger`, a `--rose-accent` text button, never filled.
  */
 export type ButtonVariant = "primary" | "secondary" | "text" | "danger";
-export type ButtonSize = "md" | "sm";
+export type ButtonSize = "md" | "sm" | "xs";
 
 export interface ButtonLook {
   variant?: ButtonVariant;
@@ -37,6 +37,7 @@ export function buttonClass({ variant, size = "md", full, className }: ButtonLoo
     "btn",
     variant && VARIANT_CLASS[variant],
     size === "sm" && "btn-small",
+    size === "xs" && "btn-xs",
     full && "btn-full",
     className,
   ]

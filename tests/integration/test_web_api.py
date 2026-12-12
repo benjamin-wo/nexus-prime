@@ -1857,6 +1857,11 @@ async def test_home_lists_what_needs_the_user(world: World) -> None:
         ),
         ("bill", "Rent (1,800.00 SGD) due tomorrow", "/accounting/budgets", False),
     ]
+    # What each is about comes as data too, so Home need not read the sentence.
+    assert [(i["subject"], i["days_until"], i["percent"]) for i in feed] == [
+        ("Dining Out", None, 85),
+        ("Rent", 1, None),
+    ]
 
 
 async def test_holdings_from_a_screenshot_on_the_web(world: World) -> None:

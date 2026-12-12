@@ -24,6 +24,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from nexus.agent.stage_views import build_stage_specs
+from nexus.agent.view_capabilities import Capabilities, Surface, on_surface
 from nexus.application.budgets import BudgetStatus
 from nexus.application.energy import WeightOverview
 from nexus.application.gym import Records, Today
@@ -78,6 +80,10 @@ class ViewKind(StrEnum):
     AFFORDABILITY = "finance.affordability"
     TRIP_BUDGET = "travel.trip_budget"
     TRIPS = "travel.trips"
+    AREAS = "travel.areas"
+    COMPARE_AREAS = "travel.compare_areas"
+    AREA_NOTES = "travel.area_notes"
+    ITINERARY = "travel.itinerary"
     PORTFOLIO = "invest.portfolio"
     TODAY = "health.today"
     WEIGHT_TREND = "health.weight_trend"
@@ -117,6 +123,7 @@ class ViewStatus(StrEnum):
     PLANNED = "planned"  # catalogued, no card yet: never opened, so never scored as opened
     LIVE = "live"
     HELD = "held"  # built but kept back (a regulatory question, say)
+    STAGE = "stage"  # Stage-only surface (ADR 0007): never offered to card tools
 
 
 # --- params -----------------------------------------------------------------------------
@@ -227,6 +234,7 @@ def _budgets_summary(result: Sequence[BudgetStatus]) -> Summary:
                 "name": s.name,
                 "spent": _money(s.spent),
                 "limit": _money(s.budget.limit),
+                "left": _money(s.remaining),  # negative when over
                 "percent": s.percent,
             }
             for s in used[:SUMMARY_ROWS]
@@ -256,6 +264,22 @@ def _trip_summary(result: TripView) -> Summary:
     }
 
 
+def _movers(result: Valuation) -> list[dict[str, Any]]:
+    """The holdings that moved most in the last session, biggest first: symbol, the move in
+    percent and the latest price (in the stock's own currency). Only holdings that have both a
+    price and a day before it to compare with; a flat day has none."""
+    moved: list[tuple[str, Decimal, Money]] = [
+        (r.holding.position.symbol, r.valued.day_percent, r.valued.price)
+        for r in result.rows
+        if r.valued is not None and r.valued.day_percent
+    ]
+    moved.sort(key=lambda m: abs(m[1]), reverse=True)
+    return [
+        {"symbol": symbol, "change_pct": str(pct), "price": _money(price)}
+        for symbol, pct, price in moved[:SUMMARY_ROWS]
+    ]
+
+
 def _portfolio_summary(result: Valuation) -> Summary:
     return {
         "holdings": len(result.rows),
@@ -264,6 +288,7 @@ def _portfolio_summary(result: Valuation) -> Summary:
         "gain": _money(result.gain),
         "day_change": _money(result.day_change),
         "as_of": result.as_of.isoformat() if result.as_of else None,
+        "movers": _movers(result),
     }
 
 
@@ -403,6 +428,7 @@ class ViewSpec:
     supersedes: tuple[ViewKind, ...] = ()
     key: Callable[[Any], str] = field(default=lambda _: "")
     version: int = VERSION
+    capabilities: Capabilities = field(default_factory=Capabilities)
 
     def view_id(self, params: ViewParams) -> str:
         return self.key(params) or self.name.value
@@ -559,7 +585,7 @@ _SPECS: tuple[ViewSpec, ...] = (
     ),
 )
 
-CATALOG: dict[ViewKind, ViewSpec] = {spec.name: spec for spec in _SPECS}
+CATALOG: dict[ViewKind, ViewSpec] = {spec.name: spec for spec in (*_SPECS, *build_stage_specs())}
 
 
 # The tools that open a view, and the view each opens (derived from the specs above).
@@ -617,9 +643,10 @@ def surfaced(tool: str, args: Mapping[str, object] | None = None) -> ViewKind | 
         return SURFACING[tool] if (args or {}).get("group_by") == "category" else None
     if tool in {"show", "present"}:
         try:
-            return ViewKind(str((args or {}).get("view")))
+            kind = ViewKind(str((args or {}).get("view")))
         except ValueError:
             return None
+        return kind if on_surface(CATALOG[kind], Surface.CARD) else None
     return SURFACING.get(tool)
 
 

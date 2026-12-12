@@ -1,0 +1,33 @@
+/* Motion building blocks (DESIGN.md §6; motion.tsx): the figures that roll and the dot that follows you.
+   Only transform and opacity move; every transition here goes under prefers-reduced-motion. */
+
+/* The current place's dot: one per bar, placed by useCurrentDot (a transform), springing to the new item.
+   The colour comes from --dot-color so each bar keeps its own token. */
+.current-dot {
+  position: absolute; left: 0; top: 0; z-index: 1; width: 4px; height: 4px; border-radius: 50%; pointer-events: none;
+  background: var(--dot-color, var(--accent)); opacity: 1;
+  transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity var(--t-micro);
+}
+.current-dot[data-hidden] { opacity: 0; }
+.current-dot[data-snap] { transition: none; }
+
+/* A figure that rolls: tabular lining digits, each column one line high with the rest clipped, so the
+   figure's width and height never change while it moves. Text is read from the sr-only copy; the columns
+   (and the characters between them, drawn from data-c) are hidden from screen readers. */
+.roll { display: inline; }
+.roll-d, .roll-c {
+  display: inline-block; height: 1.2em; height: 1lh; vertical-align: top; white-space: pre;
+}
+.roll-c::before { content: attr(data-c); }
+/* Clipped to the column, with room for the glyph's overhang (tight letter-spacing) at each side. */
+.roll-d { overflow: hidden; padding-inline: 0.08em; margin-inline: -0.08em; font-variant-numeric: tabular-nums lining-nums; }
+.roll-d::before {
+  content: "0\A 1\A 2\A 3\A 4\A 5\A 6\A 7\A 8\A 9"; display: block; white-space: pre; line-height: inherit;
+  transform: translate3d(0, calc(var(--roll-n, 0) * -10%), 0);
+  transition: transform var(--roll-dur, 700ms) cubic-bezier(0.16, 1, 0.3, 1) var(--roll-delay, 0ms);
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .current-dot, .roll-d::before { transition: none; }
+}

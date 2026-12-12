@@ -91,10 +91,21 @@ export function ViewCard({ view, lazy = false, onOpen }: { view: CardView; lazy?
 }
 
 /** The views under one of Prime's lines, in order. */
-export function ViewCards({ views, lazy, onOpen }: { views: CardView[]; lazy?: boolean; onOpen: (path: string) => void }) {
+export function ViewCards({
+  views,
+  lazy,
+  rise,
+  onOpen,
+}: {
+  views: CardView[];
+  lazy?: boolean;
+  /** The cards come with a reply that has just arrived: they rise into place with its line. */
+  rise?: boolean;
+  onOpen: (path: string) => void;
+}) {
   if (views.length === 0) return null;
   return (
-    <div className="msg-views">
+    <div className={`msg-views${rise ? " msg-rise msg-rise-view" : ""}`}>
       {views.map((v) => (
         <ViewCard key={v.view_id ?? `${v.kind}:${JSON.stringify(v.params)}`} view={v} lazy={lazy} onOpen={onOpen} />
       ))}

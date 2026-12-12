@@ -8,6 +8,7 @@ from nexus.application.acting import current_user_id
 from nexus.domain.ledger import UserId
 from nexus.infra.db.email_repository import SqlEmailRepository
 from nexus.infra.db.external_cache_repository import SqlExternalCacheRepository
+from nexus.infra.db.feature_repository import SqlFeatureRepository
 from nexus.infra.db.food_repository import SqlFoodRepository
 from nexus.infra.db.gym_repository import SqlGymRepository
 from nexus.infra.db.health_repository import SqlHealthRepository
@@ -50,6 +51,7 @@ class SqlUnitOfWork:
         self._web: SqlWebRepository | None = None
         self._external_cache: SqlExternalCacheRepository | None = None
         self._user_data: SqlUserData | None = None
+        self._features: SqlFeatureRepository | None = None
 
     @property
     def ledger(self) -> SqlLedgerRepository:
@@ -153,6 +155,12 @@ class SqlUnitOfWork:
             raise RuntimeError("unit of work is not active")
         return self._user_data
 
+    @property
+    def features(self) -> SqlFeatureRepository:
+        if self._features is None:
+            raise RuntimeError("unit of work is not active")
+        return self._features
+
     async def __aenter__(self) -> Self:
         if self._used:
             raise RuntimeError("a unit of work can only be used once")
@@ -181,6 +189,7 @@ class SqlUnitOfWork:
         self._web = SqlWebRepository(self._connection)
         self._external_cache = SqlExternalCacheRepository(self._connection)
         self._user_data = SqlUserData(self._connection)
+        self._features = SqlFeatureRepository(self._connection)
         return self
 
     async def _begin(self) -> None:

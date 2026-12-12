@@ -72,3 +72,29 @@ describe("chat buttons", () => {
     expect(calls.find((c) => c.path === "/chat/press")?.body).toEqual({ data: "health:on" });
   });
 });
+
+describe("the Stage entry", () => {
+  function opened(stage?: boolean) {
+    mockApi({ "GET /chat/history": () => ({ lines: [], more: false, pending: null }) });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ChatDrawer stage={stage} onClose={() => {}} onChanged={() => {}} />
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it.each([undefined, false])("is not drawn when the Stage is %s", async (stage) => {
+    opened(stage);
+    await screen.findByRole("heading", { name: "Prime" });
+    expect(screen.queryByRole("link", { name: "Stage" })).toBeNull();
+  });
+
+  it("is drawn in the header when the Stage is on, and goes to it", async () => {
+    opened(true);
+    await userEvent.click(await screen.findByRole("link", { name: "Stage" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/unreleased/stage");
+  });
+});

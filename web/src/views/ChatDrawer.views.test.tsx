@@ -106,16 +106,16 @@ afterEach(() => {
 });
 
 describe("views in the chat", () => {
-  it("draws the cards as their frames arrive, then in order with the focus first", async () => {
+  it("draws the cards with the reply, in order with the focus first", async () => {
     const stream = openStream();
     api({ routes: { "POST /chat/stream": () => stream.response } });
     draw();
     await say("how am I doing this month?");
 
-    // The frames come first, supporting view before the focus one.
+    // The frames come first, supporting view before the focus one. Nothing is drawn yet: a line and its card arrive together.
     await stream.send(frame("view.show", SPENDING));
     await stream.send(frame("view.show", OUTLOOK));
-    await waitFor(() => expect(regions()).toEqual(["Your outlook for November 2026", "Where your money went in November 2026"]));
+    expect(screen.queryAllByRole("region")).toHaveLength(0);
 
     // The replies carry the views too (on the last reply); nothing is drawn twice.
     const replies: Reply[] = [{ text: "You're on track.", buttons: [], views: [SPENDING, OUTLOOK] }];
@@ -145,6 +145,7 @@ describe("views in the chat", () => {
     await say("everything");
     const four = ["a", "b", "c", "d"].map((m, i) => ({ ...SPENDING, view_id: `s${i}`, params: { month: `2026-0${i + 1}` }, caption: `Spending ${m}`, focus: false }));
     for (const v of four) await stream.send(frame("view.show", v));
+    await stream.send(frame("replies", [{ text: "All of it.", buttons: [] }]));
     await waitFor(() => expect(screen.getAllByRole("region")).toHaveLength(3));
   });
 

@@ -34,7 +34,7 @@
 .health-set.is-done .row-title { color: var(--text-muted); }
 
 /* The rest timer stays in view above the sets while it runs. */
-.health-rest-dock { position: sticky; top: 0; z-index: 5; background: var(--bg-shell); padding: var(--space-2) 0; }
+.health-rest-dock { position: sticky; top: 0; z-index: 5; background: var(--bg-shell); background-image: var(--grain); padding: var(--space-2) 0; }
 .health-rest { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--bg-card); border-radius: var(--radius-inner); }
 .health-rest-clock { font-size: 1.75rem; font-weight: 600; color: var(--text-strong); min-width: 4.5rem; }
 .health-rest-label { flex: 1; color: var(--text-muted); }

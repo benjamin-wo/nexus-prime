@@ -14,7 +14,7 @@ export function level(percent: number): "ok" | "warn" | "over" {
   return "ok";
 }
 
-function Row({ budget, month, timezone }: { budget: Budget; month: MonthKey; timezone?: string }) {
+function Row({ budget, index, month, timezone }: { budget: Budget; index: number; month: MonthKey; timezone?: string }) {
   const [showing, setShowing] = useState(false);
   const state = level(budget.percent);
   const left = Number(budget.remaining.amount);
@@ -31,7 +31,7 @@ function Row({ budget, month, timezone }: { budget: Budget; month: MonthKey; tim
         </span>
       </div>
       <div
-        className={`meter meter-${state}`}
+        className={`meter meter-${state}${state === "ok" ? ` meter-${index < 4 ? `sw-${index + 1}` : "sw-rest"}` : ""}`}
         role="meter"
         aria-label={`${budget.name} budget used`}
         aria-valuemin={0}
@@ -86,8 +86,8 @@ export function PastBudgets({ budgets, month, timezone }: { budgets: Budget[]; m
   if (budgets.length === 0) return <p className="state">No budgets set.</p>;
   return (
     <ul className="budgets" aria-label="Budgets that month">
-      {budgets.map((b) => (
-        <Row key={b.id} budget={b} month={month} timezone={timezone} />
+      {budgets.map((b, i) => (
+        <Row key={b.id} budget={b} index={i} month={month} timezone={timezone} />
       ))}
     </ul>
   );

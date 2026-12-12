@@ -1,0 +1,1270 @@
+{
+  "live_views": [
+    "finance.budgets",
+    "finance.month_outlook",
+    "finance.spending",
+    "health.records",
+    "health.today",
+    "health.weight_trend",
+    "health.workout",
+    "invest.portfolio",
+    "travel.trip_budget",
+    "travel.trips"
+  ],
+  "non_surfacing": [
+    "add_bill",
+    "add_category",
+    "add_to_itinerary",
+    "add_to_trip",
+    "add_trip_cover",
+    "add_trip_todo",
+    "add_wallet",
+    "answer_email",
+    "apply_adjustments",
+    "calculate",
+    "cash_flow",
+    "change_itinerary_entry",
+    "combine_duplicate_transactions",
+    "connect_email",
+    "create_trip",
+    "delete_category",
+    "delete_transaction",
+    "delete_trip",
+    "delete_wallet",
+    "draft_training_plan",
+    "edit_transaction",
+    "email_status",
+    "energy_estimate",
+    "explain_category",
+    "find_duplicates",
+    "find_exercise",
+    "find_ideas",
+    "find_likely_moves",
+    "find_places",
+    "find_transactions",
+    "flight_prices",
+    "flight_status",
+    "forward_email",
+    "keep_plan_fresh",
+    "label_trip_day",
+    "last_time",
+    "list_bills",
+    "list_categories",
+    "list_category_rules",
+    "list_ious",
+    "list_split_habits",
+    "list_subscriptions",
+    "list_trips",
+    "list_wallets",
+    "load_skill",
+    "log_expense",
+    "log_move",
+    "log_receipt_expense",
+    "mark_as_move",
+    "mark_bill_paid",
+    "merge_category",
+    "money_history",
+    "place_info",
+    "plan_record",
+    "present",
+    "product_prices",
+    "record_income",
+    "record_trade",
+    "remove_bill",
+    "remove_budget",
+    "remove_category_rule",
+    "remove_from_itinerary",
+    "remove_from_trip",
+    "remove_pay_schedule",
+    "remove_split_habit",
+    "rename_category",
+    "research_plan",
+    "research_to_trip",
+    "research_trip",
+    "restore_transaction",
+    "set_budget",
+    "set_category_rule",
+    "set_market_alerts",
+    "set_pay_schedule",
+    "set_split_habit",
+    "set_timezone",
+    "set_usual_card",
+    "set_usual_salary",
+    "set_voice",
+    "settle_up",
+    "show",
+    "show_dividends",
+    "show_pay_schedule",
+    "show_plan",
+    "show_voice",
+    "show_watchlist",
+    "snooze_bill",
+    "spending_summary",
+    "split_bill",
+    "split_trip_costs",
+    "stock_levels",
+    "suggest_adjustments",
+    "test_email_setup",
+    "they_paid",
+    "trade_history",
+    "transaction_updates",
+    "undo_last_change",
+    "undo_last_meal",
+    "undo_last_set",
+    "unwatch_stock",
+    "update_health_profile",
+    "update_trip",
+    "update_wallet",
+    "watch_stock",
+    "web_search",
+    "weekly_volume",
+    "what_moved_today",
+    "workout_history"
+  ],
+  "present_rule": "- The web app can show a view of the user's data (a card) under your reply. Call present when the user asks about something a view shows (their month, budgets, spending, a trip's money, portfolio, today's food and workout, weight trend, a workout or records): call the tool that answers first, then present. At most 3 views a turn, one of them the focus (focus true, the one that answers); any others get focus false. Present only the views that answer what was asked, never a neighbour of them: a trip's budget is travel.trip_budget, not also the trips list (travel.trips is only for 'show my trips'); what they ate today is health.today, not also the workout. Default to one view: add a second only when they asked about two different things (money and food in one message is two; a question about weight or food alone gets no money view, nor the reverse). Never present for a write (logging, setting a budget, deleting) or for small talk, thanks or a question about what you can do. The card carries its own figures: say only the figures a tool gave you, never ones from present.\n",
+  "present_tool": {
+    "args_schema": {
+      "properties": {
+        "focus": {
+          "default": true,
+          "description": "True for the one view that answers; false for supporting ones",
+          "title": "Focus",
+          "type": "boolean"
+        },
+        "params": {
+          "additionalProperties": true,
+          "description": "What the view is opened with, like {\"month\": \"2026-09\"}; never a user id",
+          "title": "Params",
+          "type": "object"
+        },
+        "view": {
+          "description": "A view's name from the list, like finance.month_outlook",
+          "title": "View",
+          "type": "string"
+        }
+      },
+      "required": [
+        "view"
+      ],
+      "title": "PresentArgs",
+      "type": "object"
+    },
+    "description": "Put a view of the user's data on their screen as a card under your reply. Read-only: it never changes anything and carries its own figures, so call the tool that answers first and quote only what it gave you. Never for a write or for small talk. An unknown view or bad params come back as an error: fix them. Views: finance.month_outlook (month, adjustments): The month at a glance: money in and out so far, the bills and pay still to come, and what should be left at the end. Use it for how a month is going.; finance.budgets (month): Each budget for a month with what is spent against it. Use it for how the user's budgets stand.; finance.spending (month, category_id): Where the money went in a month, by category. Use it for questions about spending patterns and what was spent on something.; travel.trip_budget (trip_id): One trip's money: its budget, what is spent and booked, and what is left. Use it for how a trip's spending is going.; travel.trips (no params): The list of the user's trips.; invest.portfolio (no params): The user's stock holdings with value and gain or loss. Use it for how the portfolio is doing.; health.today (day): The user's day in Health: what they ate and the workout of the day. Use it after a meal is logged and for what they ate today.; health.weight_trend (no params): The user's weight trend over time. Use it for 'how is my weight going' and after a weigh-in. Wellness only: it shows the trend, never what it means.; health.workout (state, suggestion_id): A workout: the one Prime suggested for today, or the one open now. Use it for 'what should I train', today's routine and while sets are being logged.; health.records (exercise): The user's best lifts: heaviest weight, estimated one-rep max, sessions. Use it for 'what's my bench PR'.",
+    "model_schema": {
+      "function": {
+        "description": "Put a view of the user's data on their screen as a card under your reply. Read-only: it never changes anything and carries its own figures, so call the tool that answers first and quote only what it gave you. Never for a write or for small talk. An unknown view or bad params come back as an error: fix them. Views: finance.month_outlook (month, adjustments): The month at a glance: money in and out so far, the bills and pay still to come, and what should be left at the end. Use it for how a month is going.; finance.budgets (month): Each budget for a month with what is spent against it. Use it for how the user's budgets stand.; finance.spending (month, category_id): Where the money went in a month, by category. Use it for questions about spending patterns and what was spent on something.; travel.trip_budget (trip_id): One trip's money: its budget, what is spent and booked, and what is left. Use it for how a trip's spending is going.; travel.trips (no params): The list of the user's trips.; invest.portfolio (no params): The user's stock holdings with value and gain or loss. Use it for how the portfolio is doing.; health.today (day): The user's day in Health: what they ate and the workout of the day. Use it after a meal is logged and for what they ate today.; health.weight_trend (no params): The user's weight trend over time. Use it for 'how is my weight going' and after a weigh-in. Wellness only: it shows the trend, never what it means.; health.workout (state, suggestion_id): A workout: the one Prime suggested for today, or the one open now. Use it for 'what should I train', today's routine and while sets are being logged.; health.records (exercise): The user's best lifts: heaviest weight, estimated one-rep max, sessions. Use it for 'what's my bench PR'.",
+        "name": "present",
+        "parameters": {
+          "properties": {
+            "focus": {
+              "default": true,
+              "description": "True for the one view that answers; false for supporting ones",
+              "type": "boolean"
+            },
+            "params": {
+              "additionalProperties": true,
+              "description": "What the view is opened with, like {\"month\": \"2026-09\"}; never a user id",
+              "type": "object"
+            },
+            "view": {
+              "description": "A view's name from the list, like finance.month_outlook",
+              "type": "string"
+            }
+          },
+          "required": [
+            "view"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    "name": "present"
+  },
+  "views": {
+    "finance.budgets": {
+      "description": "Each budget for a month with what is spent against it. Use it for how the user's budgets stand.",
+      "name": "finance.budgets",
+      "params_samples": [
+        {
+          "caption": "Your budgets for November 2026",
+          "input": {
+            "month": "2026-11"
+          },
+          "key": "",
+          "params": {
+            "month": "2026-11"
+          },
+          "view_id": "finance.budgets"
+        }
+      ],
+      "params_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "month": {
+            "description": "YYYY-MM",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month"
+        ],
+        "title": "MonthParams",
+        "type": "object"
+      },
+      "path": "/accounting/budgets",
+      "sample_event": {
+        "caption": "Your budgets for November 2026",
+        "focus": true,
+        "kind": "finance.budgets",
+        "params": {
+          "month": "2026-11"
+        },
+        "summary": {
+          "budgets": [
+            {
+              "left": {
+                "amount": "-50.00",
+                "currency": "SGD"
+              },
+              "limit": {
+                "amount": "400.00",
+                "currency": "SGD"
+              },
+              "name": "Dining Out",
+              "percent": 112,
+              "spent": {
+                "amount": "450.00",
+                "currency": "SGD"
+              }
+            },
+            {
+              "left": {
+                "amount": "400.00",
+                "currency": "SGD"
+              },
+              "limit": {
+                "amount": "600.00",
+                "currency": "SGD"
+              },
+              "name": "Groceries",
+              "percent": 33,
+              "spent": {
+                "amount": "200.00",
+                "currency": "SGD"
+              }
+            },
+            {
+              "left": {
+                "amount": "99.00",
+                "currency": "SGD"
+              },
+              "limit": {
+                "amount": "100.00",
+                "currency": "SGD"
+              },
+              "name": "b0",
+              "percent": 1,
+              "spent": {
+                "amount": "1.00",
+                "currency": "SGD"
+              }
+            },
+            {
+              "left": {
+                "amount": "99.00",
+                "currency": "SGD"
+              },
+              "limit": {
+                "amount": "100.00",
+                "currency": "SGD"
+              },
+              "name": "b1",
+              "percent": 1,
+              "spent": {
+                "amount": "1.00",
+                "currency": "SGD"
+              }
+            },
+            {
+              "left": {
+                "amount": "99.00",
+                "currency": "SGD"
+              },
+              "limit": {
+                "amount": "100.00",
+                "currency": "SGD"
+              },
+              "name": "b2",
+              "percent": 1,
+              "spent": {
+                "amount": "1.00",
+                "currency": "SGD"
+              }
+            }
+          ],
+          "count": 7,
+          "over": 1
+        },
+        "view_id": "finance.budgets"
+      },
+      "show": {
+        "button": "Open budgets",
+        "line": "Here are your budgets.",
+        "where": "Finance, under Budgets"
+      },
+      "status": "live",
+      "summary": {
+        "budgets": [
+          {
+            "left": {
+              "amount": "-50.00",
+              "currency": "SGD"
+            },
+            "limit": {
+              "amount": "400.00",
+              "currency": "SGD"
+            },
+            "name": "Dining Out",
+            "percent": 112,
+            "spent": {
+              "amount": "450.00",
+              "currency": "SGD"
+            }
+          },
+          {
+            "left": {
+              "amount": "400.00",
+              "currency": "SGD"
+            },
+            "limit": {
+              "amount": "600.00",
+              "currency": "SGD"
+            },
+            "name": "Groceries",
+            "percent": 33,
+            "spent": {
+              "amount": "200.00",
+              "currency": "SGD"
+            }
+          },
+          {
+            "left": {
+              "amount": "99.00",
+              "currency": "SGD"
+            },
+            "limit": {
+              "amount": "100.00",
+              "currency": "SGD"
+            },
+            "name": "b0",
+            "percent": 1,
+            "spent": {
+              "amount": "1.00",
+              "currency": "SGD"
+            }
+          },
+          {
+            "left": {
+              "amount": "99.00",
+              "currency": "SGD"
+            },
+            "limit": {
+              "amount": "100.00",
+              "currency": "SGD"
+            },
+            "name": "b1",
+            "percent": 1,
+            "spent": {
+              "amount": "1.00",
+              "currency": "SGD"
+            }
+          },
+          {
+            "left": {
+              "amount": "99.00",
+              "currency": "SGD"
+            },
+            "limit": {
+              "amount": "100.00",
+              "currency": "SGD"
+            },
+            "name": "b2",
+            "percent": 1,
+            "spent": {
+              "amount": "1.00",
+              "currency": "SGD"
+            }
+          }
+        ],
+        "count": 7,
+        "over": 1
+      },
+      "supersedes": [
+        "finance.month_outlook"
+      ],
+      "tools": [
+        "list_budgets"
+      ],
+      "version": 1
+    },
+    "finance.month_outlook": {
+      "description": "The month at a glance: money in and out so far, the bills and pay still to come, and what should be left at the end. Use it for how a month is going.",
+      "name": "finance.month_outlook",
+      "params_samples": [
+        {
+          "caption": "Your outlook for November 2026",
+          "input": {
+            "month": "2026-11"
+          },
+          "key": "",
+          "params": {
+            "month": "2026-11"
+          },
+          "view_id": "finance.month_outlook"
+        },
+        {
+          "caption": "Your outlook for March 2027, with 2,000 for the sofa and +4,000.50",
+          "input": {
+            "adjustments": [
+              {
+                "amount": "-2000",
+                "label": "the sofa"
+              },
+              {
+                "amount": "+4,000.50"
+              }
+            ],
+            "month": "2027-03"
+          },
+          "key": "",
+          "params": {
+            "adjustments": [
+              {
+                "amount": "-2000",
+                "label": "the sofa"
+              },
+              {
+                "amount": "+4,000.50",
+                "label": ""
+              }
+            ],
+            "month": "2027-03"
+          },
+          "view_id": "finance.month_outlook"
+        }
+      ],
+      "params_schema": {
+        "$defs": {
+          "Adjustment": {
+            "additionalProperties": false,
+            "description": "An amount the user mentioned that isn't in their data yet, as ``month_outlook`` takes\nit: signed, in the home currency, as text (\"-2000\", \"+2,308.42\").",
+            "properties": {
+              "amount": {
+                "maxLength": 40,
+                "minLength": 1,
+                "title": "Amount",
+                "type": "string"
+              },
+              "label": {
+                "default": "",
+                "maxLength": 80,
+                "title": "Label",
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount"
+            ],
+            "title": "Adjustment",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "adjustments": {
+            "default": [],
+            "items": {
+              "$ref": "#/$defs/Adjustment"
+            },
+            "maxItems": 20,
+            "title": "Adjustments",
+            "type": "array"
+          },
+          "month": {
+            "description": "YYYY-MM",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month"
+        ],
+        "title": "OutlookParams",
+        "type": "object"
+      },
+      "path": "/accounting",
+      "sample_event": {
+        "caption": "Your outlook for November 2026",
+        "focus": true,
+        "kind": "finance.month_outlook",
+        "params": {
+          "month": "2026-11"
+        },
+        "summary": {
+          "headroom": {
+            "amount": "1400.00",
+            "currency": "SGD"
+          },
+          "overall": {
+            "amount": "1400.00",
+            "currency": "SGD"
+          },
+          "received": {
+            "amount": "5000.00",
+            "currency": "SGD"
+          },
+          "shortfall": {
+            "amount": "0.00",
+            "currency": "SGD"
+          },
+          "spent": {
+            "amount": "2100.50",
+            "currency": "SGD"
+          },
+          "status": "current"
+        },
+        "view_id": "finance.month_outlook"
+      },
+      "show": {
+        "button": "Open month outlook",
+        "line": "Here's your month.",
+        "where": "Finance, under Overview"
+      },
+      "status": "live",
+      "summary": {
+        "headroom": {
+          "amount": "1400.00",
+          "currency": "SGD"
+        },
+        "overall": {
+          "amount": "1400.00",
+          "currency": "SGD"
+        },
+        "received": {
+          "amount": "5000.00",
+          "currency": "SGD"
+        },
+        "shortfall": {
+          "amount": "0.00",
+          "currency": "SGD"
+        },
+        "spent": {
+          "amount": "2100.50",
+          "currency": "SGD"
+        },
+        "status": "current"
+      },
+      "supersedes": [],
+      "tools": [
+        "month_outlook"
+      ],
+      "version": 1
+    },
+    "finance.spending": {
+      "description": "Where the money went in a month, by category. Use it for questions about spending patterns and what was spent on something.",
+      "name": "finance.spending",
+      "params_samples": [
+        {
+          "caption": "Where your money went in November 2026",
+          "input": {
+            "month": "2026-11"
+          },
+          "key": "",
+          "params": {
+            "month": "2026-11"
+          },
+          "view_id": "finance.spending"
+        },
+        {
+          "caption": "Where your money went in November 2026",
+          "input": {
+            "category_id": "cat-dining",
+            "month": "2026-11"
+          },
+          "key": "",
+          "params": {
+            "category_id": "cat-dining",
+            "month": "2026-11"
+          },
+          "view_id": "finance.spending"
+        }
+      ],
+      "params_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Category Id"
+          },
+          "month": {
+            "description": "YYYY-MM",
+            "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month"
+        ],
+        "title": "SpendingParams",
+        "type": "object"
+      },
+      "path": "/accounting",
+      "sample_event": {
+        "caption": "Where your money went in November 2026",
+        "focus": true,
+        "kind": "finance.spending",
+        "params": {
+          "month": "2026-11"
+        },
+        "summary": {
+          "categories": [
+            {
+              "name": "Dining Out",
+              "total": {
+                "amount": "300.00",
+                "currency": "SGD"
+              }
+            },
+            {
+              "name": "Uncategorised",
+              "total": {
+                "amount": "20.00",
+                "currency": "SGD"
+              }
+            }
+          ],
+          "count": 31,
+          "spent": {
+            "amount": "812.40",
+            "currency": "SGD"
+          }
+        },
+        "view_id": "finance.spending"
+      },
+      "show": null,
+      "status": "live",
+      "summary": {
+        "categories": [
+          {
+            "name": "Dining Out",
+            "total": {
+              "amount": "300.00",
+              "currency": "SGD"
+            }
+          },
+          {
+            "name": "Uncategorised",
+            "total": {
+              "amount": "20.00",
+              "currency": "SGD"
+            }
+          }
+        ],
+        "count": 31,
+        "spent": {
+          "amount": "812.40",
+          "currency": "SGD"
+        }
+      },
+      "supersedes": [],
+      "tools": [
+        "query_ledger"
+      ],
+      "version": 1
+    },
+    "health.records": {
+      "description": "The user's best lifts: heaviest weight, estimated one-rep max, sessions. Use it for 'what's my bench PR'.",
+      "name": "health.records",
+      "params_samples": [
+        {
+          "caption": "Your records",
+          "input": {},
+          "key": "",
+          "params": {},
+          "view_id": "health.records"
+        },
+        {
+          "caption": "Your records",
+          "input": {
+            "exercise": "barbell_bench_press"
+          },
+          "key": "",
+          "params": {
+            "exercise": "barbell_bench_press"
+          },
+          "view_id": "health.records"
+        }
+      ],
+      "params_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "exercise": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "an exercise id; every lift when left out",
+            "title": "Exercise"
+          }
+        },
+        "title": "RecordsParams",
+        "type": "object"
+      },
+      "path": "/health/gym/history",
+      "sample_event": {
+        "caption": "Your records",
+        "focus": true,
+        "kind": "health.records",
+        "params": {},
+        "summary": {
+          "records": [
+            {
+              "e1rm_kg": "93.3",
+              "exercise": "Bench Press",
+              "heaviest_kg": "80.0",
+              "sessions": 4
+            }
+          ]
+        },
+        "view_id": "health.records"
+      },
+      "show": {
+        "button": "Open records",
+        "line": "Here are your records.",
+        "where": "Health, under Gym"
+      },
+      "status": "live",
+      "summary": {
+        "records": [
+          {
+            "e1rm_kg": "93.3",
+            "exercise": "Bench Press",
+            "heaviest_kg": "80.0",
+            "sessions": 4
+          }
+        ]
+      },
+      "supersedes": [],
+      "tools": [
+        "personal_records"
+      ],
+      "version": 1
+    },
+    "health.today": {
+      "description": "The user's day in Health: what they ate and the workout of the day. Use it after a meal is logged and for what they ate today.",
+      "name": "health.today",
+      "params_samples": [
+        {
+          "caption": "Your day",
+          "input": {},
+          "key": "",
+          "params": {},
+          "view_id": "health.today"
+        },
+        {
+          "caption": "Your day, 2 Nov",
+          "input": {
+            "day": "2026-11-02"
+          },
+          "key": "",
+          "params": {
+            "day": "2026-11-02"
+          },
+          "view_id": "health.today"
+        }
+      ],
+      "params_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "YYYY-MM-DD; today when left out",
+            "title": "Day"
+          }
+        },
+        "title": "DayParams",
+        "type": "object"
+      },
+      "path": "/health",
+      "sample_event": {
+        "caption": "Your day",
+        "focus": true,
+        "kind": "health.today",
+        "params": {},
+        "summary": {
+          "day": "2026-09-28",
+          "kcal": "1433",
+          "kcal_target": "2100",
+          "meals": 2,
+          "protein_g": "71",
+          "workout": {
+            "exercises": 3,
+            "routine": "Push",
+            "state": "planned"
+          }
+        },
+        "view_id": "health.today"
+      },
+      "show": {
+        "button": "Open Today",
+        "line": "Here's your day.",
+        "where": "Health, under Today"
+      },
+      "status": "live",
+      "summary": {
+        "day": "2026-09-28",
+        "kcal": "1433",
+        "kcal_target": "2100",
+        "meals": 2,
+        "protein_g": "71",
+        "workout": {
+          "exercises": 3,
+          "routine": "Push",
+          "state": "planned"
+        }
+      },
+      "supersedes": [
+        "health.workout"
+      ],
+      "tools": [
+        "food_today",
+        "log_food",
+        "log_photo_meal"
+      ],
+      "version": 1
+    },
+    "health.weight_trend": {
+      "description": "The user's weight trend over time. Use it for 'how is my weight going' and after a weigh-in. Wellness only: it shows the trend, never what it means.",
+      "name": "health.weight_trend",
+      "params_samples": [
+        {
+          "caption": "Your weight trend",
+          "input": {},
+          "key": "",
+          "params": {},
+          "view_id": "health.weight_trend"
+        }
+      ],
+      "params_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "NoParams",
+        "type": "object"
+      },
+      "path": "/health",
+      "sample_event": {
+        "caption": "Your weight trend",
+        "focus": true,
+        "kind": "health.weight_trend",
+        "params": {},
+        "summary": {
+          "hidden": false,
+          "kg_a_week": "-0.4",
+          "trend_kg": "81.3",
+          "trend_words": "Your trend is down about 0.4 kg a week.",
+          "weigh_ins": 9
+        },
+        "view_id": "health.weight_trend"
+      },
+      "show": {
+        "button": "Open weight trend",
+        "line": "Here's your weight trend.",
+        "where": "Health, under Today"
+      },
+      "status": "live",
+      "summary": {
+        "hidden": false,
+        "kg_a_week": "-0.4",
+        "trend_kg": "81.3",
+        "trend_words": "Your trend is down about 0.4 kg a week.",
+        "weigh_ins": 9
+      },
+      "supersedes": [],
+      "tools": [
+        "log_weight"
+      ],
+      "version": 1
+    },
+    "health.workout": {
+      "description": "A workout: the one Prime suggested for today, or the one open now. Use it for 'what should I train', today's routine and while sets are being logged.",
+      "name": "health.workout",
+      "params_samples": [
+        {
+          "caption": "Your workout",
+          "input": {},
+          "key": "",
+          "params": {
+            "state": "open"
+          },
+          "view_id": "health.workout"
+        },
+        {
+          "caption": "Your suggested workout",
+          "input": {
+            "state": "suggested",
+            "suggestion_id": "sugg-1"
+          },
+          "key": "",
+          "params": {
+            "state": "suggested",
+            "suggestion_id": "sugg-1"
+          },
+          "view_id": "health.workout"
+        }
+      ],
+      "params_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "default": "open",
+            "enum": [
+              "suggested",
+              "open"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "suggestion_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "With state suggested: the id of the suggestion the card shows",
+            "title": "Suggestion Id"
+          }
+        },
+        "title": "WorkoutParams",
+        "type": "object"
+      },
+      "path": "/health/gym",
+      "sample_event": {
+        "caption": "Your workout",
+        "focus": true,
+        "kind": "health.workout",
+        "params": {
+          "state": "open"
+        },
+        "summary": {
+          "started_at": "2026-09-28T18:00:00+00:00",
+          "state": "open"
+        },
+        "view_id": "health.workout"
+      },
+      "show": {
+        "button": "Open workout",
+        "line": "Here's your workout.",
+        "where": "Health, under Gym"
+      },
+      "status": "live",
+      "summary": {
+        "started_at": "2026-09-28T18:00:00+00:00",
+        "state": "open"
+      },
+      "supersedes": [],
+      "tools": [
+        "todays_workout",
+        "suggest_workout",
+        "log_sets",
+        "finish_workout"
+      ],
+      "version": 1
+    },
+    "invest.portfolio": {
+      "description": "The user's stock holdings with value and gain or loss. Use it for how the portfolio is doing.",
+      "name": "invest.portfolio",
+      "params_samples": [
+        {
+          "caption": "Your portfolio",
+          "input": {},
+          "key": "",
+          "params": {},
+          "view_id": "invest.portfolio"
+        }
+      ],
+      "params_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "NoParams",
+        "type": "object"
+      },
+      "path": "/investment",
+      "sample_event": {
+        "caption": "Your portfolio",
+        "focus": true,
+        "kind": "invest.portfolio",
+        "params": {},
+        "summary": {
+          "as_of": "2026-09-25",
+          "cost": {
+            "amount": "10000.00",
+            "currency": "SGD"
+          },
+          "day_change": {
+            "amount": "-544.52",
+            "currency": "SGD"
+          },
+          "gain": {
+            "amount": "2000.00",
+            "currency": "SGD"
+          },
+          "holdings": 5,
+          "movers": [
+            {
+              "change_pct": "-8.23",
+              "price": {
+                "amount": "120.50",
+                "currency": "USD"
+              },
+              "symbol": "DOWN"
+            },
+            {
+              "change_pct": "-2.59",
+              "price": {
+                "amount": "100.00",
+                "currency": "USD"
+              },
+              "symbol": "MID"
+            },
+            {
+              "change_pct": "1.40",
+              "price": {
+                "amount": "50.00",
+                "currency": "USD"
+              },
+              "symbol": "UP"
+            }
+          ],
+          "value": {
+            "amount": "12000.00",
+            "currency": "SGD"
+          }
+        },
+        "view_id": "invest.portfolio"
+      },
+      "show": {
+        "button": "Open portfolio",
+        "line": "Here's your portfolio.",
+        "where": "Investments"
+      },
+      "status": "live",
+      "summary": {
+        "as_of": "2026-09-25",
+        "cost": {
+          "amount": "10000.00",
+          "currency": "SGD"
+        },
+        "day_change": {
+          "amount": "-544.52",
+          "currency": "SGD"
+        },
+        "gain": {
+          "amount": "2000.00",
+          "currency": "SGD"
+        },
+        "holdings": 5,
+        "movers": [
+          {
+            "change_pct": "-8.23",
+            "price": {
+              "amount": "120.50",
+              "currency": "USD"
+            },
+            "symbol": "DOWN"
+          },
+          {
+            "change_pct": "-2.59",
+            "price": {
+              "amount": "100.00",
+              "currency": "USD"
+            },
+            "symbol": "MID"
+          },
+          {
+            "change_pct": "1.40",
+            "price": {
+              "amount": "50.00",
+              "currency": "USD"
+            },
+            "symbol": "UP"
+          }
+        ],
+        "value": {
+          "amount": "12000.00",
+          "currency": "SGD"
+        }
+      },
+      "supersedes": [],
+      "tools": [
+        "show_portfolio"
+      ],
+      "version": 1
+    },
+    "travel.trip_budget": {
+      "description": "One trip's money: its budget, what is spent and booked, and what is left. Use it for how a trip's spending is going.",
+      "name": "travel.trip_budget",
+      "params_samples": [
+        {
+          "caption": "Your trip's budget",
+          "input": {
+            "trip_id": "6f1f4a52"
+          },
+          "key": "travel.trip_budget:6f1f4a52",
+          "params": {
+            "trip_id": "6f1f4a52"
+          },
+          "view_id": "travel.trip_budget:6f1f4a52"
+        }
+      ],
+      "params_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "trip_id": {
+            "description": "an id from an earlier tool result",
+            "title": "Trip Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trip_id"
+        ],
+        "title": "TripBudgetParams",
+        "type": "object"
+      },
+      "path": "/travel",
+      "sample_event": {
+        "caption": "Your trip's budget",
+        "focus": true,
+        "kind": "travel.trip_budget",
+        "params": {
+          "trip_id": "6f1f4a52"
+        },
+        "summary": {
+          "budget": {
+            "amount": "3000.00",
+            "currency": "SGD"
+          },
+          "left": {
+            "amount": "1800.00",
+            "currency": "SGD"
+          },
+          "percent": 40,
+          "spent": {
+            "amount": "1200.00",
+            "currency": "SGD"
+          },
+          "to_spend": {
+            "amount": "1500.00",
+            "currency": "SGD"
+          }
+        },
+        "view_id": "travel.trip_budget:6f1f4a52"
+      },
+      "show": null,
+      "status": "live",
+      "summary": {
+        "budget": {
+          "amount": "3000.00",
+          "currency": "SGD"
+        },
+        "left": {
+          "amount": "1800.00",
+          "currency": "SGD"
+        },
+        "percent": 40,
+        "spent": {
+          "amount": "1200.00",
+          "currency": "SGD"
+        },
+        "to_spend": {
+          "amount": "1500.00",
+          "currency": "SGD"
+        }
+      },
+      "supersedes": [],
+      "tools": [
+        "trip_status"
+      ],
+      "version": 1
+    },
+    "travel.trips": {
+      "description": "The list of the user's trips.",
+      "name": "travel.trips",
+      "params_samples": [
+        {
+          "caption": "Your trips",
+          "input": {},
+          "key": "",
+          "params": {},
+          "view_id": "travel.trips"
+        }
+      ],
+      "params_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "NoParams",
+        "type": "object"
+      },
+      "path": "/travel",
+      "sample_event": {
+        "caption": "Your trips",
+        "focus": true,
+        "kind": "travel.trips",
+        "params": {},
+        "summary": null,
+        "view_id": "travel.trips"
+      },
+      "show": {
+        "button": "Open trips",
+        "line": "Here are your trips.",
+        "where": "Travel"
+      },
+      "status": "live",
+      "summary": null,
+      "supersedes": [],
+      "tools": [],
+      "version": 1
+    }
+  }
+}

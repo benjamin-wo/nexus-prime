@@ -55,7 +55,8 @@ describe("the shell", () => {
     const ask = within(bar).getByRole("button", { name: "Ask Nexus" });
     expect(ask.querySelector("svg.nexus-mark")).not.toBeNull();
     expect(ask).toHaveTextContent("");
-    expect([...bar.children]).toEqual([links[0], links[1], ask, links[2], links[3]]);
+    // (the bar's one dot, .current-dot, is aria-hidden and not an item)
+    expect([...bar.children].filter((c) => !c.classList.contains("current-dot"))).toEqual([links[0], links[1], ask, links[2], links[3]]);
     expect(within(bar).getAllByRole("link").every((l) => l.querySelector("svg") === null)).toBe(true);
     const rail = screen.getByRole("navigation", { name: "Main" });
     expect(within(rail).getAllByRole("link").every((l) => l.querySelector("svg") === null)).toBe(true);
