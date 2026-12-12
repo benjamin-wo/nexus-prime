@@ -4,6 +4,10 @@ from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Connection
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nexus.infra.db import (  # noqa: F401  (add the extra tables to metadata)
+    feature_tables,
+    stage_tables,
+)
 from nexus.infra.db.tables import CHECKPOINT_TABLES, metadata
 
 pytestmark = pytest.mark.integration

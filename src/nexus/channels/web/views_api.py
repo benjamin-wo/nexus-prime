@@ -16,6 +16,7 @@ from pydantic import Field, ValidationError
 
 from nexus.agent import view_data
 from nexus.agent.tools.core import ToolContext
+from nexus.agent.view_capabilities import Surface, on_surface
 from nexus.agent.views import CATALOG, ViewKind, ViewStatus
 from nexus.channels.web.security import Auth, Runtime
 from nexus.channels.web.shapes import Model, MoneyOut
@@ -239,7 +240,7 @@ async def get_view(kind: str, request: Request, auth: Auth, web: Runtime) -> Vie
     except ValueError:
         raise HTTPException(status_code=404) from None
     spec = CATALOG[found]
-    if spec.status is not ViewStatus.LIVE:
+    if spec.status is not ViewStatus.LIVE or not on_surface(spec, Surface.CARD):
         raise HTTPException(status_code=404)
     try:
         params = spec.validate(dict(request.query_params))

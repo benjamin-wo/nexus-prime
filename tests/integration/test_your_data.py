@@ -722,6 +722,35 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
         )
         await add(t["trip_reminders"], user_id=user, key=f"passport:{tag}", sent_at=now)
         await add(t["serp_searches"], user_id=user, day=date(2026, 11, 10), searches=3)
+        await add(
+            t["stage_screens"],
+            id=f"screen-{tag}",
+            user_id=user,
+            template="visual_moodboard",
+            title=f"Kyoto {tag}",
+            glasses_chip="Kyoto areas",
+            crumb="Moodboard",
+            payload={"layout": "2x2", "items": []},
+            is_active=True,
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["stage_events"],
+            user_id=user,
+            screen_id=f"screen-{tag}",
+            event="opened",
+            dwell_ms=900,
+            created_at=now,
+        )
+        await add(
+            t["user_features"],
+            user_id=user,
+            feature="stage",
+            enabled=True,
+            set_by="seed",
+            set_at=now,
+        )
         # The other person: a member of this trip who changed it, and the invite they used.
         invite = uid()
         await add(

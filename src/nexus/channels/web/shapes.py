@@ -282,6 +282,9 @@ class MeOut(Model):
     joined_trip: UUID | None = None
     # Set for a public-demo account: when it ends and how many chat messages it has left.
     demo: DemoInfoOut | None = None
+    # The Stage (ADR 0007) is on for this user: the global flag and their own switch. The
+    # client draws the way in only when true.
+    stage_enabled: bool = False
 
 
 def me_out(
@@ -289,8 +292,10 @@ def me_out(
     csrf: str,
     joined_trip: UUID | None = None,
     demo: demo_cases.DemoUsage | None = None,
+    stage_enabled: bool = False,
 ) -> MeOut:
     return MeOut(
+        stage_enabled=stage_enabled,
         user=UserOut(
             telegram_user_id=user.telegram_user_id,
             role=user.role.value,

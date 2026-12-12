@@ -1,0 +1,507 @@
+"""The per-connection Stage controller: what the server does after a client message is parsed.
+
+``api.py`` builds one ``StageControllerImpl`` per socket (through ``make_controller_factory``)
+and feeds it every parsed message and audio frame. Deterministic actions (taps, drags, undo) run
+here directly; spoken or typed turns go to the injected ``Brain`` as a cancellable task, so
+actions keep being handled while a turn is in flight. Everything that changes the screen goes
+through ``StageOps``, the same API the brain's tools use.
+
+Collaborators arrive as Protocols (feasibility, brain, transcriber, trip saver, speaker), so the
+controller imports none of their implementations.
+"""
+
+import asyncio
+import contextlib
+import importlib
+import logging
+from collections.abc import Awaitable, Callable
+from decimal import Decimal
+from typing import Any, Literal, Protocol
+from uuid import uuid4
+
+from nexus.application import costs
+from nexus.domain.ledger import UserId
+from nexus.unreleased.stage.actions import (
+    changed_refs,
+    pin_screen,
+    switch_day,
+    sync_slot_anchors,
+    undo_screen,
+)
+from nexus.unreleased.stage.ops import (
+    InMemoryTripSaver,
+    NoopSpeaker,
+    Speaker,
+    StageOps,
+    TripSaver,
+)
+from nexus.unreleased.stage.ports import ControllerFactory, Emit, StageController, StageStore
+from nexus.unreleased.stage.schemas import (
+    ActionMsg,
+    AudioEndMsg,
+    AudioStartMsg,
+    BargeInMsg,
+    ClientMessage,
+    ErrorMsg,
+    FeasibilityIssue,
+    ItineraryDay,
+    ItinerarySlot,
+    ItineraryTimelinePayload,
+    PongMsg,
+    StageScreen,
+    TelemetryMsg,
+    TemplateId,
+    TextTurnMsg,
+)
+from nexus.unreleased.stage.spend import (
+    STAGE_STT_FEATURE,
+    STT_CAP_MESSAGE,
+    SpeechSpend,
+    is_capped,
+)
+from nexus.unreleased.stage.undo import UndoLog
+
+log = logging.getLogger(__name__)
+
+AUDIO_CAP_BYTES = 2 * 1024 * 1024
+RECALC_PILL = "Recalculating transit…"
+
+TransitMode = Literal["walk", "transit", "drive"]
+LegTime = Callable[[ItinerarySlot, ItinerarySlot, TransitMode], Awaitable[int | None]]
+
+
+class Itinerary(Protocol):
+    """Deterministic itinerary checks (``nexus.unreleased.stage.feasibility``)."""
+
+    async def check_day(
+        self, day: ItineraryDay, leg_time: LegTime | None
+    ) -> tuple[ItineraryDay, list[FeasibilityIssue]]: ...
+
+    def move_slot(self, day: ItineraryDay, slot_id: str, new_index: int) -> ItineraryDay: ...
+
+    def apply_fix(self, day: ItineraryDay, slot_id: str, new_start: str) -> ItineraryDay: ...
+
+
+class FeasibilityItinerary:
+    """Adapter over the feasibility module, imported on first use."""
+
+    @staticmethod
+    def _module() -> Any:
+        return importlib.import_module("nexus.unreleased.stage.feasibility")
+
+    async def check_day(
+        self, day: ItineraryDay, leg_time: LegTime | None
+    ) -> tuple[ItineraryDay, list[FeasibilityIssue]]:
+        result: tuple[ItineraryDay, list[FeasibilityIssue]] = await self._module().check_day(
+            day, leg_time
+        )
+        return result
+
+    def move_slot(self, day: ItineraryDay, slot_id: str, new_index: int) -> ItineraryDay:
+        moved: ItineraryDay = self._module().move_slot(day, slot_id, new_index)
+        return moved
+
+    def apply_fix(self, day: ItineraryDay, slot_id: str, new_start: str) -> ItineraryDay:
+        fixed: ItineraryDay = self._module().apply_fix(day, slot_id, new_start)
+        return fixed
+
+
+class Brain(Protocol):
+    """The LLM turn. It changes the Stage only through ``ops``."""
+
+    async def turn(self, text: str, ops: StageOps, turn_id: str) -> None: ...
+
+
+class OfflineBrain:
+    async def turn(self, text: str, ops: StageOps, turn_id: str) -> None:
+        await ops.say("The planner isn't connected yet.")
+
+
+class VoiceNotConfigured(Exception):
+    """Raised by a transcriber that has no speech-to-text behind it."""
+
+
+class Transcriber(Protocol):
+    async def transcribe(self, audio: bytes, mime: str) -> str: ...
+
+
+class NoTranscriber:
+    async def transcribe(self, audio: bytes, mime: str) -> str:
+        raise VoiceNotConfigured
+
+
+def _find_day(itinerary: ItineraryTimelinePayload, day_key: str) -> ItineraryDay | None:
+    return next((d for d in itinerary.days if d.key == day_key), None)
+
+
+class StageControllerImpl:
+    def __init__(
+        self,
+        user_id: UserId,
+        store: StageStore,
+        emit: Emit,
+        publish: Emit,
+        *,
+        itinerary: Itinerary,
+        leg_time: LegTime | None = None,
+        brain: Brain,
+        transcriber: Transcriber,
+        trip_saver: TripSaver,
+        speaker: Speaker,
+        undo: UndoLog | None = None,
+        speech_spend: SpeechSpend | None = None,
+        stt_daily_cap_usd: Decimal | None = None,
+    ) -> None:
+        self._user_id = user_id
+        self._store = store
+        self._emit = emit
+        self._itinerary = itinerary
+        self._leg_time = leg_time
+        self._brain = brain
+        self._transcriber = transcriber
+        self._speech_spend = speech_spend
+        self._stt_daily_cap_usd = stt_daily_cap_usd
+        self.ops = StageOps(
+            user_id, store, emit, publish, undo, speaker=speaker, trip_saver=trip_saver
+        )
+        self._turn: asyncio.Task[None] | None = None
+        self._audio: bytearray | None = None
+        self._audio_mime = ""
+        self._audio_overflow = False
+
+    # --- lifecycle ---------------------------------------------------------------------
+
+    async def start(self) -> None:
+        await self.ops.status("idle")
+
+    async def close(self) -> None:
+        await self._cancel_turn()
+        self._audio = None
+
+    async def wait_turn(self) -> None:
+        """Wait for the running turn to finish (tests, graceful shutdown)."""
+        turn = self._turn
+        if turn is not None:
+            await asyncio.gather(turn, return_exceptions=True)
+
+    # --- inbound -----------------------------------------------------------------------
+
+    async def handle(self, message: ClientMessage) -> None:
+        try:
+            await self._dispatch(message)
+        except Exception:
+            log.exception("stage message failed: %s", message.type)
+            await self._error("Something went wrong. Please try again.")
+
+    async def audio(self, chunk: bytes) -> None:
+        if self._audio is None:
+            return
+        if len(self._audio) + len(chunk) > AUDIO_CAP_BYTES:
+            self._audio_overflow = True
+            return
+        self._audio.extend(chunk)
+
+    async def _dispatch(self, message: ClientMessage) -> None:
+        if isinstance(message, ActionMsg):
+            await self._action(message)
+        elif isinstance(message, TextTurnMsg):
+            text = message.text.strip()
+            if text:
+                await self._start_turn(lambda turn_id: self._text_turn(text, turn_id))
+        elif isinstance(message, AudioStartMsg):
+            self._audio = bytearray()
+            self._audio_mime = message.mime
+            self._audio_overflow = False
+        elif isinstance(message, AudioEndMsg):
+            await self._audio_end()
+        elif isinstance(message, BargeInMsg):
+            await self._cancel_turn()
+            await self.ops.status("listening")
+        elif isinstance(message, TelemetryMsg):
+            await self._store.log_event(
+                self._user_id, message.screen_id, message.event, message.dwell_ms
+            )
+        elif isinstance(message, PongMsg):
+            return
+
+    # --- turns -------------------------------------------------------------------------
+
+    async def _start_turn(self, run: Callable[[str], Awaitable[None]]) -> None:
+        await self._cancel_turn()
+        turn_id = f"turn_{uuid4().hex[:12]}"
+        self.ops.begin_turn(turn_id)
+        self._turn = asyncio.create_task(self._guard(run, turn_id))
+
+    async def _guard(self, run: Callable[[str], Awaitable[None]], turn_id: str) -> None:
+        try:
+            await run(turn_id)
+        except asyncio.CancelledError:
+            raise
+        except VoiceNotConfigured:
+            await self._error("Voice isn't set up")
+            await self._safe_idle()
+        except Exception:
+            log.exception("stage turn failed")
+            await self._error("Something went wrong. Please try again.")
+            await self._safe_idle()
+
+    async def _cancel_turn(self) -> None:
+        """Cancel the running turn and stop any speech that is still playing."""
+        turn, self._turn = self._turn, None
+        if turn is not None and not turn.done():
+            turn.cancel()
+            await asyncio.gather(turn, return_exceptions=True)
+        try:
+            await self.ops.stop_speaking()
+        except Exception:
+            log.exception("speaker.stop failed")
+
+    async def _text_turn(self, text: str, turn_id: str) -> None:
+        await self.ops.status("thinking")
+        await self.ops.transcript("user", text)
+        await self._brain.turn(text, self.ops, turn_id)
+        await self.ops.drain_speech()  # the final idle comes after the turn's last audio frame
+        await self.ops.status("idle")
+
+    async def _audio_end(self) -> None:
+        audio, mime, overflow = self._audio, self._audio_mime, self._audio_overflow
+        self._audio = None
+        if audio is None:
+            return
+        if overflow:
+            await self._error("That recording was too long. Try a shorter one.")
+            await self.ops.status("idle")
+            return
+        await self._start_turn(lambda turn_id: self._audio_turn(bytes(audio), mime, turn_id))
+
+    async def _audio_turn(self, audio: bytes, mime: str, turn_id: str) -> None:
+        """Transcribe an utterance under ``stage.stt`` if the user is within their daily cap.
+
+        Because model costs are buffered before flushing to ``model_costs``, calls in flight
+        can overshoot the cap slightly.
+        """
+        if await is_capped(
+            self._speech_spend, self._user_id, STAGE_STT_FEATURE, self._stt_daily_cap_usd
+        ):
+            await self._error(STT_CAP_MESSAGE)
+            await self.ops.status("idle")
+            return
+        await self.ops.status("transcribing")
+        with costs.scope(STAGE_STT_FEATURE, user=self._user_id):
+            text = (await self._transcriber.transcribe(audio, mime)).strip()
+        if not text:
+            await self.ops.status("idle", "Didn't catch that")
+            return
+        await self._text_turn(text, turn_id)
+
+    async def _safe_idle(self) -> None:
+        with contextlib.suppress(Exception):
+            await self.ops.status("idle")
+
+    async def _settle(self) -> None:
+        """Back to idle after a deterministic action, unless a turn is still running."""
+        if self._turn is None or self._turn.done():
+            await self.ops.status("idle")
+
+    async def _error(self, message: str) -> None:
+        try:
+            await self._emit(ErrorMsg(message=message))
+        except Exception:
+            log.exception("could not report error to client")
+
+    # --- actions -----------------------------------------------------------------------
+
+    async def _action(self, msg: ActionMsg) -> None:
+        action = msg.action
+        if action in ("confirm", "cancel"):
+            overlay_id = msg.payload.get("overlay_id")
+            if not isinstance(overlay_id, str):
+                await self._error("Missing overlay_id")
+                return
+            await self.ops.resolve_overlay(overlay_id, confirmed=action == "confirm")
+            return
+        if action == "recall":
+            await self._recall(msg)
+            return
+        needs: tuple[TemplateId, ...] | None = (
+            ("itinerary_timeline",)
+            if action in ("reorder_slot", "apply_fix", "switch_tab")
+            else None
+        )
+        screen = await self._load(msg.screen_id, needs)
+        if screen is None:
+            return
+        if action == "select_anchor":
+            await self._select(msg, screen)
+        elif action in ("pin", "unpin"):
+            await self._pin(screen, pinned=action == "pin")
+        elif action == "dismiss":
+            await self.ops.dismiss(screen.screen_id)
+        elif action == "switch_tab":
+            await self._switch_tab(msg, screen)
+        elif action == "reorder_slot":
+            await self._reorder(msg, screen)
+        elif action == "apply_fix":
+            await self._apply_fix(msg, screen)
+        elif action == "undo":
+            await self._undo(screen)
+
+    async def _load(
+        self, screen_id: str, templates: tuple[TemplateId, ...] | None
+    ) -> StageScreen | None:
+        screen = await self._store.get(self._user_id, screen_id)
+        if screen is None:
+            await self._error("That screen is no longer available.")
+            return None
+        if templates is not None and screen.template not in templates:
+            await self._error("That action doesn't apply to this screen.")
+            return None
+        return screen
+
+    async def _select(self, msg: ActionMsg, screen: StageScreen) -> None:
+        anchor = await self.ops.resolve(msg.anchor or "", screen)
+        if anchor is None:
+            await self._error("Unknown anchor.")
+            return
+        self.ops.mark_selected(screen.screen_id, anchor)
+        await self.ops.target([anchor.ref], screen=screen)
+
+    async def _pin(self, screen: StageScreen, *, pinned: bool) -> None:
+        if not await pin_screen(self.ops, screen, pinned=pinned):
+            await self._error("That screen is no longer available.")
+
+    async def _recall(self, msg: ActionMsg) -> None:
+        target_id = msg.payload.get("target_screen_id")
+        if not isinstance(target_id, str):
+            await self._error("Missing target_screen_id")
+            return
+        if await self.ops.recall(target_id, from_screen_id=msg.screen_id) is None:
+            await self._error("That screen is no longer available.")
+
+    async def _switch_tab(self, msg: ActionMsg, screen: StageScreen) -> None:
+        if not await switch_day(self.ops, screen, msg.payload.get("day_key")):
+            await self._error("Unknown day.")
+
+    async def _recompute(
+        self,
+        screen: StageScreen,
+        itinerary: ItineraryTimelinePayload,
+        old_day: ItineraryDay,
+        new_day: ItineraryDay,
+    ) -> None:
+        """Re-run the feasibility check on one edited day and patch the result (undoable)."""
+        checked, issues = await self._itinerary.check_day(new_day, self._leg_time)
+        days = [checked if d.key == old_day.key else d for d in itinerary.days]
+        kept = [i for i in itinerary.issues if i.day_key != old_day.key]
+        updated = itinerary.model_copy(update={"days": days, "issues": [*kept, *issues]})
+        patched = screen.model_copy(
+            update={
+                "payload": updated.model_dump(mode="json"),
+                "anchors": sync_slot_anchors(screen.anchors, days),
+            }
+        )
+        await self.ops.patch(patched, changed_refs([old_day], [checked]), undoable=True)
+
+    async def _reorder(self, msg: ActionMsg, screen: StageScreen) -> None:
+        day_key = msg.payload.get("day_key")
+        slot_id = msg.payload.get("slot_id")
+        new_index = msg.payload.get("new_index")
+        if (
+            not isinstance(day_key, str)
+            or not isinstance(slot_id, str)
+            or not isinstance(new_index, int)
+            or isinstance(new_index, bool)
+        ):
+            await self._error("Bad reorder request.")
+            return
+        itinerary = ItineraryTimelinePayload.model_validate(screen.payload)
+        day = _find_day(itinerary, day_key)
+        if day is None or all(s.slot_id != slot_id for s in day.slots):
+            await self._error("Unknown stop.")
+            return
+        await self.ops.status("thinking", RECALC_PILL)
+        try:
+            moved = self._itinerary.move_slot(day, slot_id, new_index)
+            await self._recompute(screen, itinerary, day, moved)
+        finally:
+            await self._settle()
+
+    async def _apply_fix(self, msg: ActionMsg, screen: StageScreen) -> None:
+        day_key = msg.payload.get("day_key")
+        slot_id = msg.payload.get("slot_id")
+        if not isinstance(day_key, str) or not isinstance(slot_id, str):
+            await self._error("Bad fix request.")
+            return
+        itinerary = ItineraryTimelinePayload.model_validate(screen.payload)
+        day = _find_day(itinerary, day_key)
+        issue = next(
+            (
+                i
+                for i in itinerary.issues
+                if i.day_key == day_key and i.slot_id == slot_id and i.suggested_start
+            ),
+            None,
+        )
+        if day is None or issue is None or issue.suggested_start is None:
+            await self._error("There's no fix to apply.")
+            return
+        await self.ops.status("thinking", RECALC_PILL)
+        try:
+            fixed = self._itinerary.apply_fix(day, slot_id, issue.suggested_start)
+            await self._recompute(screen, itinerary, day, fixed)
+        finally:
+            await self._settle()
+
+    async def _undo(self, screen: StageScreen) -> None:
+        await undo_screen(self.ops, screen)
+
+
+def make_controller_factory(
+    *,
+    itinerary: Itinerary | None = None,
+    leg_time: LegTime | None = None,
+    brain: Brain | None = None,
+    brain_factory: Callable[[UserId], Brain] | None = None,
+    transcriber: Transcriber | None = None,
+    trip_saver: TripSaver | None = None,
+    speaker: Speaker | None = None,
+    speaker_factory: Callable[[UserId, Emit], Speaker] | None = None,
+    speech_spend: SpeechSpend | None = None,
+    stt_daily_cap_usd: Decimal | None = None,
+) -> ControllerFactory:
+    """A ``ControllerFactory`` with its collaborators injected.
+
+    ``brain_factory`` (per user) and ``speaker_factory`` (per socket: the speaker streams audio
+    to that socket's ``emit`` for ``user_id``) take precedence over the shared ``brain`` and
+    ``speaker``. Defaults: feasibility module, ``OfflineBrain``, ``NoTranscriber``, an
+    in-memory trip saver and a no-op speaker.
+    """
+    shared_itinerary: Itinerary = itinerary if itinerary is not None else FeasibilityItinerary()
+    shared_transcriber: Transcriber = transcriber if transcriber is not None else NoTranscriber()
+    shared_saver: TripSaver = trip_saver if trip_saver is not None else InMemoryTripSaver()
+
+    def factory(user_id: UserId, store: StageStore, emit: Emit, publish: Emit) -> StageController:
+        if brain_factory is not None:
+            the_brain = brain_factory(user_id)
+        else:
+            the_brain = brain if brain is not None else OfflineBrain()
+        if speaker_factory is not None:
+            the_speaker = speaker_factory(user_id, emit)
+        else:
+            the_speaker = speaker if speaker is not None else NoopSpeaker()
+        return StageControllerImpl(
+            user_id,
+            store,
+            emit,
+            publish,
+            itinerary=shared_itinerary,
+            leg_time=leg_time,
+            brain=the_brain,
+            transcriber=shared_transcriber,
+            trip_saver=shared_saver,
+            speaker=the_speaker,
+            speech_spend=speech_spend,
+            stt_daily_cap_usd=stt_daily_cap_usd,
+        )
+
+    return factory
