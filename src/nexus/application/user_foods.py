@@ -20,7 +20,7 @@ from uuid import UUID, uuid4
 from nexus.application.health_consent import require_consent
 from nexus.application.health_menu import note_health_write
 from nexus.application.ports import UnitOfWork
-from nexus.domain.errors import InvalidInput, NotFound
+from nexus.domain.errors import Conflict, InvalidInput, NotFound
 from nexus.domain.ledger import UserId
 from nexus.domain.nutrition import (
     AI_UNKNOWN_GRAMS,
@@ -32,6 +32,7 @@ from nexus.domain.nutrition import (
     Nutrients,
     UserFood,
     check_ai_estimate,
+    check_per_100g,
     dish_key,
     make_estimated_item,
     per_100g_of,
@@ -69,10 +70,15 @@ async def delete_dish(uow: UnitOfWork, user_id: UserId, dish_id: UUID) -> None:
 
 
 async def restore_dish(uow: UnitOfWork, user_id: UserId, dish: UserFood) -> None:
-    """Put back a dish that was just deleted (the Undo of a delete)."""
+    """Put back a dish that was just deleted (the Undo of a delete). Its figures come from the
+    browser, so they are checked; a dish of that name made since the delete is kept."""
     if dish.user_id != user_id:
         raise NotFound("no such dish")
+    check_per_100g(dish.per_100g)
     async with uow:
+        have = await uow.food.find_user_food(user_id, dish.name)
+        if have is not None and have.name == dish.name:
+            raise Conflict("you already have a dish with that name")
         await uow.food.save_user_food(dish)
         await uow.commit()
 
@@ -295,8 +301,10 @@ async def correct_item(
                 raise InvalidInput(
                     "I don't know how much that portion weighed: give its weight in grams too"
                 )
-            # A new weight with figures: the figures are for the new weight.
-            base = old.nutrients if grams is None else old.nutrients.scaled(new_grams / old.grams)
+            # A new weight with figures: the figures are for the new weight. A first weight for
+            # a portion nobody weighed says nothing new about what was in it.
+            weighed = grams is not None and old.grams > AI_UNKNOWN_GRAMS
+            base = old.nutrients.scaled(new_grams / old.grams) if weighed else old.nutrients
             nutrients = corrected_figures(base, kcal, protein_g, carbs_g, fat_g)
         else:
             if old.grams <= AI_UNKNOWN_GRAMS:
@@ -319,6 +327,8 @@ async def correct_item(
             id=old.id,
         )
         before = await uow.food.find_user_food(user_id, dish_key(name)) if name else None
+        if before is not None and before.name != dish_key(name):
+            before = None  # found by an alias: ``remember`` makes a new dish and leaves this one
         dish = (
             await remember(uow, user_id, name, nutrients, new_grams, now=now) if figures else None
         )

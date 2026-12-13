@@ -307,6 +307,25 @@ def check_ai_estimate(
     return Nutrients(kcal, protein_g, carbs_g, fat_g, None).quantized()
 
 
+# How far figures per 100 g may be off only because they were shown rounded, kcal to the unit
+# and each macro to a tenth: half a kcal, and 0.05 g of each macro (4 + 4 + 9 kcal per g).
+ROUNDING_KCAL = D("1.35")
+ROUNDING_MACROS = D("0.15")
+
+
+def check_per_100g(nutrients: Nutrients) -> None:
+    """Refuse a dish's figures per 100 g that can't be true: more macros than food, or macros
+    that don't add up to the kcal (as ``check_ai_estimate``, allowing for shown rounding)."""
+    n = nutrients
+    if min(n.protein_g, n.carbs_g, n.fat_g) < 0:
+        raise InvalidInput("a macro can't be negative")
+    if n.protein_g + n.carbs_g + n.fat_g > HUNDRED + ROUNDING_MACROS:
+        raise InvalidInput("100 g of food can't hold more than 100 g of macros")
+    energy = 4 * n.protein_g + 4 * n.carbs_g + 9 * n.fat_g
+    if abs(energy - n.kcal) > AI_ENERGY_TOLERANCE * n.kcal + ROUNDING_KCAL:
+        raise InvalidInput("the macros don't add up to the kcal")
+
+
 def make_estimated_item(
     nutrients: Nutrients,
     label: str,

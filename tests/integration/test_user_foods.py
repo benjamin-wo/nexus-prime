@@ -5,14 +5,17 @@ and Settings' list work, and numbers-free mode still hides numbers."""
 from datetime import timedelta
 from decimal import Decimal as D
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
 from nexus.application import health as health_cases
 from nexus.application import nutrition as nutrition_cases
 from nexus.application import user_foods as dishes
+from nexus.domain.errors import Conflict, InvalidInput
 from nexus.domain.health_texts import ESTIMATE_DISCLAIMER
 from nexus.domain.ledger import UserId
+from nexus.domain.nutrition import Nutrients, UserFood
 from tests.fakes import NOW, call, say, scripted
 from tests.integration import test_web_api
 from tests.integration.conftest import UowFactory
@@ -291,3 +294,65 @@ async def test_one_users_dishes_are_not_another_users(
         await dishes.delete_dish(uow(), bob, mine.id)
     text = (await run_ctx(uow, bob, "log_food", foods=[CHICKEN_RICE])).text
     assert ESTIMATE_DISCLAIMER in text
+
+
+async def test_a_first_weight_with_macros_does_not_multiply_the_other_figures(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await agree(uow, alice)
+    await run_ctx(uow, alice, "log_food", foods=[{**CHICKEN_RICE, "est_grams": None}])
+    assert (await today(uow, alice))[0].items[0].grams == D(1)  # nobody said what it weighed
+    fixed = await run_ctx(uow, alice, "correct_food", grams="400", protein_g="40")
+    assert fixed.error is None, fixed.text
+    item = (await today(uow, alice))[0].items[0]
+    assert item.grams == D(400)
+    assert (item.nutrients.protein_g, item.nutrients.carbs_g, item.nutrients.fat_g) == (40, 80, 18)
+    assert item.nutrients.kcal == 4 * 40 + 4 * 80 + 9 * 18
+
+
+async def test_undo_forgets_a_new_dish_whose_name_was_another_dishs_alias(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await agree(uow, alice)
+    usual = UserFood(
+        uuid4(),
+        alice,
+        "hainanese rice",
+        ("chicken rice",),
+        Nutrients(D(160), D(8), D(20), D(5)),
+        D(300),
+        NOW,
+    )
+    await dishes.restore_dish(uow(), alice, usual)
+    fixed = await logged_and_corrected(uow, alice)
+    assert [d.name for d in await dishes.list_dishes(uow(), alice)] == [
+        "chicken rice",
+        "hainanese rice",
+    ]
+    agent = build(uow, scripted())
+    only(await agent.press(alice, fixed.buttons[0][0][1]))
+    (left,) = await dishes.list_dishes(uow(), alice)
+    assert (left.name, left.per_100g.kcal) == ("hainanese rice", D(160))
+
+
+async def test_putting_a_dish_back_checks_its_figures_and_keeps_a_newer_one(
+    uow: UowFactory, alice: UserId
+) -> None:
+    def dish(kcal: str, protein: str, carbs: str, fat: str) -> UserFood:
+        figures = Nutrients(D(kcal), D(protein), D(carbs), D(fat))
+        return UserFood(uuid4(), alice, "laksa", (), figures, D(200), NOW)
+
+    for wrong in (
+        dish("1", "5000", "0", "0"),
+        dish("500", "60", "60", "2"),
+        dish("90", "1", "1", "1"),
+    ):
+        with pytest.raises(InvalidInput):
+            await dishes.restore_dish(uow(), alice, wrong)
+    assert await dishes.list_dishes(uow(), alice) == []
+    # Small figures shown rounded (a tea of 1.6 kcal: 0.14 g protein, 0.26 g carbs) still go back.
+    await dishes.restore_dish(uow(), alice, dish("2", "0.1", "0.3", "0"))
+    with pytest.raises(Conflict):
+        await dishes.restore_dish(uow(), alice, dish("250", "10", "30", "10"))
+    (kept,) = await dishes.list_dishes(uow(), alice)
+    assert kept.per_100g.kcal == D(2)
