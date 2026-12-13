@@ -114,11 +114,8 @@ async def test_added_stops_are_graded_on_time_kind_and_length() -> None:
 
 
 async def test_a_move_to_a_time_is_graded_on_the_time_asked() -> None:
-    case = by_say("move Belem Tower to 2 pm")
-    late = {
-        "remove": "Belem",
-        "add": {"title": "Belem Tower", "start": "15:00", "duration_min": 60},
-    }
+    case = by_say("can we do Belem Tower at 2 pm instead")  # worded so the model decides
+    late = {"move": {"slot": "Belem", "at": "15:00"}}
     result = await run_case(case, 1, StubModel(call=late))
     assert not result.passed
     assert "14:00" in result.failures[0]

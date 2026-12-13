@@ -44,6 +44,19 @@ _MOVE_RE = re.compile(
     r"(?P<where>.+?)(?=\s+(?:and|then)\b|[.,!?;]|$)",
     re.IGNORECASE,
 )
+# "move the old town walk to 4pm", "push the sunset back to 19:30", "shift lunch to noon".
+_MOVE_AT_RE = re.compile(
+    r"\b(?:move|push|shift)\s+(?P<what>(?:(?!\b(?:before|after|and|then)\b)[^.,!?;])+?)"
+    r"(?:\s+(?:back|up|forward|out))?\s+to\s+"
+    r"(?:(?P<noon>noon|midday)|(?P<h>\d{1,2})(?::(?P<m>\d{2}))?\s*(?P<ap>a\.?m\.?|p\.?m\.?)?)"
+    r"(?![\w:])(?!\s*(?:min|hour|hr|day))",
+    re.IGNORECASE,
+)
+# What may follow a spelled-out time for the edit to be sure: nothing, or another plain edit.
+_AFTER_TIME_RE = re.compile(
+    r"^\s*(?:please)?[\s.!?]*$|^\s*,?\s*(?:and|then)\s+(?:then\s+)?(?:add|remove|delete|drop)\b",
+    re.IGNORECASE,
+)
 _REMOVE_RE = re.compile(
     r"\b(?:remove|delete|drop)\s+(?P<what>.+?)(?=\s+(?:and|then)\b|[.,!?;]|$)", re.IGNORECASE
 )
@@ -86,6 +99,26 @@ def parse_time(hour: int, minute: int, meridiem: str | None) -> str | None:
     elif 1 <= hour <= 7:
         hour += 12
     return f"{hour:02d}:{minute:02d}"
+
+
+def parse_move_at(text: str) -> tuple[str, str, bool] | None:
+    """ "move the walk to 4pm" -> ("the walk", "16:00", True). The flag says nothing had to be
+    guessed: "to 8" could be morning or evening, and "to 4pm tomorrow" asks for more."""
+    match = _MOVE_AT_RE.search(text)
+    if match is None:
+        return None
+    if match.group("noon"):
+        at: str | None = "12:00"
+        clear = True
+    else:
+        hour = int(match.group("h"))
+        at = parse_time(hour, int(match.group("m") or 0), match.group("ap"))
+        clear = match.group("ap") is not None or hour >= 12 or 1 <= hour <= 5
+    if at is None:
+        return None
+    alone = _AFTER_TIME_RE.match(text[match.end() :]) is not None
+    first = _MOVE_RE.search(text) is None and _ADD_RE.search(text[: match.start()]) is None
+    return match.group("what").strip(), at, clear and alone and first
 
 
 def parse_add(text: str) -> AddArgs | None:
@@ -200,7 +233,20 @@ class FallbackRouter:
             selected.label if selected is not None and selected.entity_type == "slot" else None
         )
         move: MoveArgs | None = None
-        moved = _MOVE_RE.search(text)
+        timed = parse_move_at(text)
+        moved = _MOVE_RE.search(text) if timed is None else None
+        if timed is not None:
+            what, at, clear = timed
+            named = selected_title if what.casefold() in _PRONOUNS else what
+            if sure and (
+                not clear
+                or what.casefold() in _PRONOUNS
+                or _is_ordinal(what)
+                or resolve_slot(day, what) is None
+            ):
+                return None
+            if named is not None:
+                move = MoveArgs(slot=named, at=at)
         if moved is not None:
             what = moved.group("what").strip()
             where = moved.group("where").strip()

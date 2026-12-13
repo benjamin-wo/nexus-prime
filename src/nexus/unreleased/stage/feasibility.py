@@ -313,3 +313,12 @@ def add_slot(
     updated = list(day.slots)
     updated.insert(insert_at, slot)
     return day.model_copy(update={"slots": _renumber_anchors(updated)})
+
+
+def retime_slot(day: ItineraryDay, slot_id: str, new_start: str) -> ItineraryDay:
+    """Give ``slot_id`` the time the user named: pinned there (reflow keeps it) and put where
+    that time falls among the other stops as they show now."""
+    pinned = apply_fix(day, slot_id, new_start)
+    slot = next(s for s in pinned.slots if s.slot_id == slot_id)
+    others = [s for s in pinned.slots if s.slot_id != slot_id]
+    return add_slot(pinned.model_copy(update={"slots": others}), slot)

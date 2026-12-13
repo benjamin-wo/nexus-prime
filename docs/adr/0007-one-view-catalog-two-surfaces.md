@@ -124,12 +124,14 @@ Read with care: the highlight figure is measured inside the server (the live soc
 
 The internal cohort's exit gate ("evals pass the gates in decision 7") is **not met yet**: pointing and synthesised first audio need work before alpha.
 
+Update, 2026-12-13: `edit_day` can now move a stop to a time (`move.at`), and "move X to 4pm" runs without the model when the stop and the time are both clear. Edits alone were run again with two more time cases (42 cases, 3 rounds): **92.9%**, every move to a time correct. The three "apply the fix" phrasings still fail. Pointing and synthesised first audio were not run again.
+
 ### Changed from the draft
 
 - The entry point is the chat drawer header link only (no Settings toggle yet; rows are set by hand).
 - Stage-only views are kept out of cards by surface and a `stage` status rather than by a separate registry.
 - `stage_enabled` also appears on the login responses (same model as `/api/me`).
-- The kill switch takes a process restart, not a live reload.
+- The kill switch is read when the app starts, not live. On the server that means recreating the container after editing `deploy/.env` (`docker compose up -d --no-deps app`); `docker compose restart` keeps the old value.
 - Saving copies plans only, not bookings or costs.
 
 ### Before alpha

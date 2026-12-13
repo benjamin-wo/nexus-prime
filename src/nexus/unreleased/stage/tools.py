@@ -35,6 +35,7 @@ from nexus.unreleased.stage.feasibility import (
     check_day,
     check_trip,
     move_slot,
+    retime_slot,
 )
 from nexus.unreleased.stage.fixtures import AREAS, AREAS_BY_ID
 from nexus.unreleased.stage.intent import find_recent, normalise_title, screen_name
@@ -53,6 +54,8 @@ log = logging.getLogger(__name__)
 type Result = dict[str, Any]
 
 _MEALS = ("lunch", "dinner", "breakfast", "brunch")
+_HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
+_JOURNEYS = ("flight", "train")
 
 
 class ToolArgs(BaseModel):
@@ -95,11 +98,17 @@ class MoveArgs(ToolArgs):
     slot: str = Field(description="The stop to move: a ref like #5 or its name")
     before: str | None = Field(default=None, description="Put it before this stop (ref or name)")
     after: str | None = Field(default=None, description="Put it after this stop (ref or name)")
+    at: str | None = Field(
+        default=None,
+        pattern=_HHMM,
+        description="Start it at exactly this time, 24-hour HH:MM: use it whenever the user "
+        "names a time ('move it to 4pm'); leave before and after out",
+    )
 
 
 class AddArgs(ToolArgs):
     title: str
-    start: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="24-hour HH:MM")
+    start: str = Field(pattern=_HHMM, description="24-hour HH:MM")
     duration_min: int = Field(ge=5, le=600)
     kind: PlanKind = "sight"
 
@@ -170,8 +179,9 @@ SPECS: tuple[ToolSpec, ...] = (
     ),
     ToolSpec(
         "edit_day",
-        "Edit one day of the itinerary on screen: move a stop before or after another, add a "
-        "stop at a time, or remove one. The schedule is re-checked and conflicts reported.",
+        "Edit one day of the itinerary on screen: move a stop to a time, or before or after "
+        "another, add a stop at a time, or remove one. The schedule is re-checked and conflicts "
+        "reported.",
         EditDayArgs,
     ),
     ToolSpec(
@@ -445,23 +455,31 @@ class StageTools:
         if args.move is not None:
             move = args.move
             reference = move.before or move.after
-            if reference is None:
-                return _error("say what to move it before or after")
+            if reference is None and move.at is None:
+                return _error("say a time to move it to, or what to move it before or after")
+            if reference is not None and move.at is not None:
+                return _error("give either a time (at) or a stop (before/after), not both")
             moving = resolve_slot(work, move.slot)
             if moving is None:
                 return unknown(move.slot)
-            anchor = resolve_slot(work, reference)
-            if anchor is None:
-                return unknown(reference)
-            if anchor.slot_id == moving.slot_id:
-                return _error("a stop can't be moved relative to itself")
-            remaining = [s for s in work.slots if s.slot_id != moving.slot_id]
-            index = next(i for i, s in enumerate(remaining) if s.slot_id == anchor.slot_id)
-            index += 0 if move.before else 1
-            work = move_slot(work, moving.slot_id, index)
-            notes.append(
-                f"moved {moving.title} {'before' if move.before else 'after'} {anchor.title}"
-            )
+            if move.at is not None:
+                if moving.kind in _JOURNEYS:
+                    return _error(f"{moving.title} is a booked {moving.kind}; its time is fixed")
+                work = retime_slot(work, moving.slot_id, move.at)
+                notes.append(f"moved {moving.title} to {move.at}")
+            elif reference is not None:
+                anchor = resolve_slot(work, reference)
+                if anchor is None:
+                    return unknown(reference)
+                if anchor.slot_id == moving.slot_id:
+                    return _error("a stop can't be moved relative to itself")
+                remaining = [s for s in work.slots if s.slot_id != moving.slot_id]
+                index = next(i for i, s in enumerate(remaining) if s.slot_id == anchor.slot_id)
+                index += 0 if move.before else 1
+                work = move_slot(work, moving.slot_id, index)
+                notes.append(
+                    f"moved {moving.title} {'before' if move.before else 'after'} {anchor.title}"
+                )
             if args.add is not None:
                 work, _ = await check_day(work, self._leg_time)  # so the new stop lands in order
         if args.add is not None:
