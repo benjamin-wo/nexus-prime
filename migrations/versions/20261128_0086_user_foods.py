@@ -18,7 +18,7 @@ them. The policy is the one 0056 gave the other user-owned tables (copied here o
 migration keeps meaning what it meant).
 
 Revision ID: 0086
-Revises: 0088 (the Stage migrations 0087 and 0088 reached production first)
+Revises: 0089 (0087 to 0089 reached production first)
 Create Date: 2026-11-28
 """
 
@@ -29,7 +29,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0086"
-down_revision: str | None = "0088"
+down_revision: str | None = "0089"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

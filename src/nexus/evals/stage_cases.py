@@ -325,19 +325,19 @@ _edit(
 _edit(
     "move the Alfama walk to 4 pm",
     None,
-    {"remove": _P, "add": {"title": _P, "start": "16:00", "duration_min": 120, "kind": "walk"}},
+    {"move": {"slot": _P, "at": "16:00"}},
     starts=((_P, "16:00"),),
 )
 _edit(
     "move Belem Tower to 2 pm",
     None,
-    {"remove": "Belem", "add": {"title": "Belem Tower", "start": "14:00", "duration_min": 60}},
+    {"move": {"slot": "Belem", "at": "14:00"}},
     starts=(("Belem", "14:00"),),
 )
 _edit(
     "push the sunset to 7 pm",
     None,
-    {"remove": _S, "add": {"title": _S, "start": "19:00", "duration_min": 60}},
+    {"move": {"slot": _S, "at": "19:00"}},
     starts=((_S, "19:00"),),
 )
 # The overlap on day 3 (lunch at 12:00 while the oceanarium runs to 12:30) has a suggested fix.
@@ -380,6 +380,19 @@ _edit(
     adds=(Add("11:30", "cafe", 20),),
     day=2,
 )
+# A time asked for in words no fast path reads: the model has to use the time itself.
+_edit(
+    "can we do Belem Tower at 2 pm instead",
+    None,
+    {"move": {"slot": "Belem", "at": "14:00"}},
+    starts=(("Belem", "14:00"),),
+)
+_edit(
+    "I'd rather have the sunset at half past seven in the evening",
+    None,
+    {"move": {"slot": _S, "at": "19:30"}},
+    starts=((_S, "19:30"),),
+)
 
 # --- Fast paths ---------------------------------------------------------------------------
 _MOVED = ("Coffee", "Belem", "Jeronimos", _P, "Lunch", "Check in", _S)
@@ -409,7 +422,7 @@ AUDIO = frozenset(
         "stage-edit-01",  # a sure edit: the filler, then the reply
         "stage-edit-11",
         "stage-edit-24",  # combined edit
-        "stage-edit-28",  # a move to a time: the model decides
+        "stage-edit-28",  # a sure move to a time
         "stage-fast-01",  # undo, after an edit
         "stage-fast-05",  # show day 2
         "stage-fast-10",  # save this as ...  (the filler "Saving your draft.")

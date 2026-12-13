@@ -12,7 +12,7 @@ Row-level security is the policy 0056 gave the other user-owned tables (copied h
 a migration keeps meaning what it meant).
 
 Revises 0085, not 0086: this reached production before 0086 (the user's dishes), which was
-written earlier but merged later and follows 0088.
+written earlier but merged later and follows 0089.
 
 Revision ID: 0087
 Revises: 0085
