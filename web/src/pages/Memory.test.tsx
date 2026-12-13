@@ -58,4 +58,12 @@ describe("what Nexus remembers", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.getByText("Ann is my sister")).toBeInTheDocument();
   });
+
+  it("gives storable examples when nothing is remembered yet", async () => {
+    mockApi({ "GET /memories": () => [] });
+    renderWithProviders(<MemorySection />);
+    const empty = await screen.findByText(/we split dinners 50\/50/);
+    expect(empty).toBeInTheDocument();
+    expect(screen.queryByText(/keep replies short/i)).toBeNull();
+  });
 });

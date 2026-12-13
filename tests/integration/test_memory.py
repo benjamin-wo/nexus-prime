@@ -51,12 +51,13 @@ async def user_of(uow: UowFactory, actor: UserId) -> User:
     return await get_user(uow(), actor)
 
 
-async def test_the_writer_adds_updates_and_forgets(uow: UowFactory, alice: UserId) -> None:
+async def test_the_writer_adds_and_updates_but_never_forgets(
+    uow: UowFactory, alice: UserId
+) -> None:
     user = await user_of(uow, alice)
     model = FakeWriterModel(
         add("fact", "Ann is the user's sister."),
         {"changes": [{"action": "update", "number": 1, "text": "Ann is the user's older sister."}]},
-        {"changes": [{"action": "delete", "number": 1}]},
     )
     writer = MemoryWriter(model)  # type: ignore[arg-type]
 
@@ -70,9 +71,10 @@ async def test_the_writer_adds_updates_and_forgets(uow: UowFactory, alice: UserI
     # The writer was shown the memory it was asked to change, numbered.
     assert "1. (fact) Ann is the user's sister." in str(model.seen[-1][0].content)
 
-    await writer.remember(uow, user, ["forget that"], NOW)
-    assert await memory_cases.list_memories(uow(), alice) == []
-    assert writer.input_tokens == 300 and writer.output_tokens == 30
+    # Forgetting is handled by the change_memory tool, never by the background writer.
+    assert await writer.remember(uow, user, ["forget that"], NOW) == 0
+    assert len(await memory_cases.list_memories(uow(), alice)) == 1
+    assert writer.input_tokens == 200 and writer.output_tokens == 20
 
 
 async def test_the_writer_is_told_reply_style_lives_in_voice_settings(
@@ -95,7 +97,7 @@ async def test_the_writer_ignores_what_it_cant_use(uow: UowFactory, alice: UserI
         {
             "changes": [
                 {"action": "update", "number": 7, "text": "no such memory"},
-                {"action": "delete", "number": None},
+                {"action": "update", "number": None, "text": "missing number"},
                 {"action": "add", "kind": "fact", "text": "x" * 400},
                 {"action": "add", "kind": "episode", "text": "Ride was for work", "date": "27/9"},
             ]

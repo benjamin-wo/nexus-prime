@@ -97,7 +97,7 @@ export function MemorySection() {
       {memories.isLoading && <p className="state">Loading…</p>}
       {memories.isError && <p className="state error-text">Couldn't load memories.</p>}
       {memories.data?.length === 0 && (
-        <p className="state">Nothing yet. Tell Nexus things like "Ann is my sister" or "keep replies short" and it will keep them in mind.</p>
+        <p className="state">Nothing yet. Tell Nexus things like "Ann is my sister" or "we split dinners 50/50" and it will keep them in mind.</p>
       )}
       {ORDER.map((kind) => {
         const group = items.filter((m) => m.kind === kind);
