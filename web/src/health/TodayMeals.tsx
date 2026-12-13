@@ -10,6 +10,7 @@ import { healthKey } from "./api";
 import { bodyApi, type Meal } from "./bodyApi";
 import { gramsRange, kcalRange, slotLabel } from "./bodyFormat";
 import { useDay } from "./bodyHooks";
+import { ESTIMATE_DISCLAIMER } from "./estimateNote";
 import { foodsLine, hasEstimate, restore } from "./mealRestore";
 import { MealSheet } from "./MealSheet";
 import { CheckIn } from "./SafetyNotes";
@@ -17,7 +18,7 @@ import { TodayDayLine } from "./TodayDayLine";
 
 /** "about 600 kcal · about 30 g protein", and "rough guide" for an estimate. Nothing in numbers-free mode. */
 function figures(m: Meal): string | undefined {
-  const parts = [m.totals && kcalRange(m.totals), m.totals && `${gramsRange(m.totals, "protein_g")} protein`, hasEstimate(m) ? "rough guide" : null];
+  const parts = [m.totals && kcalRange(m.totals), m.totals && `${gramsRange(m.totals, "protein_g")} protein`, hasEstimate(m) ? "rough guide" : m.items.some((i) => i.source_detail === "user") ? "your numbers" : null];
   const line = parts.filter(Boolean).join(" · ");
   return line || undefined;
 }
@@ -88,6 +89,7 @@ export function TodayMeals() {
               ))}
             </RowList>
             <TodayDayLine day={d} />
+            {!d.hidden && d.meals.some((m) => m.items.some((i) => i.source_detail === "ai_estimate")) && <p className="caption">{ESTIMATE_DISCLAIMER}</p>}
           </>
         )}
       </Section>

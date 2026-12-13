@@ -7,6 +7,9 @@ import { Button, Chip, ChipGroup, Row, RowList } from "../components/ui";
 import { healthKey } from "./api";
 import { bodyApi, type ItemInput, type Meal, type MealSlot } from "./bodyApi";
 import { cookingLabel, kcalRange, SLOTS, slotLabel } from "./bodyFormat";
+import { EstimateFields } from "./EstimateFields";
+import { type Edit, editedInput, startEdit, valid } from "./estimateEdit";
+import { ESTIMATE_DISCLAIMER } from "./estimateNote";
 import { FoodPicker, type PickedItem } from "./FoodPicker";
 
 const guessSlot = (): MealSlot => {
@@ -14,7 +17,13 @@ const guessSlot = (): MealSlot => {
   return h < 10 ? "breakfast" : h < 15 ? "lunch" : h < 21 ? "dinner" : "snack";
 };
 
-const toInput = (i: PickedItem): ItemInput => ({ food_id: i.food_id, grams: i.grams, label: i.label, kind: i.kind, cooking: i.cooking, note: i.note });
+/** An item as the API takes it: an estimated item goes back with its own (possibly edited) figures. */
+const toInput = (i: PickedItem): ItemInput => {
+  if (i.source && i.edit) return editedInput(i.source, i.edit);
+  return { id: i.id, food_id: i.food_id, grams: i.grams, label: i.label, kind: i.kind, cooking: i.cooking, note: i.note };
+};
+
+const fromMeal = (meal?: Meal): PickedItem[] => meal?.items.map((i) => ({ ...i, name: i.name ?? "Food", source: i, edit: startEdit(i) })) ?? [];
 
 /**
  * Add a meal, or edit one: its slot and its items. Each item is a food from the database with a portion or grams and a
@@ -24,7 +33,8 @@ const toInput = (i: PickedItem): ItemInput => ({ food_id: i.food_id, grams: i.gr
 export function MealSheet({ meal, day, onClose, onDeleted }: { meal?: Meal; day: string | null; onClose: () => void; onDeleted?: (meal: Meal) => void }) {
   const client = useQueryClient();
   const [slot, setSlot] = useState<MealSlot>(meal?.meal ?? guessSlot());
-  const [items, setItems] = useState<PickedItem[]>(meal?.items.map((i) => ({ ...i, name: i.name ?? "Food" })) ?? []);
+  const [items, setItems] = useState<PickedItem[]>(() => fromMeal(meal));
+  const [touched, setTouched] = useState(false); // the foods changed: only then are they sent
   const [adding, setAdding] = useState(!meal);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,7 +61,7 @@ export function MealSheet({ meal, day, onClose, onDeleted }: { meal?: Meal; day:
       const body = { meal: slot, items: items.map(toInput) };
       setSaved(
         meal
-          ? await bodyApi.editMeal(meal.id, body)
+          ? await bodyApi.editMeal(meal.id, touched ? body : { meal: slot })
           : await bodyApi.logMeal({ ...body, ...(day ? { eaten_at: new Date(`${day}T12:00:00`).toISOString() } : {}) }),
       );
     }, "Couldn't save the meal");
@@ -74,7 +84,7 @@ export function MealSheet({ meal, day, onClose, onDeleted }: { meal?: Meal; day:
       onSubmit={save}
       onClose={onClose}
       footer={
-        <Button variant="primary" full type="submit" disabled={busy || items.length === 0}>
+        <Button variant="primary" full type="submit" disabled={busy || items.length === 0 || items.some((i) => i.edit && !valid(i.edit))}>
           Save meal
         </Button>
       }
@@ -95,7 +105,15 @@ export function MealSheet({ meal, day, onClose, onDeleted }: { meal?: Meal; day:
                 title={i.name}
                 sub={[i.label, i.cooking && cookingLabel(i.cooking)].filter(Boolean).join(" · ")}
                 actions={
-                  <Button size="sm" variant="text" aria-label={`Remove ${i.name}`} onClick={() => setItems(items.filter((_, j) => j !== idx))}>
+                  <Button
+                    size="sm"
+                    variant="text"
+                    aria-label={`Remove ${i.name}`}
+                    onClick={() => {
+                      setItems(items.filter((_, j) => j !== idx));
+                      setTouched(true);
+                    }}
+                  >
                     Remove
                   </Button>
                 }
@@ -103,10 +121,26 @@ export function MealSheet({ meal, day, onClose, onDeleted }: { meal?: Meal; day:
             ))}
           </RowList>
         )}
+        {items.map(
+          (i, idx) =>
+            i.edit && (
+              <EstimateFields
+                key={`fig-${i.id ?? idx}`}
+                name={i.name}
+                edit={i.edit}
+                onChange={(edit: Edit) => {
+                  setItems(items.map((x, j) => (j === idx ? { ...x, edit, grams: edit.figures.grams } : x)));
+                  setTouched(true);
+                }}
+              />
+            ),
+        )}
+        {items.some((i) => i.edit) && <p className="caption">{ESTIMATE_DISCLAIMER}</p>}
         {adding ? (
           <FoodPicker
             onAdd={(item) => {
               setItems([...items, item]);
+              setTouched(true);
               setAdding(false);
             }}
             onCancel={items.length > 0 ? () => setAdding(false) : undefined}

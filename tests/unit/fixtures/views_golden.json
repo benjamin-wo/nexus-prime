@@ -27,6 +27,7 @@
     "change_memory",
     "combine_duplicate_transactions",
     "connect_email",
+    "correct_food",
     "create_trip",
     "delete_category",
     "delete_transaction",
@@ -832,6 +833,7 @@
         "params": {},
         "summary": {
           "day": "2026-09-28",
+          "estimated": true,
           "kcal": "1433",
           "kcal_target": "2100",
           "meals": 2,
@@ -852,6 +854,7 @@
       "status": "live",
       "summary": {
         "day": "2026-09-28",
+        "estimated": true,
         "kcal": "1433",
         "kcal_target": "2100",
         "meals": 2,

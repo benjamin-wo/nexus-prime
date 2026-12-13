@@ -63,7 +63,7 @@ from nexus.domain.memory import Memory, MemoryKind
 from nexus.domain.money import Money
 from nexus.domain.news import EarningsDate, NewsItem
 from nexus.domain.notifications import Notification, NotificationSettings, Status
-from nexus.domain.nutrition import Food, MealEntry
+from nexus.domain.nutrition import Food, MealEntry, UserFood
 from nexus.domain.packing import PackItem
 from nexus.domain.planning import Bill, BillOccurrence, Budget, SalarySchedule
 from nexus.domain.plans import Followed, SavedPlan
@@ -1154,6 +1154,37 @@ class FoodRepository(Protocol):
         self, user_id: UserId, *, start: datetime, end: datetime, limit: int
     ) -> list[MealEntry]:
         """Meals eaten in ``[start, end)``, oldest first."""
+        ...
+
+    async def find_user_food(self, user_id: UserId, key: str) -> UserFood | None:
+        """The user's own dish named ``key`` (a ``dish_key``) or having it as an alias."""
+        ...
+
+    async def get_user_food(self, user_id: UserId, dish_id: UUID) -> UserFood | None: ...
+    async def list_user_foods(self, user_id: UserId) -> list[UserFood]: ...
+    async def save_user_food(self, dish: UserFood) -> None:
+        """Insert the dish, or replace the user's dish of the same name."""
+        ...
+
+    async def delete_user_food(self, user_id: UserId, dish_id: UUID) -> bool: ...
+    async def delete_user_food_named(self, user_id: UserId, key: str) -> None: ...
+    async def add_food_fix_undo(
+        self,
+        user_id: UserId,
+        token: str,
+        snapshot: dict[str, Any],
+        at: datetime,
+        *,
+        since: datetime,
+    ) -> None:
+        """Keep what a correction changed under ``token``, for an Undo button. Also clears this
+        user's entries made before ``since``."""
+        ...
+
+    async def take_food_fix_undo(
+        self, user_id: UserId, token: str, *, since: datetime
+    ) -> dict[str, Any] | None:
+        """Use up an entry made at or after ``since``; None when it is unknown, used or old."""
         ...
 
 
