@@ -77,7 +77,7 @@ async def test_a_database_that_has_the_table_is_left_alone(
     same_table = text(f"SELECT '{TABLE}'::regclass::oid")
     await upgrade(empty_database_url, "0088")
     async with admin_engine.begin() as c:
-        before = (await c.execute(same_table)).scalar_one()
+        before: int = (await c.execute(same_table)).scalar_one()
     await upgrade(empty_database_url, "0089")
     async with admin_engine.begin() as c:
         assert (await c.execute(same_table)).scalar_one() == before
