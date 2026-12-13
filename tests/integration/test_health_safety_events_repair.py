@@ -3,7 +3,6 @@ got ``health_safety_events`` and nothing could be erased."""
 
 import pytest
 from sqlalchemy import Connection, inspect, select, text
-from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nexus.infra.db.engine import make_engine
@@ -45,7 +44,12 @@ async def test_a_database_that_missed_0077_gets_the_table_and_can_erase(
     await upgrade(empty_database_url, "0088")
     async with admin_engine.begin() as c:
         as_0077_made_it = await c.run_sync(_shape)
-        await c.execute(text(f"DROP TABLE {TABLE}"))
+        await c.execute(text(f"DROP TABLE {TABLE}"))  # as production was
+
+    await upgrade(empty_database_url)
+    async with admin_engine.begin() as c:
+        assert await c.run_sync(_shape) == as_0077_made_it
+        assert await c.run_sync(_diff) == []
 
     engine = make_engine(empty_database_url, app_role=APP_ROLE)
     try:
@@ -55,15 +59,6 @@ async def test_a_database_that_missed_0077_gets_the_table_and_can_erase(
 
         alice = await make_user(uow, 1)
         bob = await make_user(uow, 2)
-        with pytest.raises(ProgrammingError, match=TABLE):  # as in production
-            async with uow() as tx:
-                await tx.user_data.erase(alice, chat_thread="t")
-
-        await upgrade(empty_database_url)
-        async with admin_engine.begin() as c:
-            assert await c.run_sync(_shape) == as_0077_made_it
-            assert await c.run_sync(_diff) == []
-
         async with uow() as tx:
             assert await tx.user_data.rows(alice, TABLE) == []  # the export reads it too
             await tx.user_data.erase(alice, chat_thread="t")
@@ -75,24 +70,14 @@ async def test_a_database_that_missed_0077_gets_the_table_and_can_erase(
         await engine.dispose()
 
 
-async def test_a_database_that_has_the_table_keeps_its_rows(
+async def test_a_database_that_has_the_table_is_left_alone(
     empty_database_url: str, admin_engine: AsyncEngine
 ) -> None:
+    """0089 does nothing there: the table is the same one, not dropped and made again."""
+    same_table = text(f"SELECT '{TABLE}'::regclass::oid")
     await upgrade(empty_database_url, "0088")
-    engine = make_engine(empty_database_url, app_role=APP_ROLE)
-    try:
-        alice = await make_user(lambda: SqlUnitOfWork(engine), 1)
-    finally:
-        await engine.dispose()
     async with admin_engine.begin() as c:
-        await c.execute(
-            text(
-                f"INSERT INTO {TABLE} (id, user_id, kind, created_at) "  # noqa: S608
-                "VALUES (gen_random_uuid(), :user, 'rapid_loss', now())"
-            ),
-            {"user": alice},
-        )
-    await upgrade(empty_database_url)
+        before: int = (await c.execute(same_table)).scalar_one()
+    await upgrade(empty_database_url, "0089")
     async with admin_engine.begin() as c:
-        kept = await c.execute(text(f"SELECT count(*) FROM {TABLE}"))  # noqa: S608
-        assert kept.scalar_one() == 1
+        assert (await c.execute(same_table)).scalar_one() == before

@@ -11,9 +11,8 @@ dismissed) and for how long. Rows are the user's own, deleted with them and by d
 Row-level security is the policy 0056 gave the other user-owned tables (copied here on purpose:
 a migration keeps meaning what it meant).
 
-Numbered 0087 because PR #326 (``claude/food-ai-first``) takes 0086. Until that lands this
-revises 0085; when rebasing onto a main that has 0086, set ``down_revision`` to "0086" so the
-chain keeps one head.
+Revises 0085, not 0086: this reached production before 0086 (the user's dishes), which was
+written earlier but merged later and follows 0089.
 
 Revision ID: 0087
 Revises: 0085

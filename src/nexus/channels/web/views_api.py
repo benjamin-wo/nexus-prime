@@ -104,6 +104,7 @@ class TodayFigures(Figures):
     kcal: str | None = None
     protein_g: str | None = None
     kcal_target: str | None = None
+    estimated: bool = False  # some of it is the AI's estimate
     workout: WorkoutFigures | None = None
 
 

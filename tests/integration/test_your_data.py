@@ -491,6 +491,26 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
             fat_g=Decimal("1.5"),
         )
         await add(
+            t["user_foods"],
+            id=uid(),
+            user_id=user,
+            name=f"my dish {tag}",
+            kcal_100g=Decimal("170"),
+            protein_g_100g=Decimal("8"),
+            carbs_g_100g=Decimal("22"),
+            fat_g_100g=Decimal("5"),
+            usual_grams=Decimal("350"),
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["food_fix_undo"],
+            token=uid().hex,
+            user_id=user,
+            snapshot={"dish": None},
+            created_at=now,
+        )
+        await add(
             t["health_safety_events"],
             id=uid(),
             user_id=user,

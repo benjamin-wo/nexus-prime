@@ -64,9 +64,11 @@ pytestmark = pytest.mark.integration
 # Then the gym skill gained suggest_workout and the coach skill's description said "multi-week"
 # (the two skill index lines, 96 characters): 16730 became 16826. Then the nutrition and gym
 # skills gained log_weight and update_health_profile (", log_weight, update_health_profile" in
-# each index line, 35 characters each): 16826 became 16896.
-DEFAULT_PREFIX_SHA256 = "4814b3d68a98f3e9366064f301001f42a2ee334f33105261f805e33f8bf84dd9"
-DEFAULT_PREFIX_LENGTH = 16896
+# each index line, 35 characters each): 16826 became 16896. Then the nutrition skill gained
+# correct_food (", correct_food" in its index line, 14 characters, the only difference): 16896
+# became 16910.
+DEFAULT_PREFIX_SHA256 = "546bc74a9ff5fb2e1bc690d7ee03930b380c423a6f69f9cd9168642c31d4f136"
+DEFAULT_PREFIX_LENGTH = 16910
 
 
 def prefix_of(prompt: str) -> str:

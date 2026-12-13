@@ -409,6 +409,7 @@ async def test_resolve_picks_matches_portions_and_asks_when_unsure(
     # An exact alias, a database portion, and a model-estimated weight.
     r = await entry_cases.resolve(
         uow,
+        alice,
         [
             req("banquet", portion="half a plate"),
             req(RICE, grams=D(150)),
@@ -427,15 +428,18 @@ async def test_resolve_picks_matches_portions_and_asks_when_unsure(
     assert d.kind is EstimateKind.ESTIMATED and d.extra_uncertainty > 0 and d.note == "less rice"
     assert r.notes == ["Test Feast: less rice"]
 
-    with pytest.raises(entry_cases.NeedsAnswer, match="no food matching"):
-        await entry_cases.resolve(uow, [req("zzzz qqqq", grams=D(5))])
-    # Several matches: the top-ranked one is taken, nothing is asked.
-    best = await entry_cases.resolve(uow, [req("chicken", grams=D(100))])
+    with pytest.raises(entry_cases.NeedsAnswer, match="no usable estimate"):
+        await entry_cases.resolve(uow, alice, [req("zzzz qqqq", grams=D(5))])
+    # A weak match ("chicken" is in many USDA names) is not taken: the model is asked for an
+    # estimate. An everyday name that names a food outright is.
+    with pytest.raises(entry_cases.NeedsAnswer, match="no usable estimate"):
+        await entry_cases.resolve(uow, alice, [req("chicken", grams=D(100))])
+    best = await entry_cases.resolve(uow, alice, [req("chicken breast", grams=D(100))])
     assert best.foods[0] is not None and best.foods[0].id.startswith("usda:")
     with pytest.raises(entry_cases.NeedsAnswer, match="How much of Test Feast"):
-        await entry_cases.resolve(uow, [req("banquet")])
+        await entry_cases.resolve(uow, alice, [req("banquet")])
     with pytest.raises(entry_cases.NeedsAnswer, match="not a portion I know") as unknown:
-        await entry_cases.resolve(uow, [req("banquet", portion="a bucket")])
+        await entry_cases.resolve(uow, alice, [req("banquet", portion="a bucket")])
     assert "1 plate" in str(unknown.value)
 
 
@@ -445,6 +449,7 @@ async def test_logged_text_is_built_from_code_and_hides_numbers_when_asked(
     await stocked(uow)
     r = await entry_cases.resolve(
         uow,
+        alice,
         [
             entry_cases.FoodRequest(
                 "banquet", portion="a big bowl", grams=D(350), modifiers=("extra",)
@@ -462,6 +467,7 @@ async def test_logged_text_is_built_from_code_and_hides_numbers_when_asked(
     )
     two = await entry_cases.resolve(
         uow,
+        alice,
         [
             entry_cases.FoodRequest(RICE, grams=D(100)),
             entry_cases.FoodRequest("banquet", grams=D(100)),

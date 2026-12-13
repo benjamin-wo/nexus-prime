@@ -1952,7 +1952,7 @@ meal_items = Table(
     _user_fk(),
     Column("entry_id", UUID(as_uuid=True), nullable=False),
     Column("position", Integer, nullable=False),
-    Column("food_id", Text),  # null for an AI estimate (source_detail 'ai_estimate')
+    Column("food_id", Text),  # null for an AI estimate or the user's own dish (source_detail)
     Column("source_detail", Text, nullable=False, server_default=text("'db'")),
     Column("grams", Numeric(8, 2), nullable=False),
     Column("portion_label", Text, nullable=False),
@@ -1977,9 +1977,9 @@ meal_items = Table(
         "estimate_kind IN ('weighed', 'portion', 'estimated', 'ai_estimate')",
         name="estimate_kind",
     ),
-    CheckConstraint("source_detail IN ('db', 'ai_estimate')", name="source_detail"),
+    CheckConstraint("source_detail IN ('db', 'ai_estimate', 'user')", name="source_detail"),
     CheckConstraint(
-        "food_id IS NOT NULL OR source_detail = 'ai_estimate'", name="food_or_estimate"
+        "food_id IS NOT NULL OR source_detail IN ('ai_estimate', 'user')", name="food_or_estimate"
     ),
     CheckConstraint(
         "cooking IS NULL OR cooking IN ('fried', 'stir-fried', 'curry/gravy')", name="cooking"
@@ -1992,4 +1992,45 @@ meal_items = Table(
         name="not_negative",
     ),
     Index("ix_meal_items_entry_id_position", "entry_id", "position"),
+)
+
+
+# A dish the user corrected (migration 0086): what it is made of per 100 g and how much they
+# usually have. One per normalised name per user. The portion differs every time they eat, so
+# the next meal of it is this composition scaled by that meal's weight.
+user_foods = Table(
+    "user_foods",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("name", Text, nullable=False),
+    Column("aliases", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+    Column("kcal_100g", Numeric(9, 3), nullable=False),
+    Column("protein_g_100g", Numeric(9, 3), nullable=False),
+    Column("carbs_g_100g", Numeric(9, 3), nullable=False),
+    Column("fat_g_100g", Numeric(9, 3), nullable=False),
+    Column("usual_grams", Numeric(8, 2), nullable=False),
+    Column("created_at", TZ, nullable=False),
+    Column("updated_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    UniqueConstraint("user_id", "name"),
+    CheckConstraint(
+        "kcal_100g > 0 AND protein_g_100g >= 0 AND carbs_g_100g >= 0 AND fat_g_100g >= 0",
+        name="not_negative",
+    ),
+    CheckConstraint("usual_grams > 0", name="usual_grams_positive"),
+)
+
+# A meal item and the user's dish as they were before ``correct_food`` changed them, for the
+# reply's Undo button; rows older than 30 minutes are ignored (migration 0086). ``snapshot``
+# is JSON the application writes and reads (see ``application.user_foods``).
+food_fix_undo = Table(
+    "food_fix_undo",
+    metadata,
+    Column("token", Text, primary_key=True),
+    _user_fk(),
+    Column("snapshot", JSONB, nullable=False),
+    Column("created_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    Index("ix_food_fix_undo_user_id_created_at", "user_id", "created_at"),
 )

@@ -147,7 +147,10 @@ def _sample_result(kind: ViewKind) -> Any:
         case ViewKind.TODAY:
             food: Any = SimpleNamespace(
                 day=date(2026, 9, 28),
-                entries=[object(), object()],
+                entries=[
+                    SimpleNamespace(items=[SimpleNamespace(source_detail="ai_estimate")]),
+                    SimpleNamespace(items=[SimpleNamespace(source_detail="ai_estimate")]),
+                ],
                 hidden=False,
                 totals=SimpleNamespace(
                     point=SimpleNamespace(kcal=Decimal("1432.6"), protein_g=Decimal("71.2"))

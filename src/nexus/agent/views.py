@@ -36,6 +36,7 @@ from nexus.application.transactions import HomeSummary
 from nexus.application.trips import TripView
 from nexus.domain.coach import WorkoutSuggestion
 from nexus.domain.money import Money, minor_units
+from nexus.domain.nutrition import SOURCE_AI
 
 # The shape of a view's params. Bump a view's version only when a param is renamed or
 # removed; adding one is not a change.
@@ -308,6 +309,8 @@ def _today_summary(result: DayFacts) -> Summary:
         out["protein_g"] = _whole(food.totals.point.protein_g)
         if food.targets is not None:
             out["kcal_target"] = _whole(food.targets.kcal)
+        # Whether the card says these are Nexus's AI's estimates.
+        out["estimated"] = any(i.source_detail == SOURCE_AI for e in food.entries for i in e.items)
     if result.workout is not None:
         out["workout"] = _workout_summary(result.workout)
     return out
@@ -602,7 +605,8 @@ NON_SURFACING = frozenset(
         "add_bill", "add_category", "add_to_itinerary", "add_to_trip", "add_trip_cover",
         "add_trip_todo", "add_wallet", "answer_email", "apply_adjustments", "calculate",
         "cash_flow", "change_itinerary_entry", "combine_duplicate_transactions",
-        "connect_email", "create_trip", "delete_category", "delete_transaction", "delete_trip",
+        "connect_email", "correct_food", "create_trip", "delete_category", "delete_transaction",
+        "delete_trip",
         "delete_wallet", "draft_training_plan", "edit_transaction", "email_status",
         "energy_estimate", "explain_category", "find_duplicates", "find_exercise", "find_ideas",
         "find_likely_moves", "find_places", "find_transactions", "flight_prices", "flight_status",
