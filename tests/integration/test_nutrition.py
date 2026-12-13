@@ -478,7 +478,10 @@ async def test_the_ai_gate_and_the_day_text(uow: UowFactory, alice: UserId) -> N
     assert await entry_cases.ai_may_read(uow(), alice) is False  # the master consent isn't enough
     await consent_cases.grant(uow(), alice, ConsentScope.AI_PROCESSING, now=NOW)
     assert await entry_cases.ai_may_read(uow(), alice) is True
-    assert entry_cases.AI_OFF.startswith("Error:") and "AI processing" in entry_cases.AI_OFF
+    assert (
+        entry_cases.AI_OFF.startswith("Error:")
+        and "Settings, then Health data" in entry_cases.AI_OFF
+    )
     await nutrition_cases.log_meal(
         uow(), alice, [item("custom:feast", "300")], MealSlot.LUNCH, None, EntrySource.CHAT, now=NOW
     )
