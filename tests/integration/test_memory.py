@@ -8,13 +8,13 @@ import pytest
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from langchain_core.runnables import RunnableLambda
 
-from nexus.agent.memory_writer import MemoryUpdate, MemoryWriter
+from nexus.agent.memory_writer import MemoryWriter
 from nexus.application import memory as memory_cases
 from nexus.application.memory import Action, MemoryChange
 from nexus.application.users import get_user
 from nexus.domain.errors import NotFound
 from nexus.domain.ledger import User, UserId
-from nexus.domain.memory import MAX_MEMORIES, MemoryKind
+from nexus.domain.memory import MAX_MEMORIES, MemoryKind, Subject, SubjectKind
 from nexus.jobs.handlers import MEMORY_UPDATE
 from tests.fakes import NOW, say, scripted
 from tests.integration.conftest import UowFactory
@@ -33,7 +33,7 @@ class FakeWriterModel:
     def with_structured_output(self, schema: Any, include_raw: bool = False) -> Any:
         async def reply(messages: list[BaseMessage]) -> dict[str, Any]:
             self.seen.append(messages)
-            update = MemoryUpdate.model_validate(self.updates.pop(0) if self.updates else {})
+            update = schema.model_validate(self.updates.pop(0) if self.updates else {})
             raw = AIMessage(
                 content="",
                 usage_metadata={"input_tokens": 100, "output_tokens": 10, "total_tokens": 110},
@@ -123,7 +123,7 @@ async def test_memories_belong_to_their_user(uow: UowFactory, alice: UserId, bob
     assert await memory_cases.list_memories(uow(), bob) == []
     assert await memory_cases.recall(uow, bob_user, "ann") == []
     with pytest.raises(NotFound):
-        await memory_cases.forget(uow(), bob, memory.id)
+        await memory_cases.forget_if_unchanged(uow(), bob, memory.id, expected_text=memory.text)
     # Bob's writer can't reach it either.
     changed = await memory_cases.apply_changes(
         uow(),
@@ -225,3 +225,29 @@ async def test_only_the_newest_chat_lines_are_kept(uow: UowFactory, alice: UserI
         older = await tx.memory.chat(alice, 10, before=kept[1].id)
     assert [x.text for x in kept] == [f"message {n}" for n in range(2, 7)]
     assert [x.text for x in older] == ["message 2"]
+
+
+async def test_a_corrected_memory_is_sorted_again(uow: UowFactory, alice: UserId) -> None:
+    user = await user_of(uow, alice)
+    ann = {"name": "Ann", "kind": "person"}
+    added = add("fact", "Ann works at DBS")
+    added["changes"][0]["subjects"] = [ann]
+    ben = {"items": [{"number": 1, "subjects": [{"name": "Ben", "kind": "person"}]}]}
+    writer = MemoryWriter(FakeWriterModel(added, ben))  # type: ignore[arg-type]
+
+    await writer.remember(uow, user, ["ann works at dbs"], NOW)
+    [memory] = await memory_cases.list_memories(uow(), alice)
+    assert memory.subjects == (Subject("Ann", SubjectKind.PERSON),)
+    assert await writer.sort_unsorted(uow, user) == 0  # already sorted: no call
+
+    await memory_cases.correct_if_unchanged(
+        uow(), alice, memory.id, expected_text=memory.text, new_text="Ben works at DBS", now=NOW
+    )
+    [memory] = await memory_cases.list_memories(uow(), alice)
+    assert memory.subjects is None
+    assert await writer.sort_unsorted(uow, user) == 1
+    [memory] = await memory_cases.list_memories(uow(), alice)
+    assert (memory.text, memory.subjects) == (
+        "Ben works at DBS",
+        (Subject("Ben", SubjectKind.PERSON),),
+    )

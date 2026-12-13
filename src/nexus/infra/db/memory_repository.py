@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nexus.domain.chat import ChatLine, Speaker
 from nexus.domain.ledger import UserId
-from nexus.domain.memory import Memory, MemoryKind
+from nexus.domain.memory import Memory, MemoryKind, Subject, clean_subjects, subjects_to_json
 from nexus.domain.voice import Emoji, Humour, Length, Preset, VoiceSettings
 from nexus.infra.db.tables import chat_log, memories, voice_settings
 
@@ -27,6 +27,7 @@ def _memory(row: Row[Any]) -> Memory:
         happened_on=row.happened_on,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        subjects=clean_subjects(row.subjects),
     )
 
 
@@ -77,19 +78,38 @@ class SqlMemoryRepository:
                 happened_on=memory.happened_on,
                 created_at=memory.created_at,
                 updated_at=memory.updated_at,
+                subjects=subjects_to_json(memory.subjects),
             )
         )
 
     async def update_memory(
-        self, user_id: UserId, memory_id: UUID, text: str, at: datetime
+        self,
+        user_id: UserId,
+        memory_id: UUID,
+        text: str,
+        at: datetime,
+        subjects: tuple[Subject, ...] | None = None,
     ) -> bool:
         m = memories.c
         result = await self._db.execute(
             update(memories)
             .where(m.user_id == user_id, m.id == memory_id)
-            .values(text=text, updated_at=at)
+            .values(text=text, updated_at=at, subjects=subjects_to_json(subjects))
         )
         return bool(result.rowcount)
+
+    async def set_subjects(self, user_id: UserId, updates: dict[UUID, tuple[Subject, ...]]) -> int:
+        """Save sorted subjects without changing text, kind, dates or updated_at."""
+        m = memories.c
+        changed = 0
+        for memory_id, subjects in updates.items():
+            result = await self._db.execute(
+                update(memories)
+                .where(m.user_id == user_id, m.id == memory_id, m.subjects.is_(None))
+                .values(subjects=subjects_to_json(subjects))
+            )
+            changed += int(result.rowcount or 0)
+        return changed
 
     async def delete_memory(self, user_id: UserId, memory_id: UUID) -> bool:
         m = memories.c

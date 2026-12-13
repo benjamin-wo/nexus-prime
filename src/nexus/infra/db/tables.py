@@ -696,8 +696,7 @@ voice_settings = Table(
     CheckConstraint("note IS NULL OR char_length(note) BETWEEN 1 AND 200", name="note_length"),
 )
 
-# Every message Nexus meant to send on Telegram, kept for 30 days: sent, held for quiet
-# hours or the next digest, told in a digest, or dropped (no chat to tell). See
+# Telegram messages kept 30 days (sent, held, digested, dropped); see
 # nexus.domain.notifications (migration 0053).
 notifications = Table(
     "notifications",
@@ -731,6 +730,7 @@ memories = Table(
     Column("happened_on", Date),
     Column("created_at", TZ, nullable=False),
     Column("updated_at", TZ, nullable=False),
+    Column("subjects", JSONB(none_as_null=True)),
     ForeignKeyConstraint(["user_id"], ["users.id"]),
     CheckConstraint("kind IN ('fact', 'preference', 'episode')", name="kind"),
     CheckConstraint("length(text) BETWEEN 1 AND 300", name="text_length"),

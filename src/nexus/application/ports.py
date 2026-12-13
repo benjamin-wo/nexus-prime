@@ -59,7 +59,7 @@ from nexus.domain.ledger import (
     ZoneSource,
 )
 from nexus.domain.market import Bar, Quote
-from nexus.domain.memory import Memory, MemoryKind
+from nexus.domain.memory import Memory, MemoryKind, Subject
 from nexus.domain.money import Money
 from nexus.domain.news import EarningsDate, NewsItem
 from nexus.domain.notifications import Notification, NotificationSettings, Status
@@ -736,31 +736,31 @@ class MemoryRepository(Protocol):
 
     async def list_memories(
         self, user_id: UserId, kinds: tuple[MemoryKind, ...] | None = None, limit: int = 500
-    ) -> list[Memory]:
-        """Newest first."""
-        ...
-
+    ) -> list[Memory]: ...  # newest first
     async def search_memories(
         self, user_id: UserId, text: str, kinds: tuple[MemoryKind, ...], limit: int
     ) -> list[Memory]: ...
     async def insert_memory(self, memory: Memory) -> None: ...
     async def update_memory(
-        self, user_id: UserId, memory_id: UUID, text: str, at: datetime
+        self,
+        user_id: UserId,
+        memory_id: UUID,
+        text: str,
+        at: datetime,
+        subjects: tuple[Subject, ...] | None = None,
     ) -> bool: ...
+    # Save sorted subjects for rows whose subjects are still NULL;
+    # never changes text, kind, dates or updated_at.
+    async def set_subjects(
+        self, user_id: UserId, updates: dict[UUID, tuple[Subject, ...]]
+    ) -> int: ...
     async def delete_memory(self, user_id: UserId, memory_id: UUID) -> bool: ...
     async def prune_memories(self, user_id: UserId, keep: int) -> int: ...
-    async def add_chat(self, lines: list[ChatLine], keep: int) -> None:
-        """Add lines to the user's chat, keeping their newest ``keep``."""
-        ...
-
-    async def chat(self, user_id: UserId, limit: int, before: int | None = None) -> list[ChatLine]:
-        """The newest ``limit`` lines (with ids below ``before``), oldest first."""
-        ...
-
-    async def get_voice(self, user_id: UserId, *, for_update: bool = False) -> VoiceSettings:
-        """How the user wants Nexus to talk, or the default voice if they never chose."""
-        ...
-
+    async def add_chat(self, lines: list[ChatLine], keep: int) -> None: ...  # keeps newest keep
+    async def chat(
+        self, user_id: UserId, limit: int, before: int | None = None
+    ) -> list[ChatLine]: ...  # oldest first
+    async def get_voice(self, user_id: UserId, *, for_update: bool = False) -> VoiceSettings: ...
     async def save_voice(self, user_id: UserId, settings: VoiceSettings, now: datetime) -> None:
         """Insert or replace the user's voice."""
         ...

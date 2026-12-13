@@ -492,12 +492,18 @@ async def remove_category_rule(rule_id: UUID, auth: Auth, web: Runtime) -> None:
 # --- what Nexus remembers ------------------------------------------------------------
 
 
+class SubjectOut(Model):
+    name: str
+    kind: str
+
+
 class MemoryOut(Model):
     id: UUID
     kind: str
     text: str
     happened_on: date | None
     updated_at: datetime
+    subjects: list[SubjectOut] | None
 
 
 @router.get("/memories")
@@ -510,14 +516,14 @@ async def memories(auth: Auth, web: Runtime) -> list[MemoryOut]:
             text=m.text,
             happened_on=m.happened_on,
             updated_at=m.updated_at,
+            subjects=(
+                [SubjectOut(name=s.name, kind=s.kind.value) for s in m.subjects]
+                if m.subjects is not None
+                else None
+            ),
         )
         for m in found
     ]
-
-
-@router.delete("/memories/{memory_id}", status_code=204)
-async def forget_memory(memory_id: UUID, auth: Auth, web: Runtime) -> None:
-    await memory_cases.forget(web.uow(), auth.user.id, memory_id)
 
 
 @router.delete("/memories", status_code=204)

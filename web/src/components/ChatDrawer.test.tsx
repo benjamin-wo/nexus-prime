@@ -98,3 +98,26 @@ describe("the Stage entry", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/unreleased/stage");
   });
 });
+
+describe("prefill", () => {
+  it("fills the message box without sending and puts the cursor at the end", async () => {
+    const calls = mockApi({
+      "GET /chat/history": () => ({ lines: [], more: false, pending: null }),
+      "POST /chat": () => [{ text: "Should not send.", buttons: [] }],
+      "POST /chat/stream": () => new Response("", { status: 200 }),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ChatDrawer prefill="About Ann: " onClose={() => {}} onChanged={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const input = (await screen.findByLabelText("Message")) as HTMLInputElement;
+    expect(input).toHaveValue("About Ann: ");
+    expect(input).toHaveFocus();
+    expect(input.selectionStart).toBe("About Ann: ".length);
+    expect(input.selectionEnd).toBe("About Ann: ".length);
+    expect(calls.some((c) => c.path === "/chat" || c.path === "/chat/stream")).toBe(false);
+  });
+});

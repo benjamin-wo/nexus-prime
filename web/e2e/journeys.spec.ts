@@ -1014,15 +1014,21 @@ test("import a scanned PDF statement", async ({ page }) => {
   await expect(preview.getByRole("checkbox", { name: "Import Night Market" })).toBeChecked();
 });
 
-test("see and forget what Nexus remembers", async ({ page }) => {
+test("see notes of what Nexus remembers, prefill chat, and forget everything", async ({ page }) => {
   await fakeApi(page);
   await page.goto("/settings/memory");
   const card = page.getByRole("region", { name: "What Nexus remembers" });
+  await expect(card.getByText(/To change or forget one thing, tell Nexus in chat/)).toBeVisible();
+  await card.getByRole("link", { name: /Ann.*2 notes/ }).click();
+  await expect(page).toHaveURL(/\/settings\/memory\?note=person:Ann$/);
+  await expect(card.getByRole("heading", { name: "Ann" })).toBeVisible();
   await expect(card.getByText("Ann is the user's sister.")).toBeVisible();
   await expect(card.getByText(/27 Sep|Sep 27/)).toBeVisible();
-  await card.getByRole("button", { name: "Forget: Ann is the user's sister." }).click();
-  await card.getByRole("group", { name: "Forget: Ann is the user's sister." }).getByRole("button", { name: "Forget" }).click();
-  await expect(card.getByText("Ann is the user's sister.")).toHaveCount(0);
+  await card.getByRole("button", { name: "Change something" }).click();
+  const chat = page.getByRole("dialog", { name: "Prime" });
+  await expect(chat.getByLabel("Message")).toHaveValue("About Ann: ");
+  await chat.getByRole("button", { name: "Close chat" }).click();
+  await card.getByRole("link", { name: "All notes" }).click();
   await card.getByRole("button", { name: "Forget everything" }).click();
   await card.getByRole("button", { name: "Forget all" }).click();
   await expect(card.getByText(/Nothing yet/)).toBeVisible();

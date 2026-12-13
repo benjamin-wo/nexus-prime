@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 from nexus.application.ports import UnitOfWork
 from nexus.domain.errors import Conflict, InvalidInput, NotFound
 from nexus.domain.ledger import User, UserId
-from nexus.domain.memory import MAX_MEMORIES, Memory, MemoryKind, clean_memory
+from nexus.domain.memory import MAX_MEMORIES, Memory, MemoryKind, Subject, clean_memory
 
 type UowFactory = Callable[[], UnitOfWork]
 
@@ -92,18 +92,12 @@ class MemoryChange:
     text: str | None = None  # for ADD and UPDATE
     happened_on: date | None = None  # for an episode
     target: UUID | None = None  # for UPDATE and DELETE
+    subjects: tuple[Subject, ...] | None = None
 
 
 async def list_memories(uow: UnitOfWork, actor: UserId) -> list[Memory]:
     async with uow:
         return await uow.memory.list_memories(actor)
-
-
-async def forget(uow: UnitOfWork, actor: UserId, memory_id: UUID) -> None:
-    async with uow:
-        if not await uow.memory.delete_memory(actor, memory_id):
-            raise NotFound("no such memory")
-        await uow.commit()
 
 
 async def forget_all(uow: UnitOfWork, actor: UserId) -> int:
@@ -174,6 +168,7 @@ async def _apply(uow: UnitOfWork, user: User, change: MemoryChange, now: datetim
                     happened_on=change.happened_on if episode else None,
                     created_at=now,
                     updated_at=now,
+                    subjects=change.subjects,
                 )
             )
             return 1
@@ -182,7 +177,11 @@ async def _apply(uow: UnitOfWork, user: User, change: MemoryChange, now: datetim
                 return 0
             return int(
                 await uow.memory.update_memory(
-                    user.id, change.target, clean_memory(change.text), now
+                    user.id,
+                    change.target,
+                    clean_memory(change.text),
+                    now,
+                    subjects=change.subjects,
                 )
             )
         case Action.DELETE:
@@ -392,7 +391,7 @@ async def correct_if_unchanged(
             raise NotFound("that memory is already gone")
         if current.text != expected_text:
             raise Conflict("that memory changed since you confirmed")
-        if not await uow.memory.update_memory(actor, memory_id, cleaned, now):
+        if not await uow.memory.update_memory(actor, memory_id, cleaned, now, subjects=None):
             raise NotFound("that memory is already gone")
         await uow.commit()
-        return replace(current, text=cleaned, updated_at=now)
+        return replace(current, text=cleaned, updated_at=now, subjects=None)
