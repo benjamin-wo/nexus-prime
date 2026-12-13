@@ -3191,6 +3191,19 @@
  },
  {
   "methods": [
+   "GET"
+  ],
+  "path": "/api/wallets/spend",
+  "endpoint": "all_wallets_spend",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "AllCardSpendOut",
+  "status_code": null
+ },
+ {
+  "methods": [
    "PUT"
   ],
   "path": "/api/wallets/usual-card",

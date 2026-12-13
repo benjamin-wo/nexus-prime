@@ -10,10 +10,12 @@ from pydantic import Field
 from nexus.agent.tools.core import Args, ToolContext, ToolResult, ToolSpec
 from nexus.agent.tools.fx import rates
 from nexus.agent.tools.helpers import (
+    NO_CARD,
     category_map,
     day_start,
     describe,
     resolve_category,
+    resolve_paid_with,
     resolve_wallet,
     wallet_map,
 )
@@ -71,6 +73,7 @@ _RECURRING_GROUPS = {
     question_cases.GroupBy.CATEGORY,
     question_cases.GroupBy.MERCHANT,
     question_cases.GroupBy.WEEKDAY,
+    question_cases.GroupBy.CARD,
 }
 
 
@@ -104,10 +107,17 @@ class QueryArgs(Args):
     merchant: str | None = Field(None, description="Text found in the merchant or notes")
     category: str | None = Field(None, description="A category name, or 'uncategorised'")
     source: Literal["text", "photo", "email", "import", "manual"] | None = None
+    paid_with: str | None = Field(
+        None,
+        description="Only spending the card or wallet paid, as named ('citi', 'cash', last 4 "
+        "digits); 'none': no card noted. Out only; as charged, splits not netted",
+    )
     min_amount: str | None = Field(None, description="In the home currency, inclusive")
     max_amount: str | None = Field(None, description="In the home currency, inclusive")
     days: list[DayName] | None = Field(None, description="Only these days of the week")
-    group_by: Literal["category", "merchant", "day", "week", "month", "weekday"] | None = None
+    group_by: Literal["category", "merchant", "day", "week", "month", "weekday", "card"] | None = (
+        None
+    )
     measure: Literal["total", "count", "average", "largest"] = Field(
         "total", description="What ranks the groups; 'largest' also lists the biggest items"
     )
@@ -179,6 +189,8 @@ async def _question(
     if a.days:
         weekdays = frozenset(i for d in a.days for i in (_DAY_SETS.get(d) or (_DAY_NAMES[d],)))
     wallet = await resolve_wallet(ctx, a.wallet) if a.wallet else None
+    no_card = (a.paid_with or "").strip().casefold() in NO_CARD
+    card = await resolve_paid_with(ctx, a.paid_with) if a.paid_with and not no_card else None
     return question_cases.LedgerQuestion(
         start=start,
         end=end,
@@ -193,6 +205,8 @@ async def _question(
         min_amount=_bound(a.min_amount),
         max_amount=_bound(a.max_amount),
         weekdays=weekdays,
+        paid_with_wallet_id=card.id if card else None,
+        without_paid_with=no_card,
         group_by=question_cases.GroupBy(a.group_by) if a.group_by else None,
         measure=question_cases.Measure(a.measure),
         # Months are listed oldest first and ``top`` cuts the newest: never cut the default window.
@@ -237,12 +251,25 @@ def _group_line(g: question_cases.Group, measure: question_cases.Measure) -> str
     return f"  {g.key}: {g.total} ({g.count}{extra})"
 
 
+CARDS_OFF = (
+    "The user isn't tracking which card paid, so there are no figures by card. They can turn "
+    'on "Track which card paid" in Settings, under Preferences; expenses logged after that '
+    "record the card."
+)
+AS_CHARGED = (
+    "Figures are as charged to the card: what friends paid back on a split is not taken off."
+)
+
+
 async def _query_ledger(ctx: ToolContext, a: QueryArgs) -> ToolResult:
+    if (a.paid_with or a.group_by == "card") and not ctx.user.track_cards:
+        return ToolResult(CARDS_OFF)
     span = None if a.start_date else await question_cases.ledger_span(ctx.uow(), ctx.user)
     q = await _question(ctx, a, span)
     answer = await question_cases.ask_ledger(ctx.uow, rates(ctx), ctx.user, q)
     cats = await category_map(ctx)
-    wallets = await wallet_map(ctx) if q.direction is Direction.MOVE else None
+    by_card = question_cases.charged_to_card(q)
+    wallets = await wallet_map(ctx) if q.direction is Direction.MOVE or by_card else None
     now, before = answer.current, answer.previous
     word = {Direction.OUT: "Spent", Direction.IN: "Received", Direction.MOVE: "Transferred"}[
         q.direction
@@ -251,6 +278,8 @@ async def _query_ledger(ctx: ToolContext, a: QueryArgs) -> ToolResult:
     lines = [f"{word}, in {answer.currency}, {head}", *notes]
     if not a.start_date:
         lines.append(_default_note(q.start.date(), a.group_by, span))
+    if by_card:
+        lines.append(AS_CHARGED)
     if q.direction is Direction.MOVE:
         lines.append("These are transfers between the user's own wallets, not spending or income.")
     if q.group_by:

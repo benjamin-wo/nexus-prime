@@ -2634,6 +2634,21 @@ export async function fakeApi(
       for (const w of wallets) w.usual = w.id === chosen?.id;
       return route.fulfill({ status: 204 });
     }
+    if (path === "/wallets/spend" && method === "GET") {
+      const month = url.searchParams.get("month") ?? "";
+      const paid = live().filter((t) => t.direction === "out" && t.occurred_at.startsWith(month));
+      const add = (mine: typeof paid) => ({
+        total: { amount: mine.reduce((sum, t) => sum + Number(t.amount.amount), 0).toFixed(4), currency: "SGD" },
+        count: mine.length,
+        unconverted: [],
+      });
+      const perWallet = wallets
+        .filter(paysFor)
+        .map((w) => ({ wallet_id: w.id, ...add(paid.filter((t) => t.paid_with?.id === w.id)) }))
+        .filter((w) => w.count > 0)
+        .sort((a, b) => Number(b.total.amount) - Number(a.total.amount));
+      return json(route, { month, wallets: perWallet, no_card: add(paid.filter((t) => !t.paid_with)) });
+    }
     const walletSpend = path.match(/^\/wallets\/([\w-]+)\/spend$/);
     if (walletSpend && method === "GET") {
       const month = url.searchParams.get("month") ?? "";

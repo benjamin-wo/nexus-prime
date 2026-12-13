@@ -32,6 +32,14 @@ export type WalletRef = { id: string; name: string; kind: WalletKind };
 export type PaidWith = { id: string; name: string; kind: WalletKind; last4: string | null };
 /** What a wallet paid for in a month. */
 export type WalletSpend = { month: string; total: Money; count: number };
+/** What paid for expenses in a month, in the home currency; `unconverted` are foreign amounts with no rate. */
+export type CardSpend = { total: Money; count: number; unconverted: Money[] };
+/** Every paying wallet's spending in a month, largest first, and what had no card noted. */
+export type AllCardSpend = {
+  month: string;
+  wallets: (CardSpend & { wallet_id: string })[];
+  no_card: CardSpend;
+};
 
 /** A foreign amount in the home currency; amount is null when no rate was available. */
 export type HomeAmount = { amount: Money | null; rate: string | null; rate_date: string | null };

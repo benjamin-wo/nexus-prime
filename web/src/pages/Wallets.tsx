@@ -3,11 +3,9 @@ import { type FormEvent, useState } from "react";
 
 import { Link } from "react-router-dom";
 
-import { api, type LikelyMove, type Me, type Wallet, type WalletKind, type WalletSpend } from "../api";
+import { api, type LikelyMove, type Me, type Wallet, type WalletKind } from "../api";
 import { CardFields } from "../components/CardFields";
-import { MonthPicker } from "../components/MonthPicker";
 import { formatDate, formatMoney, txName } from "../format";
-import { currentMonth, type MonthKey, monthLabel } from "../months";
 import { type CardDetails, detailsBody, NETWORKS, NO_DETAILS, payingWallets, tracksCards, walletLabel } from "../wallets";
 import { Button, buttonClass, Section } from "../components/ui";
 
@@ -345,46 +343,11 @@ function LikelyMoves({ found, wallets, onChanged }: { found: LikelyMove[]; walle
   );
 }
 
-function purchases(n: number): string {
-  return `${n} ${n === 1 ? "purchase" : "purchases"}`;
-}
-
-/** One card (or the main account, Cash) with what it paid for in the month: "SGD 1,240.00 this month · 38 purchases",
- * and a link to the ledger filtered to it. */
-function SpendLine({ wallet, month, current }: { wallet: Wallet; month: MonthKey; current: MonthKey }) {
-  const spend = useQuery({
-    queryKey: ["wallets", "spend", wallet.id, month],
-    queryFn: () => api<WalletSpend>(`/wallets/${wallet.id}/spend?month=${month}`),
-  });
-  const when = month === current ? "this month" : `in ${monthLabel(month)}`;
-  return (
-    <li className="wallet-spend-row">
-      <span className="wrap wallet-spend-name">{walletLabel(wallet)}</span>
-      <span className="caption wallet-spend-figure">
-        {spend.data
-          ? `${formatMoney(spend.data.total)} ${when} · ${purchases(spend.data.count)}`
-          : spend.isError
-            ? "Couldn't load"
-            : "Loading…"}
-      </span>
-      <Link
-        className="caption"
-        to={`/accounting/ledger?paid_with=${encodeURIComponent(wallet.id)}`}
-        aria-label={`See in ledger for ${walletLabel(wallet)}`}
-      >
-        See in ledger
-      </Link>
-    </li>
-  );
-}
-
 /** The user's wallets: places money is transferred between. The Main account and Cash are always two of them. */
 export function WalletsSection({ me }: { me: Me }) {
   const client = useQueryClient();
   // Without card tracking a card is an ordinary wallet: no details, usual-card picker or per-card spend.
   const track = tracksCards(me);
-  const current = currentMonth(me.user.timezone);
-  const [month, setMonth] = useState<MonthKey>(current);
   const all = useQuery({ queryKey: ["wallets"], queryFn: () => api<Wallet[]>("/wallets") });
   const likely = useQuery({
     queryKey: ["wallets", "likely-moves"],
@@ -475,17 +438,9 @@ export function WalletsSection({ me }: { me: Me }) {
         </div>
       )}
       {track && paying.length > 0 && (
-        <div className="wallet-spend" role="group" aria-label="Spend by card">
-          <div className="wallet-spend-head">
-            <h3>Paid with</h3>
-            <MonthPicker month={month} current={current} onChange={setMonth} />
-          </div>
-          <ul className="wallet-spend-list" aria-label="What each card paid for">
-            {paying.map((w) => (
-              <SpendLine key={w.id} wallet={w} month={month} current={current} />
-            ))}
-          </ul>
-        </div>
+        <p className="caption">
+          What each card paid for is on <Link to="/accounting">Money</Link>.
+        </p>
       )}
       <LikelyMoves found={likely.data ?? []} wallets={wallets} onChanged={refresh} />
       <details className="category-fold" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>

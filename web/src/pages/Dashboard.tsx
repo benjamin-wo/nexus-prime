@@ -30,6 +30,7 @@ import {
 } from "../format";
 import { type MonthKey, monthLabel, monthName, monthRange, shiftMonth } from "../months";
 import { useMonthParam } from "../useMonthParam";
+import { CardsSpend } from "./CardsSpend";
 
 import "./money.css";
 
@@ -596,6 +597,7 @@ export function Dashboard({
             past={past}
             onPick={setMonth}
           />
+          <CardsSpend me={me} month={month} past={past} />
         </div>
         <div className="stack">
           {past ? (
