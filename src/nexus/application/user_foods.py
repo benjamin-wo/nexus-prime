@@ -71,11 +71,13 @@ async def delete_dish(uow: UnitOfWork, user_id: UserId, dish_id: UUID) -> None:
 
 async def restore_dish(uow: UnitOfWork, user_id: UserId, dish: UserFood) -> None:
     """Put back a dish that was just deleted (the Undo of a delete). Its figures come from the
-    browser, so they are checked; a dish of that name made since the delete is kept."""
+    browser, so they are checked; a dish of that name made since the delete is kept. It writes
+    health data, so it needs consent."""
     if dish.user_id != user_id:
         raise NotFound("no such dish")
     check_per_100g(dish.per_100g)
     async with uow:
+        await require_consent(uow, user_id, None)
         have = await uow.food.find_user_food(user_id, dish.name)
         if have is not None and have.name == dish.name:
             raise Conflict("you already have a dish with that name")

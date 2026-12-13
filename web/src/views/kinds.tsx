@@ -257,7 +257,7 @@ export function TodayCard({ figures: f, focus }: KindProps<TodayFigures>) {
         {numbers && focus && f.protein_g != null && <Row title="Protein so far" trailing={<span className="health-fig">about {group(f.protein_g)} g</span>} />}
         {f.workout && <Row title={workoutLine(f.workout).title} sub={workoutLine(f.workout).sub} />}
       </RowList>
-      {numbers && f.meals > 0 && <p className="caption">{ESTIMATE_DISCLAIMER}</p>}
+      {numbers && f.estimated && <p className="caption">{ESTIMATE_DISCLAIMER}</p>}
     </>
   );
 }

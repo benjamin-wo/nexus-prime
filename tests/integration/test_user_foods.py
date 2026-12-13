@@ -12,7 +12,7 @@ import pytest
 from nexus.application import health as health_cases
 from nexus.application import nutrition as nutrition_cases
 from nexus.application import user_foods as dishes
-from nexus.domain.errors import Conflict, InvalidInput
+from nexus.domain.errors import Conflict, ConsentRequired, InvalidInput
 from nexus.domain.health_texts import ESTIMATE_DISCLAIMER
 from nexus.domain.ledger import UserId
 from nexus.domain.nutrition import Nutrients, UserFood
@@ -342,6 +342,9 @@ async def test_putting_a_dish_back_checks_its_figures_and_keeps_a_newer_one(
         figures = Nutrients(D(kcal), D(protein), D(carbs), D(fat))
         return UserFood(uuid4(), alice, "laksa", (), figures, D(200), NOW)
 
+    with pytest.raises(ConsentRequired):  # Health is off: nothing is written
+        await dishes.restore_dish(uow(), alice, dish("250", "10", "30", "10"))
+    await agree(uow, alice)
     for wrong in (
         dish("1", "5000", "0", "0"),
         dish("500", "60", "60", "2"),

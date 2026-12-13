@@ -478,7 +478,7 @@ async def restore_user_food(body: UserFoodIn, auth: Auth, web: Runtime) -> UserF
         web.clock(),
     )
     await user_foods_cases.restore_dish(web.uow(), auth.user.id, dish)
-    return _dish(dish, False)
+    return _dish(dish, await nutrition_cases.numbers_hidden(web.uow(), auth.user.id))
 
 
 @router.delete("/user-foods/{dish_id}", status_code=204)

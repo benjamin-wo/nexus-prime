@@ -36,6 +36,7 @@ from nexus.application.transactions import HomeSummary
 from nexus.application.trips import TripView
 from nexus.domain.coach import WorkoutSuggestion
 from nexus.domain.money import Money, minor_units
+from nexus.domain.nutrition import SOURCE_AI
 
 # The shape of a view's params. Bump a view's version only when a param is renamed or
 # removed; adding one is not a change.
@@ -308,6 +309,8 @@ def _today_summary(result: DayFacts) -> Summary:
         out["protein_g"] = _whole(food.totals.point.protein_g)
         if food.targets is not None:
             out["kcal_target"] = _whole(food.targets.kcal)
+        # Whether the card says these are Nexus's AI's estimates.
+        out["estimated"] = any(i.source_detail == SOURCE_AI for e in food.entries for i in e.items)
     if result.workout is not None:
         out["workout"] = _workout_summary(result.workout)
     return out

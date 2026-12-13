@@ -831,6 +831,7 @@
         "params": {},
         "summary": {
           "day": "2026-09-28",
+          "estimated": true,
           "kcal": "1433",
           "kcal_target": "2100",
           "meals": 2,
@@ -851,6 +852,7 @@
       "status": "live",
       "summary": {
         "day": "2026-09-28",
+        "estimated": true,
         "kcal": "1433",
         "kcal_target": "2100",
         "meals": 2,
