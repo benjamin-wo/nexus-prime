@@ -732,6 +732,7 @@ async def test_sort_unsorted_sorts_up_to_40_once_without_touching_metadata() -> 
             "items": [
                 {"number": 1, "subjects": []},
                 {"number": 2, "subjects": [{"name": "Ann", "kind": "person"}]},
+                *({"number": n, "subjects": []} for n in range(3, SORT_BATCH + 1)),
             ]
         }
     )
@@ -754,15 +755,17 @@ async def test_sort_unsorted_sorts_up_to_40_once_without_touching_metadata() -> 
     assert fact_after.subjects == (Subject("Ann", SubjectKind.PERSON),)
     assert fact_after.updated_at == old_fact.updated_at
 
-    # An empty reply is no answer: the remaining 2 stay unsorted, for the next job to try again.
-    empty = MemoryWriter(cast(Any, FakeWriterModel({"items": []})))
-    assert await empty.sort_unsorted(make_uow(rows), ALICE) == 0
-    assert sum(m.subjects is None for m in rows) == 2
+    # What a reply leaves out stays unsorted, and isn't asked about again on the next message.
+    partial = FakeWriterModel({"items": [{"number": 1, "subjects": []}]})
+    resting = MemoryWriter(cast(Any, partial))
+    assert await resting.sort_unsorted(make_uow(rows), ALICE) == 1
+    assert await resting.sort_unsorted(make_uow(rows), ALICE) == 0
+    assert (len(partial.seen), sum(m.subjects is None for m in rows)) == (1, 1)
 
-    # They get sorted on the next pass, then a third pass makes no call.
+    # The last one is sorted on a later pass, then there is nothing left to ask.
     model2 = FakeWriterModel({"items": [{"number": 1, "subjects": []}]})
     writer2 = MemoryWriter(cast(Any, model2))
-    assert await writer2.sort_unsorted(make_uow(rows), ALICE) == 2
+    assert await writer2.sort_unsorted(make_uow(rows), ALICE) == 1
     assert len(model2.seen) == 1
     assert await writer2.sort_unsorted(make_uow(rows), ALICE) == 0
     assert len(model2.seen) == 1
@@ -840,3 +843,17 @@ async def test_memories_api_returns_subjects_and_has_no_single_delete() -> None:
     assert client.delete(f"/api/memories/{ann.id}").status_code == 404
     assert client.delete("/api/memories").status_code == 204
     assert client.get("/api/memories").json() == []
+
+
+async def test_a_forget_request_that_also_states_a_fact_keeps_the_fact() -> None:
+    for text in ("forget about the gym, I now run mornings", "Forget that. Ann moved to OCBC"):
+        rows: list[Memory] = []
+        model = FakeWriterModel({"changes": [{"action": "add", "kind": "fact", "text": "New"}]})
+        writer = MemoryWriter(cast(Any, model))
+        assert await writer.remember(make_uow(rows), ALICE, ["I love the gym", text], NOW) == 1
+        assert "handled elsewhere" in str(model.seen[0][0].content)
+        assert "I love the gym" not in str(model.seen[0][1].content)  # never re-added from before
+    for text in ("forget that, please", "ok, forget Ann's job.", "actually, forget that. thanks"):
+        model = FakeWriterModel()
+        assert await MemoryWriter(cast(Any, model)).propose(make_uow([]), ALICE, [text], NOW) == []
+        assert model.seen == []

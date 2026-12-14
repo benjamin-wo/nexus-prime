@@ -288,6 +288,7 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
             user_id=user,
             kind="fact",
             text=f"likes tea {tag}",
+            subjects=[{"name": f"Tea {tag}", "kind": "habit"}],
             created_at=now,
             updated_at=now,
         )

@@ -7,6 +7,7 @@ import logging
 import re
 from collections.abc import Callable, Sequence
 from datetime import date, datetime
+from time import monotonic
 from typing import Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -18,7 +19,7 @@ from pydantic import BaseModel, Field
 from nexus.application import memory as memory_cases
 from nexus.application.memory import Action, MemoryChange
 from nexus.application.ports import UnitOfWork
-from nexus.domain.ledger import User
+from nexus.domain.ledger import User, UserId
 from nexus.domain.memory import MAX_MEMORIES, Memory, MemoryKind, Subject, clean_subjects
 
 log = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ KNOWN_LASTING = 60  # existing facts and preferences shown to the writer
 KNOWN_EPISODES = 10  # and episodes that match the message
 KNOWN_SUBJECTS = 40  # existing subject names shown so spellings stay consistent
 SORT_BATCH = 40  # old unsorted memories classified per job
+SORT_PAUSE = 3600.0  # seconds before trying a user again after an incomplete sort
 MAX_CHANGES = 5
 # A reply is a few short changes, but reasoning models think first (DeepSeek used up
 # to 500 tokens), and now and then a model runs away inside its JSON (pages of
@@ -117,6 +119,15 @@ _FORGET_REQUEST = re.compile(
 def is_forget_request(text: str) -> bool:
     """Whether ``text`` asks Nexus to forget a memory."""
     return bool(_FORGET_REQUEST.match(text.strip()))
+
+
+# A forget request that goes on to say something else ("forget the gym, I now run mornings").
+_SAYS_MORE = re.compile(r"[.!?;,\n]\s*(?!(?:please|thanks|thank you|ok|okay)\b)\w", re.IGNORECASE)
+_MIXED = (
+    "\n\nThe newest message also asks to forget something. That part is handled elsewhere: don't "
+    "store the request or the thing to forget. Do add each lasting new fact the rest of the "
+    'message states: "forget the gym, I swim now" -> add "The user swims."'
+)
 
 
 class _Subject(BaseModel):
@@ -217,6 +228,7 @@ class MemoryWriter:
             model = model.model_copy(update={"max_tokens": MAX_OUTPUT_TOKENS})
         self._model = model.with_structured_output(MemoryUpdate, include_raw=True)
         self._sort_model = model.with_structured_output(MemorySort, include_raw=True)
+        self._sort_after: dict[UserId, float] = {}
         # Tokens used so far, for the evaluation runner's cost figures.
         self.input_tokens = 0
         self.output_tokens = 0
@@ -231,7 +243,8 @@ class MemoryWriter:
     ) -> list[MemoryChange]:
         """Changes for the newest of ``messages``, the user's own recent messages."""
         newest = messages[-1] if messages else ""
-        if is_forget_request(newest):
+        forgetting = is_forget_request(newest)
+        if forgetting and not _SAYS_MORE.search(_FORGET_REQUEST.sub("", newest.strip())):
             return []
         async with uow() as db:
             all_memories = await db.memory.list_memories(user.id, limit=MAX_MEMORIES)
@@ -239,7 +252,8 @@ class MemoryWriter:
                 user.id, newest, (MemoryKind.EPISODE,), KNOWN_EPISODES
             )
         lasting = [m for m in all_memories if m.kind in memory_cases.LASTING][:KNOWN_LASTING]
-        known = [*lasting, *episodes]
+        # With a forget request it only adds: the memory being asked about stays as it was shown.
+        known = [] if forgetting else [*lasting, *episodes]
         listed = _format_memories(known)
         subjects = _format_subjects(_known_subjects(all_memories))
         today = now.astimezone(ZoneInfo(user.timezone)).date()
@@ -249,7 +263,9 @@ class MemoryWriter:
             subjects=subjects,
             known=listed or "(nothing yet)",
         )
-        prior = list(messages[:-1])
+        if forgetting:
+            system += _MIXED
+        prior = [] if forgetting else list(messages[:-1])
         # Drop anything up to a prior forget request so forgotten facts aren't re-added.
         for idx in range(len(prior) - 1, -1, -1):
             if is_forget_request(prior[idx]):
@@ -300,7 +316,11 @@ class MemoryWriter:
 
         Never alters text, kind, dates or updated_at; failures are logged and swallowed so
         a background memory.update job never fails or repeats because of backfill sorting.
+        Memories the reply leaves out stay unsorted. After that, or a failure, the user's next
+        try waits SORT_PAUSE, so it can't cost a call on every message.
         """
+        if monotonic() < self._sort_after.get(user.id, 0.0):
+            return 0
         try:
             async with uow() as db:
                 all_memories = await db.memory.list_memories(user.id, limit=MAX_MEMORIES)
@@ -325,16 +345,17 @@ class MemoryWriter:
             sorted_batch = (
                 parsed if isinstance(parsed, MemorySort) else MemorySort.model_validate(parsed)
             )
-            if not sorted_batch.items:  # not an answer: "about nobody" comes as an entry with []
-                raise ValueError("empty memory sort reply")
-            updates: dict[UUID, tuple[Subject, ...]] = {m.id: () for m in unsorted}
+            updates: dict[UUID, tuple[Subject, ...]] = {}
             for item in sorted_batch.items:
                 if 1 <= item.number <= len(unsorted):
                     updates[unsorted[item.number - 1].id] = _clean_model_subjects(item.subjects)
             async with uow() as db:
                 saved = await db.memory.set_subjects(user.id, updates)
                 await db.commit()
+            if len(updates) < len(unsorted):
+                self._sort_after[user.id] = monotonic() + SORT_PAUSE
             return saved
         except Exception:
+            self._sort_after[user.id] = monotonic() + SORT_PAUSE
             log.warning("sorting old memories failed; leaving them unsorted", exc_info=True)
             return 0
