@@ -85,6 +85,14 @@ def is_forget_request(text: str) -> bool:
     return bool(_FORGET_REQUEST.match(text.strip()))
 
 
+# A forget request that goes on to say something else ("forget the gym, I now run mornings").
+_SAYS_MORE = re.compile(r"[.!?;,\n]\s*(?!(?:please|thanks|thank you|ok|okay)\b)\w", re.IGNORECASE)
+_MIXED = (
+    "\n\nThe newest message also asks to forget something, which is handled elsewhere. Don't store "
+    "that request or what it names; store only new facts the message goes on to state."
+)
+
+
 class _Change(BaseModel):
     action: Literal["add", "update"]
     kind: Literal["fact", "preference", "episode"] | None = None
@@ -132,14 +140,16 @@ class MemoryWriter:
     ) -> list[MemoryChange]:
         """Changes for the newest of ``messages``, the user's own recent messages."""
         newest = messages[-1] if messages else ""
-        if is_forget_request(newest):
+        forgetting = is_forget_request(newest)
+        if forgetting and not _SAYS_MORE.search(_FORGET_REQUEST.sub("", newest.strip())):
             return []
         async with uow() as db:
             lasting = await db.memory.list_memories(user.id, memory_cases.LASTING, KNOWN_LASTING)
             episodes = await db.memory.search_memories(
                 user.id, newest, (MemoryKind.EPISODE,), KNOWN_EPISODES
             )
-        known = [*lasting, *episodes]
+        # With a forget request it only adds: the memory the user is being asked about stays as shown.
+        known = [] if forgetting else [*lasting, *episodes]
         listed = "\n".join(
             f"{i}. ({m.kind.value}) "
             + (f"{m.happened_on.isoformat()}: " if m.happened_on else "")
@@ -148,7 +158,9 @@ class MemoryWriter:
         )
         today = now.astimezone(ZoneInfo(user.timezone)).date()
         system = _PROMPT.format(today=f"{today:%A %Y-%m-%d}", known=listed or "(nothing yet)")
-        prior = list(messages[:-1])
+        if forgetting:
+            system += _MIXED
+        prior = [] if forgetting else list(messages[:-1])
         # Drop anything up to a prior forget request so forgotten facts aren't re-added.
         for idx in range(len(prior) - 1, -1, -1):
             if is_forget_request(prior[idx]):

@@ -586,3 +586,17 @@ async def test_a_memory_the_user_was_never_shown_is_not_changed() -> None:
         assert "wasn't confirmed" in (await run_tool(spec, ctx, args)).text
     async with ctx.uow() as tx:
         assert [m.text for m in await tx.memory.list_memories(ALICE.id)] == ["Ann works at DBS"]
+
+
+async def test_a_forget_request_that_also_states_a_fact_keeps_the_fact() -> None:
+    for text in ("forget about the gym, I now run mornings", "Forget that. Ann moved to OCBC"):
+        rows: list[Memory] = []
+        model = FakeWriterModel({"changes": [{"action": "add", "kind": "fact", "text": "New"}]})
+        writer = MemoryWriter(cast(Any, model))
+        assert await writer.remember(make_uow(rows), ALICE, ["I love the gym", text], NOW) == 1
+        assert "handled elsewhere" in str(model.seen[0][0].content)
+        assert "I love the gym" not in str(model.seen[0][1].content)  # never re-added from before
+    for text in ("forget that, please", "ok, forget Ann's job.", "actually, forget that. thanks"):
+        model = FakeWriterModel()
+        assert await MemoryWriter(cast(Any, model)).propose(make_uow([]), ALICE, [text], NOW) == []
+        assert model.seen == []

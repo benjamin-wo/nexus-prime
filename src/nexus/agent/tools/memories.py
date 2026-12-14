@@ -25,6 +25,7 @@ type _PendingKey = tuple[UserId, UUID | None, str, str, str | None]
 _MAX_PENDING = 256
 # Keeps the exact (memory_id, stored_text) shown in the confirmation prompt until execution,
 # so a memory that changed or disappeared while waiting for Confirm is never silently altered.
+# Production runs one process; after a restart nothing is found here, and Prime asks again.
 _PENDING: dict[_PendingKey, tuple[UUID, str]] = {}
 
 
