@@ -88,8 +88,9 @@ def is_forget_request(text: str) -> bool:
 # A forget request that goes on to say something else ("forget the gym, I now run mornings").
 _SAYS_MORE = re.compile(r"[.!?;,\n]\s*(?!(?:please|thanks|thank you|ok|okay)\b)\w", re.IGNORECASE)
 _MIXED = (
-    "\n\nThe newest message also asks to forget something, which is handled elsewhere. Don't store "
-    "that request or what it names; store only new facts the message goes on to state."
+    "\n\nThe newest message also asks to forget something. That part is handled elsewhere: don't "
+    "store the request or the thing to forget. Do add each lasting new fact the rest of the "
+    'message states: "forget the gym, I swim now" -> add "The user swims."'
 )
 
 
@@ -148,7 +149,7 @@ class MemoryWriter:
             episodes = await db.memory.search_memories(
                 user.id, newest, (MemoryKind.EPISODE,), KNOWN_EPISODES
             )
-        # With a forget request it only adds: the memory the user is being asked about stays as shown.
+        # With a forget request it only adds: the memory being asked about stays as it was shown.
         known = [] if forgetting else [*lasting, *episodes]
         listed = "\n".join(
             f"{i}. ({m.kind.value}) "
