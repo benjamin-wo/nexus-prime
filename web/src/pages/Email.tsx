@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 
 import {
   api,
+  ApiError,
   type EmailConnection,
   type EmailOverview,
   type EmailStatus,
@@ -12,6 +13,7 @@ import {
 } from "../api";
 import { BackLink } from "../components/BackLink";
 import { formatDate } from "../format";
+import { openExternal } from "../telegram";
 import { Button, Section } from "../components/ui";
 
 import "./settings.css";
@@ -226,6 +228,56 @@ function ConnectionRow({
   );
 }
 
+/** Asks for a one-time link and opens it outside the app (Google's sign-in refuses in-app web views). */
+function ConnectGmail() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
+
+  async function connect() {
+    setBusy(true);
+    setError(null);
+    setOpened(null);
+    try {
+      const { url } = await api<{ url: string }>("/email/link", { method: "POST" });
+      setOpened(url);
+      openExternal(url);
+    } catch (e) {
+      setError(
+        e instanceof ApiError && e.status === 404
+          ? "Connecting Gmail isn't set up here."
+          : "Couldn't start connecting Gmail. Please try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div>
+        <Button variant="primary" disabled={busy} onClick={connect}>
+          Connect Gmail
+        </Button>
+      </div>
+      {/* Safari can block a page opened after a wait; a tap of its own always works. */}
+      {opened && (
+        <p className="caption" role="status">
+          Finish in the page that opened. Nothing there?{" "}
+          <Button variant="text" size="sm" onClick={() => openExternal(opened)}>
+            Open the sign-in page
+          </Button>
+        </p>
+      )}
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** Every email Nexus checked in the last 30 days, and what became of it. */
 export function EmailPage({ me }: { me: Me }) {
   const client = useQueryClient();
@@ -263,10 +315,14 @@ export function EmailPage({ me }: { me: Me }) {
       {overview.isLoading && <p className="state">Loading…</p>}
       {overview.isError && <p className="state error-text">Couldn't load your email.</p>}
       {data && data.connections.length === 0 && (
-        <p className="empty-line">
-          No email is connected. To log receipts from email automatically, ask Nexus in chat: "how can I log my
-          expenses automatically?"
-        </p>
+        <>
+          <p className="empty-line">No email is connected.</p>
+          <ConnectGmail />
+          <p className="caption">
+            For other ways to log receipts from email automatically, ask Nexus in chat: "how can I log my expenses
+            automatically?"
+          </p>
+        </>
       )}
       {data && data.connections.length > 0 && (
         <div className="plan-grid">

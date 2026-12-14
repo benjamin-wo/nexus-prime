@@ -36,7 +36,7 @@ export function TodayWeight() {
       ) : (
         <RowList aria-label="Weight">
           {line ? (
-            <Row title={<span className="health-fig">{line}</span>} trailing="See trend" label="See trend" onClick={() => setSheet("trend")} />
+            <Row title={<span className="health-fig">{line}</span>} trailing="See trend" label={`${line}. See trend`} onClick={() => setSheet("trend")} />
           ) : (
             <Row title="No weigh-ins yet." />
           )}

@@ -189,7 +189,7 @@ test("Today shows a meal, the weight line, and logs a weight", async ({ page }) 
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/health");
-  await expect(page.getByRole("button", { name: "Open chat" })).toContainText("Snap your food or tell Nexus what you ate.");
+  await expect(page.getByRole("button", { name: "Open chat" })).toContainText("Tell Nexus what you ate. Photos work on Telegram.");
   const meals = page.getByRole("list", { name: "Meals today" });
   await expect(meals).toContainText("Lunch · Chicken rice");
   await expect(meals).toContainText("about 600–750 kcal");
