@@ -5,14 +5,14 @@ Nexus only records moves; it never moves money. A move is never spending and nev
 
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from nexus.application import fx
 from nexus.application.clock import utcnow
-from nexus.application.ports import LedgerQuery, LedgerRepository, UnitOfWork
+from nexus.application.ports import DayTotal, LedgerQuery, LedgerRepository, UnitOfWork
 from nexus.application.transactions import UNSET, Maybe
 from nexus.domain.errors import Conflict, InvalidInput, NotFound
 from nexus.domain.ledger import (
@@ -322,6 +322,14 @@ async def spend_with(
         await require_wallet(uow.ledger, user.id, wallet_id)
         days = await uow.ledger.paid_with_by_day(user.id, wallet_id, start, end, user.timezone)
     found = await fx.rates_for(rates, home, ((d.total.currency, d.day) for d in days))
+    return home_spend(days, home, found)
+
+
+def home_spend(
+    days: Iterable[DayTotal], home: str, found: dict[tuple[str, date], fx.Rate | None]
+) -> WalletSpend:
+    """Per-day, per-currency totals in the home currency, each at its day's rate in ``found``
+    (from ``fx.rates_for``); one with no rate is listed, not counted."""
     total, count = Money.zero(home), 0
     unconverted: list[Money] = []
     for d in days:

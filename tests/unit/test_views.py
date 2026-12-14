@@ -101,6 +101,9 @@ def test_show_opens_the_view_it_names() -> None:
     assert surfaced("log_expense") is None
     assert surfaced("query_ledger", {"group_by": "category"}) is ViewKind.SPENDING
     assert surfaced("query_ledger", {"group_by": "merchant"}) is None
+    # Narrowed to a card, the spending page would show other (unfiltered) figures: no view.
+    assert surfaced("query_ledger", {"group_by": "category", "paid_with": "citi"}) is None
+    assert surfaced("query_ledger", {"group_by": "card"}) is None
     assert surfaced("query_ledger", {}) is None
     assert surfaced("spending_summary") is None
 

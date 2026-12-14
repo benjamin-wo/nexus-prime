@@ -38,6 +38,7 @@ POST /api/categories/{category_id}/merge
 DELETE /api/categories/{category_id}
 GET /api/wallets
 PUT /api/wallets/usual-card
+GET /api/wallets/spend
 GET /api/wallets/{wallet_id}/spend
 GET /api/wallets/likely-moves
 POST /api/wallets

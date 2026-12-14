@@ -640,10 +640,17 @@ def is_classified(tool: str) -> bool:
 
 def surfaced(tool: str, args: Mapping[str, object] | None = None) -> ViewKind | None:
     """The view a call to ``tool`` opens: its mapping (``query_ledger`` only when grouped by
-    category: any other ledger question has no view yet), or for ``show`` and ``present`` the
-    view they name. None when it opens nothing (or the view it names isn't in the catalog)."""
+    category and not narrowed to a card: any other ledger question has no view yet), or for
+    ``show`` and ``present`` the view they name. None when it opens nothing (or the view it
+    names isn't in the catalog)."""
     if tool == "query_ledger":  # only an answer grouped by category is "where the money went"
-        return SURFACING[tool] if (args or {}).get("group_by") == "category" else None
+        # The page has no card filter: with one, its figures would not be the answer's.
+        asked = args or {}
+        return (
+            SURFACING[tool]
+            if asked.get("group_by") == "category" and not asked.get("paid_with")
+            else None
+        )
     if tool in {"show", "present"}:
         try:
             kind = ViewKind(str((args or {}).get("view")))
