@@ -69,17 +69,19 @@ class FakeMemoryRepo:
         self.rows.append(memory)
 
     async def update_memory(
-        self, user_id: UserId, memory_id: UUID, text: str, at: datetime
+        self, user_id: UserId, memory_id: UUID, text: str, at: datetime, if_text: str | None = None
     ) -> bool:
         for i, m in enumerate(self.rows):
-            if m.user_id == user_id and m.id == memory_id:
+            if m.user_id == user_id and m.id == memory_id and if_text in (None, m.text):
                 self.rows[i] = replace(m, text=text, updated_at=at)
                 return True
         return False
 
-    async def delete_memory(self, user_id: UserId, memory_id: UUID) -> bool:
+    async def delete_memory(
+        self, user_id: UserId, memory_id: UUID, if_text: str | None = None
+    ) -> bool:
         for i, m in enumerate(self.rows):
-            if m.user_id == user_id and m.id == memory_id:
+            if m.user_id == user_id and m.id == memory_id and if_text in (None, m.text):
                 self.rows.pop(i)
                 return True
         return False

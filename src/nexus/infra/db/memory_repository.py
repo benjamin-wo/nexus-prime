@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Row, and_, case, delete, func, insert, literal, select, update
+from sqlalchemy import ColumnElement, Row, and_, case, delete, func, insert, literal, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -28,6 +28,11 @@ def _memory(row: Row[Any]) -> Memory:
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
+
+
+def _unchanged(text: str | None) -> tuple[ColumnElement[bool], ...]:
+    """Only while the memory still says ``text``: set when the user confirmed that text."""
+    return () if text is None else (memories.c.text == text,)
 
 
 class SqlMemoryRepository:
@@ -81,20 +86,22 @@ class SqlMemoryRepository:
         )
 
     async def update_memory(
-        self, user_id: UserId, memory_id: UUID, text: str, at: datetime
+        self, user_id: UserId, memory_id: UUID, text: str, at: datetime, if_text: str | None = None
     ) -> bool:
         m = memories.c
         result = await self._db.execute(
             update(memories)
-            .where(m.user_id == user_id, m.id == memory_id)
+            .where(m.user_id == user_id, m.id == memory_id, *_unchanged(if_text))
             .values(text=text, updated_at=at)
         )
         return bool(result.rowcount)
 
-    async def delete_memory(self, user_id: UserId, memory_id: UUID) -> bool:
+    async def delete_memory(
+        self, user_id: UserId, memory_id: UUID, if_text: str | None = None
+    ) -> bool:
         m = memories.c
         result = await self._db.execute(
-            delete(memories).where(m.user_id == user_id, m.id == memory_id)
+            delete(memories).where(m.user_id == user_id, m.id == memory_id, *_unchanged(if_text))
         )
         return bool(result.rowcount)
 
