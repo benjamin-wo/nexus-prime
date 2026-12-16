@@ -98,3 +98,45 @@ describe("the Stage entry", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/unreleased/stage");
   });
 });
+
+describe("prefill", () => {
+  it("fills the message box without sending and puts the cursor at the end", async () => {
+    const calls = mockApi({
+      "GET /chat/history": () => ({ lines: [], more: false, pending: null }),
+      "POST /chat": () => [{ text: "Should not send.", buttons: [] }],
+      "POST /chat/stream": () => new Response("", { status: 200 }),
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ChatDrawer prefill="About Ann: " onClose={() => {}} onChanged={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const input = (await screen.findByLabelText("Message")) as HTMLInputElement;
+    expect(input).toHaveValue("About Ann: ");
+    expect(input).toHaveFocus();
+    expect(input.selectionStart).toBe("About Ann: ".length);
+    expect(input.selectionEnd).toBe("About Ann: ".length);
+    expect(calls.some((c) => c.path === "/chat" || c.path === "/chat/stream")).toBe(false);
+  });
+
+  it("keeps a message being typed, but replaces a starter left as it was", async () => {
+    mockApi({ "GET /chat/history": () => ({ lines: [], more: false, pending: null }) });
+    const client = new QueryClient();
+    const drawer = (prefill: string, key: number) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ChatDrawer prefill={prefill} prefillKey={key} onClose={() => {}} onChanged={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(drawer("About Ann: ", 1));
+    const input = (await screen.findByLabelText("Message")) as HTMLInputElement;
+    rerender(drawer("About Ben: ", 2));
+    expect(input).toHaveValue("About Ben: ");
+    await userEvent.type(input, "he moved");
+    rerender(drawer("About me: ", 3));
+    expect(input).toHaveValue("About Ben: he moved");
+  });
+});

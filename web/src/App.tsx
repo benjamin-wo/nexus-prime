@@ -164,8 +164,8 @@ function Cockpit({ me }: { me: Me }) {
   const logout = useLogout();
   // Tells Nexus where this browser is, once per page load, without holding anything up.
   useReportTimeZone(me.user);
-  // The chat drawer, opened empty or with a question asked on Home.
-  const [chat, setChat] = useState<{ ask?: string; restoreScroll?: number } | null>(null);
+  // The chat drawer, opened empty, with a question to send, or with a prefill to edit before sending.
+  const [chat, setChat] = useState<{ ask?: string; prefill?: string; prefillKey?: number; restoreScroll?: number } | null>(null);
   // On a phone a card's Open closes the chat and goes to its page: this is where the chat was scrolled to,
   // for the bar on that page that opens it again.
   const [cameFromChat, setCameFromChat] = useState<{ scroll: number } | null>(null);
@@ -195,7 +195,7 @@ function Cockpit({ me }: { me: Me }) {
   const closeSaved = useCallback(() => setSaved(null), []);
   const closeNotice = useCallback(() => setNotice(null), []);
   const refresh = useCallback(() => {
-    for (const key of ["transactions", "summary", "ious", "budgets", "bills", "salary", "category-explanation", "email", "home", "runs", "investments", "watchlist", "stock", "plans", "plan", "wallets", "health", "view"]) void client.invalidateQueries({ queryKey: [key] });
+    for (const key of ["transactions", "summary", "ious", "budgets", "bills", "salary", "category-explanation", "email", "home", "runs", "investments", "watchlist", "stock", "plans", "plan", "wallets", "health", "memories", "view"]) void client.invalidateQueries({ queryKey: [key] });
   }, [client]);
   // After a chat reply: the pages may have changed, and in the demo the messages left have.
   const changed = useCallback(() => {
@@ -204,6 +204,10 @@ function Cockpit({ me }: { me: Me }) {
   }, [client, refresh, me.demo]);
   const editTx = useCallback((tx: Transaction) => setSheet({ editing: tx }), []);
   const closeSheet = useCallback(() => setSheet(null), []);
+  const prefillChat = useCallback(
+    (prefill: string) => setChat((open) => ({ prefill, prefillKey: (open?.prefillKey ?? 0) + 1 })),
+    [],
+  );
   const closeChat = useCallback(() => setChat(null), []);
   // Ctrl/⌘ + K opens the chat from anywhere, empty: the way in on a keyboard, whichever page is open.
   useEffect(() => {
@@ -291,7 +295,7 @@ function Cockpit({ me }: { me: Me }) {
             <Route path="/settings/costs" element={<CostsPage me={me} />} />
             <Route path="/settings/notifications" element={<NotificationsPage me={me} />} />
             {/* The rest of Settings, a section to a page: /settings/wallets, /settings/time-zone and so on. */}
-            <Route path="/settings/:slug" element={<SettingsSection me={me} />} />
+            <Route path="/settings/:slug" element={<SettingsSection me={me} onPrefillChat={prefillChat} />} />
             {/* Where pages used to live, so old links and bookmarks still work. */}
             <Route path="/accounting/plan" element={<Navigate to="/accounting/budgets" replace />} />
             <Route path="/accounting/email" element={<Navigate to="/settings/email" replace />} />
@@ -334,7 +338,7 @@ function Cockpit({ me }: { me: Me }) {
           }}
         />
       )}
-      {chat && <ChatDrawer ask={chat.ask} restoreScroll={chat.restoreScroll} onOpenView={openView} demo={me.demo} stage={me.stage_enabled} onClose={closeChat} onChanged={changed} />}
+      {chat && <ChatDrawer ask={chat.ask} prefill={chat.prefill} prefillKey={chat.prefillKey} restoreScroll={chat.restoreScroll} onOpenView={openView} demo={me.demo} stage={me.stage_enabled} onClose={closeChat} onChanged={changed} />}
       {saved && (
         <Toast
           message={savedMessage(saved.tx, saved.fresh)}

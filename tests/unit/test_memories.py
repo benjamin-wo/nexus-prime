@@ -18,7 +18,14 @@ from pydantic import ValidationError
 
 from nexus.agent import graph as graph_module
 from nexus.agent.graph import AgentDeps, AgentGraph, thread_id
-from nexus.agent.memory_writer import MemoryUpdate, MemoryWriter, _Change, is_forget_request
+from nexus.agent.memory_writer import (
+    SORT_BATCH,
+    MemorySort,
+    MemoryUpdate,
+    MemoryWriter,
+    _Change,
+    is_forget_request,
+)
 from nexus.agent.skills import SkillLibrary
 from nexus.agent.tools import ToolContext, UowFactory, build_tools, run_tool
 from nexus.agent.tools import memories as memory_tools
@@ -26,7 +33,15 @@ from nexus.application import memory as memory_cases
 from nexus.application.ports import UnitOfWork
 from nexus.domain.errors import Conflict, InvalidInput, NotFound
 from nexus.domain.ledger import Role, User, UserId
-from nexus.domain.memory import MAX_MEMORIES, Memory, MemoryKind
+from nexus.domain.memory import (
+    MAX_MEMORIES,
+    Memory,
+    MemoryKind,
+    Subject,
+    SubjectKind,
+    clean_subjects,
+    subjects_to_json,
+)
 from nexus.domain.voice import VoiceSettings
 from nexus.evals.cases import CASES
 from nexus.evals.memory_cases import MEMORY_CASES
@@ -69,13 +84,30 @@ class FakeMemoryRepo:
         self.rows.append(memory)
 
     async def update_memory(
-        self, user_id: UserId, memory_id: UUID, text: str, at: datetime, if_text: str | None = None
+        self,
+        user_id: UserId,
+        memory_id: UUID,
+        text: str,
+        at: datetime,
+        subjects: tuple[Subject, ...] | None = None,
+        if_text: str | None = None,
     ) -> bool:
         for i, m in enumerate(self.rows):
             if m.user_id == user_id and m.id == memory_id and if_text in (None, m.text):
-                self.rows[i] = replace(m, text=text, updated_at=at)
+                self.rows[i] = replace(m, text=text, updated_at=at, subjects=subjects)
                 return True
         return False
+
+    async def set_subjects(
+        self, user_id: UserId, updates: dict[UUID, tuple[str, tuple[Subject, ...]]]
+    ) -> int:
+        changed = 0
+        for i, m in enumerate(self.rows):
+            seen = updates.get(m.id)
+            if m.user_id == user_id and seen and m.subjects is None and seen[0] == m.text:
+                self.rows[i] = replace(m, subjects=seen[1])
+                changed += 1
+        return changed
 
     async def delete_memory(
         self, user_id: UserId, memory_id: UUID, if_text: str | None = None
@@ -139,8 +171,9 @@ def mem(
     kind: MemoryKind = MemoryKind.FACT,
     happened_on: date | None = None,
     updated_at: datetime = NOW,
+    subjects: tuple[Subject, ...] | None = None,
 ) -> Memory:
-    return Memory(uuid4(), user_id, kind, text, happened_on, updated_at, updated_at)
+    return Memory(uuid4(), user_id, kind, text, happened_on, updated_at, updated_at, subjects)
 
 
 def ctx_for(rows: list[Memory], user: User = ALICE, batch: UUID | None = None) -> ToolContext:
@@ -150,19 +183,22 @@ def ctx_for(rows: list[Memory], user: User = ALICE, batch: UUID | None = None) -
 class FakeWriterModel:
     """Stands in for the memory writer model: returns scripted updates and records prompts."""
 
-    def __init__(self, *updates: dict[str, Any]) -> None:
+    def __init__(self, *updates: dict[str, Any] | Exception) -> None:
         self.updates = list(updates)
         self.seen: list[list[BaseMessage]] = []
 
     def with_structured_output(self, schema: Any, include_raw: bool = False) -> Any:
         async def reply(messages: list[BaseMessage]) -> dict[str, Any]:
             self.seen.append(messages)
-            update = MemoryUpdate.model_validate(self.updates.pop(0) if self.updates else {})
+            nxt = self.updates.pop(0) if self.updates else {}
+            if isinstance(nxt, Exception):
+                raise nxt
+            parsed = schema.model_validate(nxt)
             raw = AIMessage(
                 content="",
                 usage_metadata={"input_tokens": 50, "output_tokens": 5, "total_tokens": 55},
             )
-            return {"raw": raw, "parsed": update, "parsing_error": None}
+            return {"raw": raw, "parsed": parsed, "parsing_error": None}
 
         return RunnableLambda(reply)
 
@@ -588,6 +624,231 @@ async def test_a_memory_the_user_was_never_shown_is_not_changed() -> None:
         assert "wasn't confirmed" in (await run_tool(spec, ctx, args)).text
     async with ctx.uow() as tx:
         assert [m.text for m in await tx.memory.list_memories(ALICE.id)] == ["Ann works at DBS"]
+
+
+# --- subjects: domain validation, writer, backfill sort, and API -----------------------------
+
+
+def test_clean_subjects_validates_drops_bad_entries_dedupes_and_caps() -> None:
+    assert clean_subjects(None) is None
+    assert clean_subjects([]) == ()
+    assert clean_subjects("not a list") == ()
+    assert subjects_to_json(None) is None
+    assert subjects_to_json(()) == []
+
+    cleaned = clean_subjects(
+        [
+            {"name": "  Ann  ", "kind": "person"},
+            {"name": "ann", "kind": "person"},  # duplicate (case-insensitive)
+            {"name": "", "kind": "person"},  # empty
+            {"name": "   ", "kind": "place"},  # blank
+            {"name": "x" * 41, "kind": "place"},  # over 40 chars
+            {"name": "DBS", "kind": "company"},  # invalid kind
+            {"name": 123, "kind": "person"},  # non-string name
+            "junk",  # not a mapping
+            {"name": "Kyoto 2026", "kind": "trip"},
+            {"name": "Travel", "kind": "habit"},
+            {"name": "Singapore", "kind": "place"},  # 4th valid entry: capped at 3
+        ]
+    )
+    assert cleaned == (
+        Subject("Ann", SubjectKind.PERSON),
+        Subject("Kyoto 2026", SubjectKind.TRIP),
+        Subject("Travel", SubjectKind.HABIT),
+    )
+    assert subjects_to_json(cleaned) == [
+        {"name": "Ann", "kind": "person"},
+        {"name": "Kyoto 2026", "kind": "trip"},
+        {"name": "Travel", "kind": "habit"},
+    ]
+
+
+async def test_writer_returns_subjects_on_add_and_update_and_lists_known_names() -> None:
+    known_mem = mem(
+        "Ann is the user's sister.",
+        subjects=(Subject("Ann", SubjectKind.PERSON),),
+    )
+    extra = [
+        mem(
+            f"Fact {i}",
+            updated_at=NOW - timedelta(minutes=i + 1),
+            subjects=(Subject(f"Topic {i}", SubjectKind.PLACE),),
+        )
+        for i in range(45)
+    ]
+    rows = [known_mem, *extra]
+    model = FakeWriterModel(
+        {
+            "changes": [
+                {
+                    "action": "add",
+                    "kind": "preference",
+                    "text": "Likes window seats.",
+                    "subjects": [{"name": "Travel", "kind": "habit"}],
+                },
+                {
+                    "action": "update",
+                    "number": 1,
+                    "text": "Ann is the user's older sister.",
+                    "subjects": [{"name": "Ann", "kind": "person"}],
+                },
+            ]
+        }
+    )
+    writer = MemoryWriter(cast(Any, model))
+    changed = await writer.remember(
+        make_uow(rows), ALICE, ["Ann is older; I like window seats"], NOW
+    )
+    assert changed == 2
+
+    system_text = str(model.seen[0][0].content)
+    assert "Ann (person)" in system_text
+    assert "The user is never a subject" in system_text
+    # Known subjects in the prompt are capped at 40.
+    assert "Topic 38 (place)" in system_text
+    assert "Topic 40 (place)" not in system_text
+
+    by_text = {m.text: m for m in rows}
+    assert by_text["Likes window seats."].subjects == (Subject("Travel", SubjectKind.HABIT),)
+    assert by_text["Ann is the user's older sister."].subjects == (
+        Subject("Ann", SubjectKind.PERSON),
+    )
+
+
+async def test_sort_unsorted_sorts_up_to_40_once_without_touching_metadata() -> None:
+    already = mem(
+        "Ann is the user's sister.",
+        updated_at=NOW - timedelta(days=5),
+        subjects=(Subject("Ann", SubjectKind.PERSON),),
+    )
+    old_fact = mem("Ann works at DBS.", updated_at=NOW - timedelta(days=3))
+    old_ep = mem(
+        "Grab ride was for work.",
+        kind=MemoryKind.EPISODE,
+        happened_on=date(2026, 9, 27),
+        updated_at=NOW - timedelta(days=2),
+    )
+    extra_unsorted = [
+        mem(f"Old note {i}", updated_at=NOW - timedelta(days=10, minutes=i))
+        for i in range(SORT_BATCH)
+    ]
+    rows = [already, old_fact, old_ep, *extra_unsorted]
+    model = FakeWriterModel(
+        {
+            "items": [
+                {"number": 1, "subjects": []},
+                {"number": 2, "subjects": [{"name": "Ann", "kind": "person"}]},
+                *({"number": n, "subjects": []} for n in range(3, SORT_BATCH + 1)),
+            ]
+        }
+    )
+    writer = MemoryWriter(cast(Any, model))
+
+    saved = await writer.sort_unsorted(make_uow(rows), ALICE)
+    assert saved == SORT_BATCH
+    assert len(model.seen) == 1
+    assert "Ann (person)" in str(model.seen[0][0].content)
+    # Metadata untouched: text, kind, happened_on and updated_at stay identical.
+    ep_after = next(m for m in rows if m.id == old_ep.id)
+    assert ep_after.subjects == ()
+    assert (ep_after.text, ep_after.kind, ep_after.happened_on, ep_after.updated_at) == (
+        old_ep.text,
+        old_ep.kind,
+        old_ep.happened_on,
+        old_ep.updated_at,
+    )
+    fact_after = next(m for m in rows if m.id == old_fact.id)
+    assert fact_after.subjects == (Subject("Ann", SubjectKind.PERSON),)
+    assert fact_after.updated_at == old_fact.updated_at
+
+    # What a reply leaves out stays unsorted, and isn't asked about again on the next message.
+    partial = FakeWriterModel({"items": [{"number": 1, "subjects": []}]})
+    resting = MemoryWriter(cast(Any, partial))
+    assert await resting.sort_unsorted(make_uow(rows), ALICE) == 1
+    assert await resting.sort_unsorted(make_uow(rows), ALICE) == 0
+    assert (len(partial.seen), sum(m.subjects is None for m in rows)) == (1, 1)
+
+    # The last one is sorted on a later pass, then there is nothing left to ask.
+    model2 = FakeWriterModel({"items": [{"number": 1, "subjects": []}]})
+    writer2 = MemoryWriter(cast(Any, model2))
+    assert await writer2.sort_unsorted(make_uow(rows), ALICE) == 1
+    assert len(model2.seen) == 1
+    assert await writer2.sort_unsorted(make_uow(rows), ALICE) == 0
+    assert len(model2.seen) == 1
+
+
+async def test_sort_unsorted_failure_is_logged_and_does_not_fail_job(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from nexus.jobs.handlers import MEMORY_UPDATE, build_handlers
+
+    old = mem("Ann works at DBS.")
+    rows = [old]
+    model = FakeWriterModel({"changes": []}, RuntimeError("provider down"))
+    writer = MemoryWriter(cast(Any, model))
+    handlers = build_handlers(
+        make_uow(rows),
+        cast(Any, None),
+        cast(Any, None),
+        memory=writer,
+        clock=lambda: NOW,
+    )
+    with caplog.at_level("WARNING"):
+        result = await handlers[MEMORY_UPDATE]({"user_id": str(ALICE_ID), "messages": ["hello"]})
+    assert result is None
+    assert rows[0].subjects is None
+    assert "sorting old memories failed" in caplog.text
+    assert MemorySort.model_fields["items"] is not None
+
+
+async def test_correct_if_unchanged_clears_subjects_for_resorting() -> None:
+    dbs = mem("Ann works at DBS", subjects=(Subject("Ann", SubjectKind.PERSON),))
+    rows = [dbs]
+    updated = await memory_cases.correct_if_unchanged(
+        cast(UnitOfWork, FakeUow(rows)),
+        ALICE_ID,
+        dbs.id,
+        "Ann works at OCBC",
+        expected_text="Ann works at DBS",
+        now=NOW + timedelta(minutes=1),
+    )
+    assert updated.subjects is None
+    assert rows[0].subjects is None
+
+
+async def test_memories_api_returns_subjects_and_has_no_single_delete() -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from nexus.channels.web import money_api
+    from nexus.channels.web.security import Authed, authenticated, runtime
+
+    ann = mem("Ann is my sister", subjects=(Subject("Ann", SubjectKind.PERSON),))
+    unsorted = mem("Likes coffee", subjects=None)
+    general = mem("Lives in Singapore", subjects=())
+    rows = [ann, unsorted, general]
+
+    class _Web:
+        def uow(self) -> Any:
+            return FakeUow(rows)
+
+    app = FastAPI()
+    app.include_router(money_api.router)
+    app.dependency_overrides[authenticated] = lambda: Authed(ALICE, cast(Any, None), "tok")
+    app.dependency_overrides[runtime] = lambda: _Web()
+
+    client = TestClient(app)
+    listed = client.get("/api/memories")
+    assert listed.status_code == 200
+    by_text = {m["text"]: m for m in listed.json()}
+    assert by_text["Ann is my sister"]["subjects"] == [{"name": "Ann", "kind": "person"}]
+    assert by_text["Likes coffee"]["subjects"] is None
+    assert by_text["Lives in Singapore"]["subjects"] == []
+
+    # Per-memory DELETE route is gone; DELETE /api/memories stays.
+    assert client.delete(f"/api/memories/{ann.id}").status_code == 404
+    assert client.delete("/api/memories").status_code == 204
+    assert client.get("/api/memories").json() == []
 
 
 async def test_a_forget_request_that_also_states_a_fact_keeps_the_fact() -> None:

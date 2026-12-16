@@ -59,7 +59,7 @@ from nexus.domain.ledger import (
     ZoneSource,
 )
 from nexus.domain.market import Bar, Quote
-from nexus.domain.memory import Memory, MemoryKind
+from nexus.domain.memory import Memory, MemoryKind, Subject
 from nexus.domain.money import Money
 from nexus.domain.news import EarningsDate, NewsItem
 from nexus.domain.notifications import Notification, NotificationSettings, Status
@@ -698,10 +698,7 @@ class ReceiptStore(Protocol):
     """Private object storage for receipt files."""
 
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
-    async def get(self, key: str) -> bytes:
-        """The file's bytes. Raises if the key is missing."""
-        ...
-
+    async def get(self, key: str) -> bytes: ...  # raises if the key is missing
     async def delete(self, key: str) -> None: ...
     def download_url(self, key: str, *, filename: str, expires: timedelta) -> str:
         """A link that works for ``expires``, for someone already authorised."""
@@ -723,8 +720,7 @@ class SpeechError(Exception):
 
 
 class SpeechToText(Protocol):
-    """Turns a voice note into text. ``audio_format`` is ogg, webm, m4a, aac or mp3.
-    ``names`` are people the user talks about, to help spell them."""
+    """Voice note to text (ogg, webm, m4a, aac or mp3); ``names`` help spell people."""
 
     async def transcribe(
         self, audio: bytes, audio_format: str, names: Sequence[str] = ()
@@ -732,8 +728,9 @@ class SpeechToText(Protocol):
 
 
 class MemoryRepository(Protocol):
-    """What Nexus remembers. Every call is scoped to one user. ``if_text``: only while the
-    memory still says that (what the user confirmed)."""
+    """What Nexus remembers, each call for one user. ``if_text``: only while the memory says
+    that. ``set_subjects`` saves subjects (by id, with the text they were sorted from) only
+    while unsorted and unchanged, and touches nothing else."""
 
     async def list_memories(
         self, user_id: UserId, kinds: tuple[MemoryKind, ...] | None = None, limit: int = 500
@@ -743,27 +740,29 @@ class MemoryRepository(Protocol):
     ) -> list[Memory]: ...
     async def insert_memory(self, memory: Memory) -> None: ...
     async def update_memory(
-        self, user_id: UserId, memory_id: UUID, text: str, at: datetime, if_text: str | None = None
+        self,
+        user_id: UserId,
+        memory_id: UUID,
+        text: str,
+        at: datetime,
+        subjects: tuple[Subject, ...] | None = None,
+        if_text: str | None = None,
     ) -> bool: ...
+    async def set_subjects(
+        self, user_id: UserId, updates: dict[UUID, tuple[str, tuple[Subject, ...]]]
+    ) -> int: ...
     async def delete_memory(
         self, user_id: UserId, memory_id: UUID, if_text: str | None = None
     ) -> bool: ...
     async def prune_memories(self, user_id: UserId, keep: int) -> int: ...
-    async def add_chat(self, lines: list[ChatLine], keep: int) -> None:
-        """Add lines to the user's chat, keeping their newest ``keep``."""
-        ...
-
-    async def chat(self, user_id: UserId, limit: int, before: int | None = None) -> list[ChatLine]:
-        """The newest ``limit`` lines (with ids below ``before``), oldest first."""
-        ...
-
-    async def get_voice(self, user_id: UserId, *, for_update: bool = False) -> VoiceSettings:
-        """How the user wants Nexus to talk, or the default voice if they never chose."""
-        ...
-
-    async def save_voice(self, user_id: UserId, settings: VoiceSettings, now: datetime) -> None:
-        """Insert or replace the user's voice."""
-        ...
+    async def add_chat(self, lines: list[ChatLine], keep: int) -> None: ...  # keeps newest keep
+    async def chat(
+        self, user_id: UserId, limit: int, before: int | None = None
+    ) -> list[ChatLine]: ...  # oldest first
+    async def get_voice(self, user_id: UserId, *, for_update: bool = False) -> VoiceSettings: ...
+    async def save_voice(  # inserts or replaces
+        self, user_id: UserId, settings: VoiceSettings, now: datetime
+    ) -> None: ...
 
 
 class StatementRepository(Protocol):

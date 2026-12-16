@@ -50,7 +50,6 @@ PUT /api/category-rules
 POST /api/category-rules/accept
 DELETE /api/category-rules/{rule_id}
 GET /api/memories
-DELETE /api/memories/{memory_id}
 DELETE /api/memories
 GET /api/transactions/{transaction_id}/category-explanation
 GET /api/ious

@@ -1798,19 +1798,6 @@
  },
  {
   "methods": [
-   "DELETE"
-  ],
-  "path": "/api/memories/{memory_id}",
-  "endpoint": "forget_memory",
-  "dependencies": [
-   "authenticated",
-   "runtime"
-  ],
-  "response_model": null,
-  "status_code": 204
- },
- {
-  "methods": [
    "POST"
   ],
   "path": "/api/moves",

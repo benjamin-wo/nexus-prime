@@ -98,12 +98,16 @@ export type CategoryRule = {
   explanation: string;
 };
 
+export type MemorySubjectKind = "person" | "place" | "trip" | "habit";
+export type MemorySubject = { name: string; kind: MemorySubjectKind };
+
 export type Memory = {
   id: string;
   kind: "fact" | "preference" | "episode";
   text: string;
   happened_on: string | null;
   updated_at: string;
+  subjects?: MemorySubject[] | null;
 };
 
 export type ImportLayout = {
