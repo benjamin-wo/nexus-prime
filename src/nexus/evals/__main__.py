@@ -49,6 +49,7 @@ from nexus.evals import stage_cases, stage_run
 from nexus.evals.cases import CASES, Case
 from nexus.evals.compare import main as compare_main
 from nexus.evals.live_web import live_lookup, live_settings
+from nexus.evals.memory_cases import MEMORY_CASES
 from nexus.evals.runner import CaseResult, Pricing, Summary, TurnLog, run_cases
 from nexus.evals.view_cases import LABELS, VIEW_CASES, expected_views
 from nexus.infra.db.engine import make_engine
@@ -157,7 +158,7 @@ def _results_json(summary: Summary) -> str:
 def _pick(ids: list[str], areas: list[str]) -> list[Case]:
     cases = [
         c
-        for c in (*CASES, *VIEW_CASES)
+        for c in (*CASES, *MEMORY_CASES, *VIEW_CASES)
         if (not ids or any(c.id.startswith(i) for i in ids)) and (not areas or c.area in areas)
     ]
     if not cases:
@@ -228,7 +229,7 @@ async def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["compare"]:
         return compare_main(argv[1:])
-    areas = sorted({c.area for c in (*CASES, *VIEW_CASES)} | {STAGE_AREA})
+    areas = sorted({c.area for c in (*CASES, *MEMORY_CASES, *VIEW_CASES)} | {STAGE_AREA})
     parser = argparse.ArgumentParser(
         prog="python -m nexus.evals",
         description=__doc__,

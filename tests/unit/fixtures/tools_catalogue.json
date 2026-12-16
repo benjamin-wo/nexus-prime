@@ -6477,6 +6477,93 @@
       "confirms": false
     },
     {
+      "name": "find_memories",
+      "description": "Search all of the user's stored memories (facts, preferences, episodes) by name or words. Call for 'what do you remember about ...' or before forgetting/correcting when unsure what's stored. Read-only.",
+      "schema": {
+        "type": "function",
+        "function": {
+          "name": "find_memories",
+          "description": "Search all of the user's stored memories (facts, preferences, episodes) by name or words. Call for 'what do you remember about ...' or before forgetting/correcting when unsure what's stored. Read-only.",
+          "parameters": {
+            "properties": {
+              "query": {
+                "description": "Words, a name, or part of what to look for; empty for the latest",
+                "type": "string"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "fact",
+                      "preference",
+                      "episode"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Only this kind; omit to search all"
+              }
+            },
+            "required": [
+              "query"
+            ],
+            "type": "object"
+          }
+        }
+      },
+      "exposed": true,
+      "confirms": false
+    },
+    {
+      "name": "change_memory",
+      "description": "Forget or correct one stored memory (asks the user to confirm). Call for 'forget that ...' or corrections like 'that's wrong, Ann is my cousin'. Never say a memory is forgotten or changed unless this tool said so. For 'forget everything', don't call this: point to Settings > What Nexus remembers > Forget everything.",
+      "schema": {
+        "type": "function",
+        "function": {
+          "name": "change_memory",
+          "description": "Forget or correct one stored memory (asks the user to confirm). Call for 'forget that ...' or corrections like 'that's wrong, Ann is my cousin'. Never say a memory is forgotten or changed unless this tool said so. For 'forget everything', don't call this: point to Settings > What Nexus remembers > Forget everything.",
+          "parameters": {
+            "properties": {
+              "memory": {
+                "description": "A memory id from find_memories, or words that identify one memory",
+                "type": "string"
+              },
+              "action": {
+                "enum": [
+                  "forget",
+                  "correct"
+                ],
+                "type": "string"
+              },
+              "new_text": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The corrected text, short and third-person; required when action is 'correct'"
+              }
+            },
+            "required": [
+              "memory",
+              "action"
+            ],
+            "type": "object"
+          }
+        }
+      },
+      "exposed": true,
+      "confirms": true
+    },
+    {
       "name": "load_skill",
       "description": "Read the full instructions for a skill by name.",
       "schema": {
@@ -6605,6 +6692,7 @@
     "find_exercise",
     "find_ideas",
     "find_likely_moves",
+    "find_memories",
     "find_places",
     "find_transactions",
     "food_today",
@@ -6780,6 +6868,8 @@
     "remove_pay_schedule",
     "remove_budget",
     "show_voice",
+    "find_memories",
+    "change_memory",
     "load_skill",
     "log_receipt_expense"
   ]
