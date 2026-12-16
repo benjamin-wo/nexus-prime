@@ -453,11 +453,15 @@ export function ChatDrawer({
   }, [ask]);
 
   // Prefill puts starter text in the box without sending, with the cursor at the end.
+  // A message already being typed is kept: the starter text goes in only over an empty box or an
+  // earlier starter left as it was.
   const cursorToEnd = useRef(Boolean(prefill));
+  const lastPrefill = useRef(prefill ?? "");
   useEffect(() => {
     if (prefill === undefined) return;
     cursorToEnd.current = true;
-    setDraft(prefill);
+    setDraft((typed) => (typed.trim() === "" || typed === lastPrefill.current ? prefill : typed));
+    lastPrefill.current = prefill;
   }, [prefill, prefillKey]);
   useEffect(() => {
     if (!cursorToEnd.current) return;

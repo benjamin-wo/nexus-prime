@@ -245,9 +245,33 @@ async def test_a_corrected_memory_is_sorted_again(uow: UowFactory, alice: UserId
     )
     [memory] = await memory_cases.list_memories(uow(), alice)
     assert memory.subjects is None
+    async with uow() as db:  # sorted from the old text while it was corrected: not saved
+        none = (Subject("Ann", SubjectKind.PERSON),)
+        assert await db.memory.set_subjects(alice, {memory.id: ("Ann works at DBS", none)}) == 0
     assert await writer.sort_unsorted(uow, user) == 1
     [memory] = await memory_cases.list_memories(uow(), alice)
     assert (memory.text, memory.subjects) == (
         "Ben works at DBS",
         (Subject("Ben", SubjectKind.PERSON),),
     )
+
+
+async def test_forget_and_correct_change_only_the_text_the_user_confirmed(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await memory_cases.apply_changes(
+        uow(),
+        await user_of(uow, alice),
+        [MemoryChange(Action.ADD, MemoryKind.FACT, "Ann works at DBS")],
+        now=NOW,
+    )
+    [memory] = await memory_cases.list_memories(uow(), alice)
+    async with uow() as db:  # what a change between the check and the write looks like
+        assert not await db.memory.delete_memory(alice, memory.id, if_text="Ann works at OCBC")
+        assert not await db.memory.update_memory(alice, memory.id, "x", NOW, if_text="Ann at OCBC")
+        assert await db.memory.update_memory(
+            alice, memory.id, "Ann works at UOB", NOW, if_text=memory.text
+        )
+        await db.commit()
+    [memory] = await memory_cases.list_memories(uow(), alice)
+    assert memory.text == "Ann works at UOB"

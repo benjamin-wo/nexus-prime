@@ -90,24 +90,30 @@ class FakeMemoryRepo:
         text: str,
         at: datetime,
         subjects: tuple[Subject, ...] | None = None,
+        if_text: str | None = None,
     ) -> bool:
         for i, m in enumerate(self.rows):
-            if m.user_id == user_id and m.id == memory_id:
+            if m.user_id == user_id and m.id == memory_id and if_text in (None, m.text):
                 self.rows[i] = replace(m, text=text, updated_at=at, subjects=subjects)
                 return True
         return False
 
-    async def set_subjects(self, user_id: UserId, updates: dict[UUID, tuple[Subject, ...]]) -> int:
+    async def set_subjects(
+        self, user_id: UserId, updates: dict[UUID, tuple[str, tuple[Subject, ...]]]
+    ) -> int:
         changed = 0
         for i, m in enumerate(self.rows):
-            if m.user_id == user_id and m.id in updates and m.subjects is None:
-                self.rows[i] = replace(m, subjects=updates[m.id])
+            seen = updates.get(m.id)
+            if m.user_id == user_id and seen and m.subjects is None and seen[0] == m.text:
+                self.rows[i] = replace(m, subjects=seen[1])
                 changed += 1
         return changed
 
-    async def delete_memory(self, user_id: UserId, memory_id: UUID) -> bool:
+    async def delete_memory(
+        self, user_id: UserId, memory_id: UUID, if_text: str | None = None
+    ) -> bool:
         for i, m in enumerate(self.rows):
-            if m.user_id == user_id and m.id == memory_id:
+            if m.user_id == user_id and m.id == memory_id and if_text in (None, m.text):
                 self.rows.pop(i)
                 return True
         return False

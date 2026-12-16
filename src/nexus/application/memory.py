@@ -361,8 +361,8 @@ async def forget_if_unchanged(
             raise NotFound("that memory is already gone")
         if current.text != expected_text:
             raise Conflict("that memory changed since you confirmed")
-        if not await uow.memory.delete_memory(actor, memory_id):
-            raise NotFound("that memory is already gone")
+        if not await uow.memory.delete_memory(actor, memory_id, if_text=expected_text):
+            raise Conflict("that memory changed since you confirmed")
         await uow.commit()
         return current
 
@@ -391,7 +391,9 @@ async def correct_if_unchanged(
             raise NotFound("that memory is already gone")
         if current.text != expected_text:
             raise Conflict("that memory changed since you confirmed")
-        if not await uow.memory.update_memory(actor, memory_id, cleaned, now, subjects=None):
-            raise NotFound("that memory is already gone")
+        if not await uow.memory.update_memory(
+            actor, memory_id, cleaned, now, subjects=None, if_text=expected_text
+        ):
+            raise Conflict("that memory changed since you confirmed")
         await uow.commit()
         return replace(current, text=cleaned, updated_at=now, subjects=None)

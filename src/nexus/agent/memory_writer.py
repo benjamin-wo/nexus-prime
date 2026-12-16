@@ -345,10 +345,11 @@ class MemoryWriter:
             sorted_batch = (
                 parsed if isinstance(parsed, MemorySort) else MemorySort.model_validate(parsed)
             )
-            updates: dict[UUID, tuple[Subject, ...]] = {}
+            updates: dict[UUID, tuple[str, tuple[Subject, ...]]] = {}
             for item in sorted_batch.items:
                 if 1 <= item.number <= len(unsorted):
-                    updates[unsorted[item.number - 1].id] = _clean_model_subjects(item.subjects)
+                    seen = unsorted[item.number - 1]
+                    updates[seen.id] = (seen.text, _clean_model_subjects(item.subjects))
             async with uow() as db:
                 saved = await db.memory.set_subjects(user.id, updates)
                 await db.commit()
