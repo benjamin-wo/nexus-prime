@@ -291,4 +291,12 @@ describe("what Nexus remembers", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText(/we split dinners 50\/50/)).toBeInTheDocument();
   });
+
+  it("gives storable examples when nothing is remembered yet", async () => {
+    mockApi({ "GET /memories": () => [] });
+    renderWithProviders(<MemorySection />);
+    const empty = await screen.findByText(/we split dinners 50\/50/);
+    expect(empty).toBeInTheDocument();
+    expect(screen.queryByText(/keep replies short/i)).toBeNull();
+  });
 });
