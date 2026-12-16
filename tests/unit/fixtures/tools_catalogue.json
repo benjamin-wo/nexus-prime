@@ -2767,6 +2767,18 @@
                 ],
                 "default": null
               },
+              "paid_with": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Only spending the card or wallet paid, as named ('citi', 'cash', last 4 digits); 'none': no card noted. Out only; as charged, splits not netted"
+              },
               "min_amount": {
                 "anyOf": [
                   {
@@ -2826,7 +2838,8 @@
                       "day",
                       "week",
                       "month",
-                      "weekday"
+                      "weekday",
+                      "card"
                     ],
                     "type": "string"
                   },

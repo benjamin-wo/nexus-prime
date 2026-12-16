@@ -54,7 +54,8 @@ ID_PREFIXES = ("usda:", "sgfoodid:", "custom:")
 type UowFactory = Callable[[], UnitOfWork]
 AI_OFF = (
     "Error: AI access to health data is off, so I can't read your logs. To turn it on, "
-    "open Health, then Privacy, and switch on AI processing."
+    "open Settings, then Health data, and switch on the one that lets Nexus's AI provider "
+    "read your health logs."
 )
 
 

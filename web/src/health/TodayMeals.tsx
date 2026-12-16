@@ -23,6 +23,12 @@ function figures(m: Meal): string | undefined {
   return line || undefined;
 }
 
+/** The row's accessible name: the visible text, then the action (a label alone would hide what the row says). */
+function rowLabel(m: Meal): string {
+  const text = [`${slotLabel(m.meal)} · ${foodsLine(m)}`, figures(m)].filter(Boolean).join(", ");
+  return `${text}. Open ${slotLabel(m.meal)}`;
+}
+
 /** Meals today, the day's line, and the edit sheet (opened by a tap or by `?meal=<id>`). Delete has Undo. */
 export function TodayMeals() {
   const client = useQueryClient();
@@ -85,7 +91,7 @@ export function TodayMeals() {
           <>
             <RowList aria-label="Meals today">
               {d.meals.map((m) => (
-                <Row key={m.id} title={`${slotLabel(m.meal)} · ${foodsLine(m)}`} sub={figures(m)} label={`Open ${slotLabel(m.meal)}`} onClick={() => setSheet(m)} />
+                <Row key={m.id} title={`${slotLabel(m.meal)} · ${foodsLine(m)}`} sub={figures(m)} label={rowLabel(m)} onClick={() => setSheet(m)} />
               ))}
             </RowList>
             <TodayDayLine day={d} />

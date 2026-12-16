@@ -329,6 +329,7 @@ async def test_undo_forgets_a_new_dish_whose_name_was_another_dishs_alias(
         "chicken rice",
         "hainanese rice",
     ]
+    assert [d.aliases for d in await dishes.list_dishes(uow(), alice)] == [(), ("chicken rice",)]
     agent = build(uow, scripted())
     only(await agent.press(alice, fixed.buttons[0][0][1]))
     (left,) = await dishes.list_dishes(uow(), alice)
@@ -359,3 +360,13 @@ async def test_putting_a_dish_back_checks_its_figures_and_keeps_a_newer_one(
         await dishes.restore_dish(uow(), alice, dish("250", "10", "30", "10"))
     (kept,) = await dishes.list_dishes(uow(), alice)
     assert kept.per_100g.kcal == D(2)
+
+
+async def test_a_weight_that_makes_one_food_impossibly_big_is_refused(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await agree(uow, alice)
+    await run_ctx(uow, alice, "log_food", foods=[CHICKEN_RICE])
+    refused = await run_ctx(uow, alice, "correct_food", grams="3500")  # ten plates
+    assert refused.error is not None and "check the grams" in refused.text
+    assert (await today(uow, alice))[0].items[0].grams == D(350)

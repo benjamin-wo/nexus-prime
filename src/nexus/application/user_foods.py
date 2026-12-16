@@ -23,6 +23,7 @@ from nexus.application.ports import UnitOfWork
 from nexus.domain.errors import Conflict, InvalidInput, NotFound
 from nexus.domain.ledger import UserId
 from nexus.domain.nutrition import (
+    AI_MAX_KCAL,
     AI_UNKNOWN_GRAMS,
     SOURCE_USER,
     Cooking,
@@ -102,8 +103,10 @@ async def remember(
     if not key or grams <= AI_UNKNOWN_GRAMS:
         return None
     have = await uow.food.find_user_food(user_id, key)
+    if have is not None and have.name != key:
+        have = None  # another dish that has this name as an alias: it keeps its aliases
     dish = UserFood(
-        have.id if have and have.name == key else uuid4(),
+        have.id if have else uuid4(),
         user_id,
         key,
         have.aliases if have else (),
@@ -315,6 +318,8 @@ async def correct_item(
                     "give the calories as well"
                 )
             nutrients = old.nutrients.scaled(new_grams / old.grams).quantized()
+            if nutrients.kcal > max(AI_MAX_KCAL, old.nutrients.kcal):
+                raise InvalidInput("that weight makes it too much for one food: check the grams")
         label = old.label if new_grams == old.grams else f"{new_grams.normalize():f} g"
         new = replace(
             make_estimated_item(
