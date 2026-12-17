@@ -54,6 +54,7 @@ LIVE_ADR0005_KINDS = {
     ViewKind.BUDGETS,
     ViewKind.SPENDING,
     ViewKind.TRIP_BUDGET,
+    ViewKind.TRIP_PLAN,
     ViewKind.TRIPS,
     ViewKind.PORTFOLIO,
     ViewKind.TODAY,

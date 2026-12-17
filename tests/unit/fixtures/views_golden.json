@@ -9,6 +9,7 @@
     "health.workout",
     "invest.portfolio",
     "travel.trip_budget",
+    "travel.trip_plan",
     "travel.trips"
   ],
   "non_surfacing": [
@@ -125,7 +126,7 @@
     "what_moved_today",
     "workout_history"
   ],
-  "present_rule": "- The web app can show a view of the user's data (a card) under your reply. Call present when the user asks about something a view shows (their month, budgets, spending, a trip's money, portfolio, today's food and workout, weight trend, a workout or records): call the tool that answers first, then present. At most 3 views a turn, one of them the focus (focus true, the one that answers); any others get focus false. Present only the views that answer what was asked, never a neighbour of them: a trip's budget is travel.trip_budget, not also the trips list (travel.trips is only for 'show my trips'); what they ate today is health.today, not also the workout. Default to one view: add a second only when they asked about two different things (money and food in one message is two; a question about weight or food alone gets no money view, nor the reverse). Never present for a write (logging, setting a budget, deleting) or for small talk, thanks or a question about what you can do. The card carries its own figures: say only the figures a tool gave you, never ones from present.\n",
+  "present_rule": "- The web app can show a view of the user's data (a card) under your reply. Call present when the user asks about something a view shows (their month, budgets, spending, a trip's money, a trip's plans, portfolio, today's food and workout, weight trend, a workout or records): call the tool that answers first, then present. At most 3 views a turn, one of them the focus (focus true, the one that answers); any others get focus false. Present only the views that answer what was asked, never a neighbour of them: a trip's budget is travel.trip_budget, not also the trips list (travel.trips is only for 'show my trips'); a trip's plans or itinerary is travel.trip_plan and its money is travel.trip_budget, never both unless both were asked; what they ate today is health.today, not also the workout. Default to one view: add a second only when they asked about two different things (money and food in one message is two; a question about weight or food alone gets no money view, nor the reverse). Never present for a write (logging, setting a budget, deleting) or for small talk, thanks or a question about what you can do. The card carries its own figures: say only the figures a tool gave you, never ones from present.\n",
   "present_tool": {
     "args_schema": {
       "properties": {
@@ -153,10 +154,10 @@
       "title": "PresentArgs",
       "type": "object"
     },
-    "description": "Put a view of the user's data on their screen as a card under your reply. Read-only: it never changes anything and carries its own figures, so call the tool that answers first and quote only what it gave you. Never for a write or for small talk. An unknown view or bad params come back as an error: fix them. Views: finance.month_outlook (month, adjustments): The month at a glance: money in and out so far, the bills and pay still to come, and what should be left at the end. Use it for how a month is going.; finance.budgets (month): Each budget for a month with what is spent against it. Use it for how the user's budgets stand.; finance.spending (month, category_id): Where the money went in a month, by category. Use it for questions about spending patterns and what was spent on something.; travel.trip_budget (trip_id): One trip's money: its budget, what is spent and booked, and what is left. Use it for how a trip's spending is going.; travel.trips (no params): The list of the user's trips.; invest.portfolio (no params): The user's stock holdings with value and gain or loss. Use it for how the portfolio is doing.; health.today (day): The user's day in Health: what they ate and the workout of the day. Use it after a meal is logged and for what they ate today.; health.weight_trend (no params): The user's weight trend over time. Use it for 'how is my weight going' and after a weigh-in. Wellness only: it shows the trend, never what it means.; health.workout (state, suggestion_id): A workout: the one Prime suggested for today, or the one open now. Use it for 'what should I train', today's routine and while sets are being logged.; health.records (exercise): The user's best lifts: heaviest weight, estimated one-rep max, sessions. Use it for 'what's my bench PR'.",
+    "description": "Put a view of the user's data on their screen as a card under your reply. Read-only: it never changes anything and carries its own figures, so call the tool that answers first and quote only what it gave you. Never for a write or for small talk. An unknown view or bad params come back as an error: fix them. Views: finance.month_outlook (month, adjustments): The month at a glance: money in and out so far, the bills and pay still to come, and what should be left at the end. Use it for how a month is going.; finance.budgets (month): Each budget for a month with what is spent against it. Use it for how the user's budgets stand.; finance.spending (month, category_id): Where the money went in a month, by category. Use it for questions about spending patterns and what was spent on something.; travel.trip_budget (trip_id): One trip's money: its budget, what is spent and booked, and what is left. Use it for how a trip's spending is going.; travel.trip_plan (trip_id): One trip's plan: its dates and what is planned on each day, and open to-dos. Use it for what is planned on a trip or its itinerary.; travel.trips (no params): The list of the user's trips.; invest.portfolio (no params): The user's stock holdings with value and gain or loss. Use it for how the portfolio is doing.; health.today (day): The user's day in Health: what they ate and the workout of the day. Use it after a meal is logged and for what they ate today.; health.weight_trend (no params): The user's weight trend over time. Use it for 'how is my weight going' and after a weigh-in. Wellness only: it shows the trend, never what it means.; health.workout (state, suggestion_id): A workout: the one Prime suggested for today, or the one open now. Use it for 'what should I train', today's routine and while sets are being logged.; health.records (exercise): The user's best lifts: heaviest weight, estimated one-rep max, sessions. Use it for 'what's my bench PR'.",
     "model_schema": {
       "function": {
-        "description": "Put a view of the user's data on their screen as a card under your reply. Read-only: it never changes anything and carries its own figures, so call the tool that answers first and quote only what it gave you. Never for a write or for small talk. An unknown view or bad params come back as an error: fix them. Views: finance.month_outlook (month, adjustments): The month at a glance: money in and out so far, the bills and pay still to come, and what should be left at the end. Use it for how a month is going.; finance.budgets (month): Each budget for a month with what is spent against it. Use it for how the user's budgets stand.; finance.spending (month, category_id): Where the money went in a month, by category. Use it for questions about spending patterns and what was spent on something.; travel.trip_budget (trip_id): One trip's money: its budget, what is spent and booked, and what is left. Use it for how a trip's spending is going.; travel.trips (no params): The list of the user's trips.; invest.portfolio (no params): The user's stock holdings with value and gain or loss. Use it for how the portfolio is doing.; health.today (day): The user's day in Health: what they ate and the workout of the day. Use it after a meal is logged and for what they ate today.; health.weight_trend (no params): The user's weight trend over time. Use it for 'how is my weight going' and after a weigh-in. Wellness only: it shows the trend, never what it means.; health.workout (state, suggestion_id): A workout: the one Prime suggested for today, or the one open now. Use it for 'what should I train', today's routine and while sets are being logged.; health.records (exercise): The user's best lifts: heaviest weight, estimated one-rep max, sessions. Use it for 'what's my bench PR'.",
+        "description": "Put a view of the user's data on their screen as a card under your reply. Read-only: it never changes anything and carries its own figures, so call the tool that answers first and quote only what it gave you. Never for a write or for small talk. An unknown view or bad params come back as an error: fix them. Views: finance.month_outlook (month, adjustments): The month at a glance: money in and out so far, the bills and pay still to come, and what should be left at the end. Use it for how a month is going.; finance.budgets (month): Each budget for a month with what is spent against it. Use it for how the user's budgets stand.; finance.spending (month, category_id): Where the money went in a month, by category. Use it for questions about spending patterns and what was spent on something.; travel.trip_budget (trip_id): One trip's money: its budget, what is spent and booked, and what is left. Use it for how a trip's spending is going.; travel.trip_plan (trip_id): One trip's plan: its dates and what is planned on each day, and open to-dos. Use it for what is planned on a trip or its itinerary.; travel.trips (no params): The list of the user's trips.; invest.portfolio (no params): The user's stock holdings with value and gain or loss. Use it for how the portfolio is doing.; health.today (day): The user's day in Health: what they ate and the workout of the day. Use it after a meal is logged and for what they ate today.; health.weight_trend (no params): The user's weight trend over time. Use it for 'how is my weight going' and after a weigh-in. Wellness only: it shows the trend, never what it means.; health.workout (state, suggestion_id): A workout: the one Prime suggested for today, or the one open now. Use it for 'what should I train', today's routine and while sets are being logged.; health.records (exercise): The user's best lifts: heaviest weight, estimated one-rep max, sessions. Use it for 'what's my bench PR'.",
         "name": "present",
         "parameters": {
           "properties": {
@@ -1227,6 +1228,73 @@
           "amount": "1500.00",
           "currency": "SGD"
         }
+      },
+      "supersedes": [],
+      "tools": [],
+      "version": 1
+    },
+    "travel.trip_plan": {
+      "description": "One trip's plan: its dates and what is planned on each day, and open to-dos. Use it for what is planned on a trip or its itinerary.",
+      "name": "travel.trip_plan",
+      "params_samples": [
+        {
+          "caption": "Your trip plan",
+          "input": {
+            "trip_id": "6f1f4a52"
+          },
+          "key": "travel.trip_plan:6f1f4a52",
+          "params": {
+            "trip_id": "6f1f4a52"
+          },
+          "view_id": "travel.trip_plan:6f1f4a52"
+        }
+      ],
+      "params_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "trip_id": {
+            "description": "an id from an earlier tool result",
+            "title": "Trip Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trip_id"
+        ],
+        "title": "TripPlanParams",
+        "type": "object"
+      },
+      "path": "/travel",
+      "sample_event": {
+        "caption": "Your trip plan",
+        "focus": true,
+        "kind": "travel.trip_plan",
+        "params": {
+          "trip_id": "6f1f4a52"
+        },
+        "summary": {
+          "days": 3,
+          "destination": "Tokyo",
+          "end": "2027-01-23",
+          "next": [],
+          "planned": 0,
+          "shared_by": "Alex",
+          "start": "2027-01-21",
+          "todos_open": 1
+        },
+        "view_id": "travel.trip_plan:6f1f4a52"
+      },
+      "show": null,
+      "status": "live",
+      "summary": {
+        "days": 3,
+        "destination": "Tokyo",
+        "end": "2027-01-23",
+        "next": [],
+        "planned": 0,
+        "shared_by": "Alex",
+        "start": "2027-01-21",
+        "todos_open": 1
       },
       "supersedes": [],
       "tools": [],

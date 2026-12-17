@@ -26,6 +26,10 @@ export function viewPath(kind: string, params: Params): string | null {
       const id = text(params.trip_id);
       return id ? withQuery(`/travel/trips/${encodeURIComponent(id)}`, { tab: "money" }) : "/travel";
     }
+    case "travel.trip_plan": {
+      const id = text(params.trip_id);
+      return id ? withQuery(`/travel/trips/${encodeURIComponent(id)}`, { tab: "plan" }) : "/travel";
+    }
     case "travel.trips":
       return "/travel";
     case "invest.portfolio":
@@ -49,6 +53,7 @@ export const KIND_LABEL: Record<string, string> = {
   "finance.budgets": "Your budgets",
   "finance.spending": "Where your money went",
   "travel.trip_budget": "Your trip's budget",
+  "travel.trip_plan": "Your trip plan",
   "travel.trips": "Your trips",
   "invest.portfolio": "Your portfolio",
   "health.today": "Your day",

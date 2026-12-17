@@ -61,6 +61,7 @@ _SAMPLE_PARAMS: dict[ViewKind, tuple[Mapping[str, object], ...]] = {
     ),
     ViewKind.PORTFOLIO: ({},),
     ViewKind.TRIP_BUDGET: ({"trip_id": "6f1f4a52"},),
+    ViewKind.TRIP_PLAN: ({"trip_id": "6f1f4a52"},),
     ViewKind.TRIPS: ({},),
 }
 
@@ -121,6 +122,18 @@ def _sample_result(kind: ViewKind) -> Any:
                 trip=SimpleNamespace(budget=_sgd("3000.00")),
                 spending=SimpleNamespace(spent=_sgd("1200.00"), left=_sgd("1800.00"), percent=40),
                 to_spend=_sgd("1500.00"),
+            )
+        case ViewKind.TRIP_PLAN:
+            return SimpleNamespace(
+                trip=SimpleNamespace(
+                    destination="Tokyo",
+                    start=date(2027, 1, 21),
+                    end=date(2027, 1, 23),
+                    todos=[SimpleNamespace(done=False), SimpleNamespace(done=True)],
+                ),
+                bookings=[],
+                today=date(2026, 12, 1),
+                shared_by="Alex",
             )
         case ViewKind.TRIPS:
             # TRIPS uses ``_nothing``, which returns None for any input.
