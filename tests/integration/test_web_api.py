@@ -25,6 +25,7 @@ from nexus.application import market as market_cases
 from nexus.application import receipts as receipt_cases
 from nexus.application import research as research_cases
 from nexus.application import salary as salary_cases
+from nexus.application import stop_places as stop_cases
 from nexus.application import subscriptions as subscription_cases
 from nexus.application.ideas import IdeaFinder
 from nexus.application.places import Places
@@ -2293,21 +2294,22 @@ async def test_stops_are_set_suggested_from_the_hotels_and_kept_per_user(world: 
     detail = (await owner.get(path)).json()
     assert detail["trip"]["stops"] == []
     assert detail["suggested_stops"] == [
-        {"name": "Seoul", "start": "2026-11-10", "end": "2026-11-14"},
-        {"name": "Busan", "start": "2026-11-14", "end": "2026-11-20"},
+        {"name": "Seoul", "start": "2026-11-10", "end": "2026-11-14", "lat": None, "lon": None},
+        {"name": "Busan", "start": "2026-11-14", "end": "2026-11-20", "lat": None, "lon": None},
     ]
 
     mine = [
         {"name": "Seoul", "start": "2026-11-10", "end": "2026-11-15"},
         {"name": "Busan", "start": "2026-11-15", "end": "2026-11-20"},
     ]
+    shown = [{**s, "lat": None, "lon": None} for s in mine]  # not located yet
     saved = await owner.send("PUT", f"{path}/stops", {"stops": mine})
-    assert saved.status_code == 200 and saved.json()["stops"] == mine
+    assert saved.status_code == 200 and saved.json()["stops"] == shown
     detail = (await owner.get(path)).json()
-    assert detail["trip"]["stops"] == mine and len(detail["suggested_stops"]) == 2
+    assert detail["trip"]["stops"] == shown and len(detail["suggested_stops"]) == 2
     # Editing the trip keeps them while they still fit, and lets them go when they don't.
     longer = await owner.send("PUT", path, {**body, "end": "2026-11-22"})
-    assert longer.json()["stops"] == mine
+    assert longer.json()["stops"] == shown
     shorter = await owner.send("PUT", path, {**body, "end": "2026-11-17"})
     assert shorter.json()["stops"] == []
     await owner.send("PUT", path, body)
@@ -2333,7 +2335,7 @@ async def test_stops_are_set_suggested_from_the_hotels_and_kept_per_user(world: 
     # They are the shared view's too, and another user can neither see nor set them.
     token = (await owner.send("POST", f"{path}/share", {})).json()["token"]
     shared = (await world.browser().get(f"/api/shared/trips/{token}")).json()
-    assert shared["stops"] == mine
+    assert shared["stops"] == shown
     member = world.browser()
     await member.login(MEMBER, invite=invite)
     assert (await member.send("PUT", f"{path}/stops", {"stops": mine})).status_code == 404
@@ -2603,6 +2605,38 @@ async def test_research_areas_into_a_trip_on_the_web(world: World) -> None:
     assert (await post(member, str(theirs), trip_id, ["Asakusa"])).status_code == 404
     assert (await member.get(f"/api/travel/trips/{mine}")).json()["bookings"] == []
     assert len((await owner.get(f"/api/travel/trips/{trip_id}")).json()["bookings"]) == 6
+
+
+async def test_stop_coordinates_come_with_the_trip_once_found(world: World) -> None:
+    owner = world.browser()
+    await owner.login(OWNER)
+    body = {"destination": "Japan", "start": "2026-11-10", "end": "2026-11-20", "currency": "JPY"}
+    trip = (await owner.send("POST", "/api/travel/trips", body)).json()
+    path = f"/api/travel/trips/{trip['id']}"
+    mine = [
+        {"name": "Kyoto", "start": "2026-11-10", "end": "2026-11-15"},
+        {"name": "Atlantis", "start": "2026-11-15", "end": "2026-11-20"},
+    ]
+    await owner.send("PUT", f"{path}/stops", {"stops": mine})
+
+    class Locator:
+        async def locate(self, name: str, context: str | None) -> tuple[float, float] | None:
+            return (35.0116, 135.768) if name == "Kyoto" else None
+
+    uow = lambda: SqlUnitOfWork(world.engine)  # noqa: E731
+    assert await stop_cases.sweep(uow, Locator(), now=world.clock.now) == 1
+
+    kyoto = {**mine[0], "lat": 35.0116, "lon": 135.768}
+    unknown = {**mine[1], "lat": None, "lon": None}  # Wikipedia doesn't know it
+    detail = (await owner.get(path)).json()
+    assert detail["trip"]["stops"] == [kyoto, unknown]
+    assert (await owner.get("/api/travel/trips")).json()[0]["stops"] == [kyoto, unknown]
+    token = (await owner.send("POST", f"{path}/share", {})).json()["token"]
+    shared = (await world.browser().get(f"/api/shared/trips/{token}")).json()
+    assert shared["stops"] == [kyoto, unknown]
+    # Setting them again by name (the page sends no coordinates) keeps where Kyoto is.
+    saved = await owner.send("PUT", f"{path}/stops", {"stops": mine})
+    assert saved.json()["stops"] == [kyoto, unknown]
 
 
 async def test_trip_header_photos_are_served_from_here(world: World) -> None:

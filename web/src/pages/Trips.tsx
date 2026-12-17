@@ -7,6 +7,7 @@ import { Icon } from "../components/Icon";
 import { base64 } from "../files";
 import { type AddPreset, AddSheet } from "./TripAdd";
 import { NoPhotoCover, PhotoCredit, coverStyle, day, isMember, sharedBy, stopsOf, todayIso, tripInitial, tripWhen, useHome } from "./TripBits";
+import { hasRoute, RouteDrawing } from "./RouteDrawing";
 import { type Fix, type Go, type Stage, stageOf } from "./TripStage";
 import { ArrangeProvider } from "./TripArrange";
 import { TripMap } from "./TripMap";
@@ -206,6 +207,9 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
     />
   ) : null;
   const dates = data ? `${day(data.trip.start)} – ${day(data.trip.end)}` : "";
+  // With no photo the hero draws the route when two stops have a place, else the stops as a strip.
+  const heroStops = data && !data.trip.photo ? stopsOf(data) : null;
+  const drawn = hasRoute(heroStops);
   const SlimName = cover ? "p" : "h1";
 
   return (
@@ -227,8 +231,8 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
       )}
       {cover && (
         <header className="trip-hero">
-          <div ref={photo} className={`trip-hero-photo${data?.trip.photo ? "" : " no-photo"}`} style={data ? coverStyle(data.trip) : undefined}>
-            {data && !data.trip.photo && <NoPhotoCover className="trip-hero-cover" destination={data.trip.destination} stops={stopsOf(data)} name={false} />}
+          <div ref={photo} className={`trip-hero-photo${data?.trip.photo ? "" : " no-photo"}${drawn ? " has-route" : ""}`} style={data ? coverStyle(data.trip) : undefined}>
+            {data && heroStops && (drawn ? <RouteDrawing className="trip-hero-drawing" stops={heroStops} /> : <NoPhotoCover className="trip-hero-cover" destination={data.trip.destination} stops={heroStops} name={false} />)}
             <div className="trip-hero-bar" aria-hidden={away || undefined} inert={away}>
               <ButtonLink className="trip-bar-button" to="/travel" aria-label="Back to trips">
                 <Icon name="chevron" size={16} className="icon-back" />

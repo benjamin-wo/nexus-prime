@@ -22,7 +22,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 from uuid import UUID, uuid4
 
 from nexus.application.ports import UnitOfWork
@@ -59,6 +59,7 @@ class PhotoSourceError(Exception):
 class PlaceInfo:
     title: str  # Wikipedia's name for it ("Kyoto")
     latitude: float | None
+    longitude: float | None = None
 
 
 class PhotoSource(Protocol):
@@ -73,6 +74,15 @@ class PhotoSource(Protocol):
 
     async def download(self, url: str) -> tuple[bytes, str]:
         """An image's bytes and type."""
+        ...
+
+
+@runtime_checkable
+class StopLocator(Protocol):
+    async def locate(self, name: str, context: str | None) -> tuple[float, float] | None:
+        """(latitude, longitude) of the place a trip stop names, with ``context`` (the
+        trip's destination) to tell apart places that share a name; None when there is no
+        such place. Raises PhotoSourceError when Wikipedia can't be asked."""
         ...
 
 
