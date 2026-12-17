@@ -31,6 +31,7 @@ from nexus.application.routes import Leg, RoutesError
 from nexus.application.weather import WeatherError
 from nexus.channels.telegram.client import TelegramError
 from nexus.domain.bookings import BookingDraft
+from nexus.domain.directions import Option
 from nexus.domain.email import ExpenseDraft, FetchedEmail, Screening
 from nexus.domain.errors import InvalidInput
 from nexus.domain.market import Bar, MarketStatus, Quote
@@ -657,6 +658,11 @@ class FakeRoutes:
     )
     failing: bool = False
     asked: list[tuple[str, str, Mode]] = field(default_factory=list)
+    # What directions answers with, and what it was asked: (origin, destination, mode, times).
+    options: list[Option] = field(default_factory=list)
+    directed: list[tuple[str, str, Mode, datetime | None, datetime | None]] = field(
+        default_factory=list
+    )
 
     async def route(self, origin: str, destination: str, mode: Mode) -> Leg | None:
         self.asked.append((origin, destination, mode))
@@ -664,6 +670,19 @@ class FakeRoutes:
             raise RoutesError("HTTP 500")
         minutes = self.times.get(mode)
         return Leg(minutes * 60, minutes * 80) if minutes is not None else None
+
+    async def directions(
+        self,
+        origin: str,
+        destination: str,
+        mode: Mode,
+        leave_at: datetime | None = None,
+        arrive_by: datetime | None = None,
+    ) -> list[Option]:
+        self.directed.append((origin, destination, mode, leave_at, arrive_by))
+        if self.failing:
+            raise RoutesError("HTTP 500")
+        return list(self.options)
 
 
 @dataclass

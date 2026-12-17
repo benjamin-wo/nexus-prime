@@ -128,6 +128,7 @@ LABELS: dict[str, str] = {
     "place_info": "Checking the place",
     "flight_prices": "Checking flight prices",
     "flight_status": "Checking the flight",
+    "get_directions": "Looking up the way there",
     "product_prices": "Comparing prices",
     # Investments
     "show_portfolio": "Checking your portfolio",

@@ -732,7 +732,7 @@ NON_SURFACING = frozenset(
         "delete_wallet", "draft_training_plan", "edit_transaction", "email_status",
         "energy_estimate", "explain_category", "find_duplicates", "find_exercise", "find_ideas",
         "find_likely_moves", "find_memories", "find_places", "find_transactions",
-        "flight_prices", "flight_status", "forward_email",
+        "flight_prices", "flight_status", "forward_email", "get_directions",
         "keep_plan_fresh", "label_trip_day", "last_time", "list_bills", "list_categories",
         "list_category_rules", "list_ious", "list_split_habits", "list_subscriptions",
         "list_trips", "list_wallets", "load_skill", "log_move",
