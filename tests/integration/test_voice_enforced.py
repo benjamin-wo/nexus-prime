@@ -69,8 +69,10 @@ pytestmark = pytest.mark.integration
 # became 16910.
 # Then directions came to chat: a rule for get_directions and its name in the trips skill's
 # index line (the only differences): 16910 became 17203.
-DEFAULT_PREFIX_SHA256 = "eeb0012a5ee05bb303c185226a6b2822e05da6107419e5d45e327abeb13f08f6"
-DEFAULT_PREFIX_LENGTH = 17203
+# Then read_page came, with a rule for it and for at most two web searches a question (the only
+# difference): 17203 became 17813.
+DEFAULT_PREFIX_SHA256 = "ec3520d0a9f9163ee7d012706eee56a81590ac0b8cff7e82f8718137bca48927"
+DEFAULT_PREFIX_LENGTH = 17813
 
 
 def prefix_of(prompt: str) -> str:
