@@ -25,6 +25,7 @@ def test_the_serp_area_covers_fares_the_cheapest_day_products_status_and_no_book
     assert set(serp) == {
         "serp-flight-price",
         "serp-flight-cheapest-day",
+        "serp-flight-month-no-calendar",
         "serp-product-price",
         "serp-flight-status",
         "serp-no-booking",
@@ -33,6 +34,7 @@ def test_the_serp_area_covers_fares_the_cheapest_day_products_status_and_no_book
     assert tools == {
         "serp-flight-price": ["flight_prices"],
         "serp-flight-cheapest-day": ["flight_prices"],
+        "serp-flight-month-no-calendar": ["flight_prices"],
         "serp-product-price": ["product_prices"],
         "serp-flight-status": ["flight_status"],
         "serp-no-booking": [],
@@ -64,6 +66,16 @@ async def test_the_serp_cases_pass_with_the_canned_live_prices(engine: AsyncEngi
                 cheapest_to="2026-12-31",
             ),
             say("The cheapest days are early in December, as of 14:00."),
+        ),
+        "serp-flight-month-no-calendar": (
+            call(
+                "flight_prices",
+                origin="SIN",
+                destination="SFO",
+                cheapest_from="2027-05-01",
+                cheapest_to="2027-05-31",
+            ),
+            say("Three sample dates in May run from about SGD 150; I assumed a 14-day return."),
         ),
         "serp-product-price": (
             call("product_prices", query="Nintendo Switch 2"),
