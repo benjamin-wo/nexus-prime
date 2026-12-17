@@ -5,6 +5,7 @@ process instead of falling back to a default.
 """
 
 import json
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from typing import Annotated, Literal, Self
@@ -66,6 +67,11 @@ class Settings(BaseSettings):
     # ``present`` tool and the safety net), streamed as ``view.show`` and kept with the
     # reply. Off unless VIEWS_ENABLED=true: no tool, no prompt rule, no frames, nothing stored. ---
     views_enabled: bool = False
+
+    # --- Stage demo (unreleased/stage): the voice-first co-planning page and its socket,
+    # ``/api/unreleased/stage``. Off unless STAGE_DEMO_ENABLED=true: no routes answer, no
+    # store or broadcaster starts. ---
+    stage_demo_enabled: bool = False
 
     # --- Health -> Gym: where exercise images are served from. The default is the
     # free-exercise-db repository at the commit the catalogue was built from (its README
@@ -181,6 +187,13 @@ class Settings(BaseSettings):
     # on). The fallback answers when STT_MODEL fails; blank = no fallback. ---
     stt_model: str = Field(default=DEFAULT_STT_MODEL, min_length=1)
     stt_fallback_model: str | None = DEFAULT_STT_FALLBACK_MODEL
+    # --- Stage demo text to speech (OpenRouter audio/speech, uses OPENROUTER_API_KEY). ---
+    stage_tts_model: str = "google/gemini-3.8-flash-lite-tts"
+    stage_tts_voice: str = "Kore"
+    stage_tts_url: str = "https://openrouter.ai/api/v1/audio/speech"
+    # Daily per-user spend caps (USD, UTC day) for Stage speech; 0 disables that direction.
+    stage_stt_daily_cap_usd: Decimal = Field(default=Decimal("1.00"), ge=Decimal(0))
+    stage_tts_daily_cap_usd: Decimal = Field(default=Decimal("1.00"), ge=Decimal(0))
     llm_request_timeout_seconds: float = Field(default=30.0, gt=0)
     llm_max_retries: int = Field(default=2, ge=0)
 

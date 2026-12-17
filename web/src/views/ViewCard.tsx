@@ -11,6 +11,7 @@ import {
   SpendingCard,
   TodayCard,
   TripBudgetCard,
+  TripPlanCard,
   TripsCard,
   WeightCard,
   WorkoutCard,
@@ -33,6 +34,8 @@ function Body({ view, summary, open }: { view: CardView; summary: unknown; open:
       return <SpendingCard {...p} figures={summary as T.SpendingFigures} />;
     case "travel.trip_budget":
       return <TripBudgetCard {...p} figures={summary as T.TripFigures} />;
+    case "travel.trip_plan":
+      return <TripPlanCard {...p} figures={summary as T.TripPlanFigures} />;
     case "travel.trips":
       return <TripsCard open={open} />;
     case "invest.portfolio":
