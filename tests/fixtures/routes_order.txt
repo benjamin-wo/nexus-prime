@@ -32,6 +32,7 @@ GET /api/export.csv
 GET /api/summary
 GET /api/spending/months
 GET /api/categories
+GET /api/categories/colours
 POST /api/categories
 PATCH /api/categories/{category_id}
 POST /api/categories/{category_id}/merge

@@ -256,6 +256,19 @@
  },
  {
   "methods": [
+   "GET"
+  ],
+  "path": "/api/categories/colours",
+  "endpoint": "category_colours",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "dict",
+  "status_code": null
+ },
+ {
+  "methods": [
    "DELETE"
   ],
   "path": "/api/categories/{category_id}",
