@@ -51,6 +51,7 @@ STAGE_KINDS = {
 
 LIVE_ADR0005_KINDS = {
     ViewKind.MONTH_OUTLOOK,
+    ViewKind.ENTRY,
     ViewKind.BUDGETS,
     ViewKind.SPENDING,
     ViewKind.TRIP_BUDGET,

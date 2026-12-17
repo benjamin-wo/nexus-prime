@@ -46,6 +46,7 @@ _SAMPLE_PARAMS: dict[ViewKind, tuple[Mapping[str, object], ...]] = {
         {"month": "2026-11"},
         {"month": "2026-11", "category_id": "cat-dining"},
     ),
+    ViewKind.ENTRY: ({"transaction_id": "9c2b7d10"},),
     ViewKind.RECORDS: (
         {},
         {"exercise": "barbell_bench_press"},
@@ -116,6 +117,21 @@ def _sample_result(kind: ViewKind) -> Any:
                     SimpleNamespace(category_name="Dining Out", total=_sgd("300.00")),
                     SimpleNamespace(category_name=None, total=_sgd("20.00")),
                 ],
+            )
+        case ViewKind.ENTRY:
+            return SimpleNamespace(
+                transaction=SimpleNamespace(
+                    id="9c2b7d10",
+                    counterparty="Ya Kun",
+                    notes=None,
+                    amount=_sgd("6.80"),
+                    direction=SimpleNamespace(value="out"),
+                    is_deleted=False,
+                ),
+                category="Dining Out",
+                shares=[SimpleNamespace(participant_name="Ann", share=_sgd("3.40"))],
+                days_ago=0,
+                day=date(2026, 11, 2),
             )
         case ViewKind.TRIP_BUDGET:
             return SimpleNamespace(

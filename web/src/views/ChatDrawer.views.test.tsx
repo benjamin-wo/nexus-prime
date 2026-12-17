@@ -127,6 +127,45 @@ describe("views in the chat", () => {
     expect(line.compareDocumentPosition(screen.getAllByRole("region")[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("draws a logged entry as one row under the sentence, and its Undo removes that entry and refreshes the pages", async () => {
+    const stream = openStream();
+    const ENTRY: ViewShow = {
+      view_id: "finance.entry:tx-1",
+      kind: "finance.entry",
+      params: { transaction_id: "tx-1" },
+      focus: true,
+      caption: "Logged entry",
+      summary: {
+        id: "tx-1", merchant: "Kopi Corner", note: null, category: "Dining Out", amount: sgd("5.50"), direction: "out",
+        date: "2026-11-27", days_ago: 0, split: null, undone: false, undoable: true,
+      },
+    };
+    let undone = false;
+    const fetches = api({
+      routes: {
+        "POST /chat/stream": () => stream.response,
+        "GET /views/finance.entry": () => json(figures({ ...ENTRY, summary: { ...ENTRY.summary, undone, undoable: !undone } })),
+        "DELETE /transactions/tx-1": () => {
+          undone = true;
+          return json({ id: "tx-1" });
+        },
+      },
+    });
+    const onChanged = vi.fn();
+    draw({ onChanged });
+    const user = await say("coffee 5.50 at Kopi Corner");
+    await stream.send(frame("replies", [{ text: "Logged. Dining Out has 27.70 left this month.", buttons: [], views: [ENTRY] }]));
+    expect(await screen.findByText("Logged. Dining Out has 27.70 left this month.")).toBeInTheDocument();
+    const card = await screen.findByRole("region", { name: "Logged: Kopi Corner" });
+    expect(within(card).getByText("Dining Out · today")).toBeInTheDocument();
+    const before = onChanged.mock.calls.length; // the reply itself refreshes the pages once
+    await user.click(within(card).getByRole("button", { name: "Undo Kopi Corner" }));
+    expect(await within(card).findByText("Undone")).toBeInTheDocument();
+    expect(fetches.filter((f) => f === "DELETE /transactions/tx-1")).toHaveLength(1);
+    expect(fetches).not.toContain("POST /chat/press"); // not the shared "undo the last change"
+    expect(onChanged.mock.calls.length).toBe(before + 1);
+  });
+
   it("keeps the streamed views when the replies carry none", async () => {
     const stream = openStream();
     api({ routes: { "POST /chat/stream": () => stream.response } });

@@ -52,6 +52,33 @@ class BudgetsFigures(Figures):
     budgets: list[BudgetRow]
 
 
+class ShareRow(Model):
+    name: str
+    share: MoneyOut | None
+
+
+class EntrySplit(Model):
+    # Who the entry was shared with, and what each owes the user.
+    people: list[str]
+    owed: list[ShareRow]
+
+
+class EntryFigures(Figures):
+    id: str
+    merchant: str | None
+    note: str | None
+    category: str | None
+    amount: MoneyOut | None
+    direction: Literal["in", "out", "move"]
+    # The day it is for (in the user's time zone) and how many days ago that was.
+    date: str
+    days_ago: int
+    split: EntrySplit | None = None
+    # Undone once the entry is deleted; only an entry still there can be undone.
+    undone: bool
+    undoable: bool
+
+
 class CategoryRow(Model):
     name: str
     total: MoneyOut | None
@@ -151,6 +178,7 @@ class NoFigures(Figures):
 # The figures model of each view; a view with no figures of its own (the trips list) has none.
 FIGURES: dict[ViewKind, type[Figures]] = {
     ViewKind.MONTH_OUTLOOK: OutlookFigures,
+    ViewKind.ENTRY: EntryFigures,
     ViewKind.BUDGETS: BudgetsFigures,
     ViewKind.SPENDING: SpendingFigures,
     ViewKind.TRIP_BUDGET: TripFigures,
@@ -173,6 +201,11 @@ class ViewBase(Model):
 class OutlookView(ViewBase):
     kind: Literal["finance.month_outlook"]
     summary: OutlookFigures
+
+
+class EntryView(ViewBase):
+    kind: Literal["finance.entry"]
+    summary: EntryFigures
 
 
 class BudgetsView(ViewBase):
@@ -227,6 +260,7 @@ class RecordsView(ViewBase):
 
 ViewOut = Annotated[
     OutlookView
+    | EntryView
     | BudgetsView
     | SpendingView
     | TripBudgetView
@@ -242,6 +276,7 @@ ViewOut = Annotated[
 
 _VIEWS: dict[ViewKind, type[ViewBase]] = {
     ViewKind.MONTH_OUTLOOK: OutlookView,
+    ViewKind.ENTRY: EntryView,
     ViewKind.BUDGETS: BudgetsView,
     ViewKind.SPENDING: SpendingView,
     ViewKind.TRIP_BUDGET: TripBudgetView,
