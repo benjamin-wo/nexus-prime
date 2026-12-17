@@ -6,6 +6,7 @@ from pydantic import Field
 
 from nexus.agent import progress
 from nexus.agent.tools.core import Args, ToolContext, ToolResult, ToolSpec
+from nexus.agent.view_capabilities import Surface, on_surface
 from nexus.agent.views import CATALOG, ViewStatus
 
 
@@ -13,7 +14,7 @@ def _describe() -> str:
     views = "; ".join(
         f"{s.name.value} ({', '.join(s.params.model_fields) or 'no params'}): {s.description}"
         for s in CATALOG.values()
-        if s.status is ViewStatus.LIVE
+        if s.status is ViewStatus.LIVE and on_surface(s, Surface.CARD)
     )
     return (
         "Put a view of the user's data on their screen as a card under your reply. Read-only: "

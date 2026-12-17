@@ -24,6 +24,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from nexus.agent.stage_views import build_stage_specs
+from nexus.agent.view_capabilities import Capabilities, Surface, on_surface
 from nexus.application.budgets import BudgetStatus
 from nexus.application.energy import WeightOverview
 from nexus.application.gym import Records, Today
@@ -34,6 +36,7 @@ from nexus.application.transactions import HomeSummary
 from nexus.application.trips import TripView
 from nexus.domain.coach import WorkoutSuggestion
 from nexus.domain.money import Money, minor_units
+from nexus.domain.nutrition import SOURCE_AI
 
 # The shape of a view's params. Bump a view's version only when a param is renamed or
 # removed; adding one is not a change.
@@ -78,6 +81,10 @@ class ViewKind(StrEnum):
     AFFORDABILITY = "finance.affordability"
     TRIP_BUDGET = "travel.trip_budget"
     TRIPS = "travel.trips"
+    AREAS = "travel.areas"
+    COMPARE_AREAS = "travel.compare_areas"
+    AREA_NOTES = "travel.area_notes"
+    ITINERARY = "travel.itinerary"
     PORTFOLIO = "invest.portfolio"
     TODAY = "health.today"
     WEIGHT_TREND = "health.weight_trend"
@@ -117,6 +124,7 @@ class ViewStatus(StrEnum):
     PLANNED = "planned"  # catalogued, no card yet: never opened, so never scored as opened
     LIVE = "live"
     HELD = "held"  # built but kept back (a regulatory question, say)
+    STAGE = "stage"  # Stage-only surface (ADR 0007): never offered to card tools
 
 
 # --- params -----------------------------------------------------------------------------
@@ -301,6 +309,8 @@ def _today_summary(result: DayFacts) -> Summary:
         out["protein_g"] = _whole(food.totals.point.protein_g)
         if food.targets is not None:
             out["kcal_target"] = _whole(food.targets.kcal)
+        # Whether the card says these are Nexus's AI's estimates.
+        out["estimated"] = any(i.source_detail == SOURCE_AI for e in food.entries for i in e.items)
     if result.workout is not None:
         out["workout"] = _workout_summary(result.workout)
     return out
@@ -421,6 +431,7 @@ class ViewSpec:
     supersedes: tuple[ViewKind, ...] = ()
     key: Callable[[Any], str] = field(default=lambda _: "")
     version: int = VERSION
+    capabilities: Capabilities = field(default_factory=Capabilities)
 
     def view_id(self, params: ViewParams) -> str:
         return self.key(params) or self.name.value
@@ -578,7 +589,7 @@ _SPECS: tuple[ViewSpec, ...] = (
     ),
 )
 
-CATALOG: dict[ViewKind, ViewSpec] = {spec.name: spec for spec in _SPECS}
+CATALOG: dict[ViewKind, ViewSpec] = {spec.name: spec for spec in (*_SPECS, *build_stage_specs())}
 
 
 # The tools that open a view, and the view each opens (derived from the specs above).
@@ -594,12 +605,13 @@ NON_SURFACING = frozenset(
         "present",
         "add_bill", "add_category", "add_to_itinerary", "add_to_trip", "add_trip_cover",
         "add_trip_todo", "add_wallet", "answer_email", "apply_adjustments", "calculate",
-        "cash_flow", "change_itinerary_entry", "combine_duplicate_transactions",
-        "connect_email", "create_trip", "delete_category", "delete_transaction", "delete_trip",
+        "cash_flow", "change_itinerary_entry", "change_memory", "combine_duplicate_transactions",
+        "connect_email", "correct_food", "create_trip", "delete_category", "delete_transaction",
+        "delete_trip",
         "delete_wallet", "draft_training_plan", "edit_transaction", "email_status",
         "energy_estimate", "explain_category", "find_duplicates", "find_exercise", "find_ideas",
-        "find_likely_moves", "find_places", "find_transactions", "flight_prices", "flight_status",
-        "forward_email",
+        "find_likely_moves", "find_memories", "find_places", "find_transactions",
+        "flight_prices", "flight_status", "forward_email",
         "keep_plan_fresh", "label_trip_day", "last_time", "list_bills", "list_categories",
         "list_category_rules", "list_ious", "list_split_habits", "list_subscriptions",
         "list_trips", "list_wallets", "load_skill", "log_expense", "log_move",
@@ -629,15 +641,23 @@ def is_classified(tool: str) -> bool:
 
 def surfaced(tool: str, args: Mapping[str, object] | None = None) -> ViewKind | None:
     """The view a call to ``tool`` opens: its mapping (``query_ledger`` only when grouped by
-    category: any other ledger question has no view yet), or for ``show`` and ``present`` the
-    view they name. None when it opens nothing (or the view it names isn't in the catalog)."""
+    category and not narrowed to a card: any other ledger question has no view yet), or for
+    ``show`` and ``present`` the view they name. None when it opens nothing (or the view it
+    names isn't in the catalog)."""
     if tool == "query_ledger":  # only an answer grouped by category is "where the money went"
-        return SURFACING[tool] if (args or {}).get("group_by") == "category" else None
+        # The page has no card filter: with one, its figures would not be the answer's.
+        asked = args or {}
+        return (
+            SURFACING[tool]
+            if asked.get("group_by") == "category" and not asked.get("paid_with")
+            else None
+        )
     if tool in {"show", "present"}:
         try:
-            return ViewKind(str((args or {}).get("view")))
+            kind = ViewKind(str((args or {}).get("view")))
         except ValueError:
             return None
+        return kind if on_surface(CATALOG[kind], Surface.CARD) else None
     return SURFACING.get(tool)
 
 

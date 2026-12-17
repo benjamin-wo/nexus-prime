@@ -102,6 +102,9 @@ def test_show_opens_the_view_it_names() -> None:
     assert is_classified("trip_status")
     assert surfaced("query_ledger", {"group_by": "category"}) is ViewKind.SPENDING
     assert surfaced("query_ledger", {"group_by": "merchant"}) is None
+    # Narrowed to a card, the spending page would show other (unfiltered) figures: no view.
+    assert surfaced("query_ledger", {"group_by": "category", "paid_with": "citi"}) is None
+    assert surfaced("query_ledger", {"group_by": "card"}) is None
     assert surfaced("query_ledger", {}) is None
     assert surfaced("spending_summary") is None
 
@@ -337,7 +340,10 @@ def _food(hidden: bool) -> Any:
     point = SimpleNamespace(kcal=Decimal("1432.6"), protein_g=Decimal("71.2"))
     return SimpleNamespace(
         day=date(2026, 9, 28),
-        entries=[object(), object()],
+        entries=[
+            SimpleNamespace(items=[SimpleNamespace(source_detail="usda")]),
+            SimpleNamespace(items=[SimpleNamespace(source_detail="ai_estimate")]),
+        ],
         hidden=hidden,
         totals=SimpleNamespace(point=point),
         targets=SimpleNamespace(kcal=Decimal("2100")),
@@ -352,6 +358,7 @@ def test_the_day_summary_has_the_logged_figures_and_no_verdict() -> None:
         "kcal": "1433",
         "protein_g": "71",
         "kcal_target": "2100",
+        "estimated": True,
     }
     workout = SimpleNamespace(in_progress=None, routine=None)
     both = summary(ViewKind.TODAY, SimpleNamespace(food=_food(False), workout=workout))

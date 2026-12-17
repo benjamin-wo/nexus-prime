@@ -13,6 +13,13 @@ never printed. Every case uses made-up data only.
     python -m nexus.evals --area views --dry-run   # list the view cases; no model or keys
     python -m nexus.evals --area views --model ... --repeat 3   # how well turns open views
 
+The Stage (ADR 0007) has its own area: pointing, spoken edits and fast paths on a made-up trip.
+It needs no database, only OPENROUTER_API_KEY and the app's own LLM settings (the model the Stage
+uses; --model overrides it).
+
+    python -m nexus.evals --area stage --dry-run   # list the Stage cases; no model or keys
+    python -m nexus.evals --area stage --repeat 3  # accuracy, fast-path coverage, latencies
+
 Web search (the web_search tool) is canned by default: offline, free, the same every time.
 
     python -m nexus.evals ... --area web --live-web   # the real web; needs TAVILY_API_KEY
@@ -38,17 +45,22 @@ from langchain_openai import ChatOpenAI
 from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 
+from nexus.evals import stage_cases, stage_run
 from nexus.evals.cases import CASES, Case
 from nexus.evals.compare import main as compare_main
 from nexus.evals.live_web import live_lookup, live_settings
+from nexus.evals.memory_cases import MEMORY_CASES
 from nexus.evals.runner import CaseResult, Pricing, Summary, TurnLog, run_cases
 from nexus.evals.view_cases import LABELS, VIEW_CASES, expected_views
 from nexus.infra.db.engine import make_engine
 from nexus.infra.db.migrations import alembic_config
+from nexus.infra.llm.factory import build_chat_models
 from nexus.infra.speech.openrouter import OpenRouterSpeech
-from nexus.settings import DEFAULT_STT_FALLBACK_MODEL, DEFAULT_STT_MODEL
+from nexus.settings import DEFAULT_STT_FALLBACK_MODEL, DEFAULT_STT_MODEL, get_settings
+from nexus.unreleased.stage.wiring import _model as stage_model
 
 OPENROUTER = "https://openrouter.ai/api/v1"
+STAGE_AREA = "stage"  # not a ``Case`` area: it runs on in-memory parts (``stage_run``)
 # --reasoning, as OpenRouter's reasoning setting for the main model.
 REASONING: dict[str, dict[str, object] | None] = {
     "default": None,
@@ -146,7 +158,7 @@ def _results_json(summary: Summary) -> str:
 def _pick(ids: list[str], areas: list[str]) -> list[Case]:
     cases = [
         c
-        for c in (*CASES, *VIEW_CASES)
+        for c in (*CASES, *MEMORY_CASES, *VIEW_CASES)
         if (not ids or any(c.id.startswith(i) for i in ids)) and (not areas or c.area in areas)
     ]
     if not cases:
@@ -217,7 +229,7 @@ async def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["compare"]:
         return compare_main(argv[1:])
-    areas = sorted({c.area for c in (*CASES, *VIEW_CASES)})
+    areas = sorted({c.area for c in (*CASES, *MEMORY_CASES, *VIEW_CASES)} | {STAGE_AREA})
     parser = argparse.ArgumentParser(
         prog="python -m nexus.evals",
         description=__doc__,
@@ -280,6 +292,10 @@ async def main(argv: list[str] | None = None) -> int:
         "database or keys needed)",
     )
     args = parser.parse_args(argv)
+    if STAGE_AREA in args.area:
+        if len(args.area) > 1:
+            parser.error("--area stage can't be combined with another area")
+        return await _stage(args)
     if args.dry_run:
         print(_listing(_pick(args.case, args.area)))
         return 0
@@ -371,6 +387,37 @@ async def main(argv: list[str] | None = None) -> int:
     await _write(out / f"{stamp}-report.md", report + "\n")
     print(report)
     return 0
+
+
+async def _stage(args: argparse.Namespace) -> int:
+    """``--area stage``: list the cases, or run them (no database needed)."""
+    chosen = stage_cases.pick(args.case)
+    if not chosen:
+        sys.exit("no cases match")
+    if args.dry_run:
+        print("\n".join([*map(stage_cases.describe, chosen), f"{len(chosen)} cases"]))
+        return 0
+    settings = get_settings()
+    if args.model:
+        key = os.environ.get("OPENROUTER_API_KEY")
+        if not key:
+            sys.exit("OPENROUTER_API_KEY is not set")
+        model: BaseChatModel | None = openrouter_model(args.model[0], key)
+        label = args.model[0]
+    else:
+        model = stage_model(settings)
+        label = build_chat_models(settings).description if model is not None else ""
+    if model is None:
+        sys.exit("no LLM is configured for the Stage (see LLM_PROVIDER and its key)")
+    return await stage_run.main(
+        chosen,
+        settings=settings,
+        model=model,
+        model_label=label,
+        repeat=args.repeat,
+        concurrency=args.concurrency,
+        out=Path(args.out),
+    )
 
 
 def _always(model: BaseChatModel) -> Callable[[Case], BaseChatModel]:

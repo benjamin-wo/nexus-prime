@@ -289,26 +289,27 @@ test("change an entry's card, and filter the ledger by a card or by Not set", as
   await expect(page.locator(".filter-chip").filter({ hasText: "No card set" })).toBeVisible();
 });
 
-test("each card shows what it paid for this month and links to its entries", async ({ page }) => {
+test("Money shows what each card paid for in the month and opens its entries", async ({ page }) => {
   await open(page, { cards: true });
-  await page.goto("/settings/wallets");
-  const group = walletsCard(page).getByRole("group", { name: "Spend by card" });
-  const citi = group.getByRole("listitem").filter({ hasText: "Citi PremierMiles ·· 4321" });
-  await expect(citi).toContainText(/SGD.12\.40 this month · 1 purchase/);
-  await expect(group.getByRole("listitem").filter({ hasText: "DBS Altitude ·· 8765" })).toContainText(/SGD.25\.00 this month · 1 purchase/);
-  await expect(group.getByRole("listitem").filter({ hasText: "Cash" })).toContainText(/SGD.0\.00 this month · 0 purchases/);
-  await expect(group.getByRole("listitem").filter({ hasText: "Investments" })).toHaveCount(0);
+  await page.goto("/accounting");
+  const cards = page.getByRole("list", { name: "What each card paid for" });
+  const rows = cards.getByRole("listitem");
+  // Largest first; a wallet with nothing this month has no row, and neither has "No card noted".
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText(/DBS Altitude ·· 8765.*1 purchase.*SGD.25\.00/);
+  await expect(rows.nth(1)).toContainText(/Citi PremierMiles ·· 4321.*1 purchase.*SGD.12\.40/);
 
-  // Another month, with the month picker.
-  await group.getByRole("button", { name: "Previous month" }).click();
-  await expect(citi).toContainText(/SGD.0\.00 in August 2026 · 0 purchases/);
-  await group.getByRole("button", { name: "Next month" }).click();
-  await expect(citi).toContainText("this month");
+  await expect(rows.nth(0).getByText("1 purchase", { exact: true })).toBeVisible(); // no stray dot after it
 
-  await citi.getByRole("link", { name: /See in ledger/ }).click();
-  await expect(page).toHaveURL(/\/accounting\/ledger\?paid_with=w-citi$/);
+  await rows.nth(1).getByRole("link").click();
+  await expect(page).toHaveURL(/\/accounting\/ledger\?paid_with=w-citi&start=2026-09-01&end=2026-09-30$/);
   await expect(page.getByRole("button", { name: "Maxwell Food Centre", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Grab", exact: true })).toHaveCount(0);
+
+  // Settings points here and has no list of its own.
+  await page.goto("/settings/wallets");
+  await walletsCard(page).getByRole("link", { name: "Money", exact: true }).click();
+  await expect(page).toHaveURL(/\/accounting$/);
 });
 
 test("with card tracking off, the sheet has no Paid with and saving sends no card", async ({ page }) => {
@@ -354,7 +355,7 @@ test("with card tracking off, the ledger has no card filter or card lines and Wa
   await page.goto("/settings/wallets");
   const card = walletsCard(page);
   await expect(card.getByLabel("Usual card")).toHaveCount(0);
-  await expect(card.getByRole("group", { name: "Spend by card" })).toHaveCount(0);
+  await expect(card.getByText("What each card paid for")).toHaveCount(0);
   await card.getByText("Manage", { exact: true }).click();
   const yours = card.getByRole("list", { name: "Your wallets" });
   const citi = yours.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "Citi PremierMiles", exact: true }) });

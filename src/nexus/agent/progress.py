@@ -152,6 +152,8 @@ LABELS: dict[str, str] = {
     "set_timezone": "Saving your time zone",
     "set_voice": "Changing how I talk",
     "show_voice": "Checking how I talk",
+    "find_memories": "Checking what I remember",
+    "change_memory": "Updating what I remember",
     "load_skill": "Getting ready",
     "present": "Putting it on screen",
 }
