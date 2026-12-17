@@ -28,6 +28,7 @@ from nexus.agent.graph import (
     RECEIPT,
     REF,
     SENT_AT,
+    own_words,
     strip_ids,
     thread_id,
 )
@@ -650,16 +651,7 @@ class AgentService:
             return
         try:
             state = await self._graph.aget_state(self._config(actor))
-            said = [
-                # Text read from an image is data, not the user's words: only the caption.
-                str(m.additional_kwargs[IMAGE])
-                if IMAGE in m.additional_kwargs
-                else text_of(m.content)
-                for m in state.values.get("messages", [])
-                if isinstance(m, HumanMessage)
-                and RECEIPT not in m.additional_kwargs
-                and MEAL not in m.additional_kwargs
-            ]
+            said = own_words(state.values.get("messages", []))
             await self._after_turn(actor, [t for t in said if t][-RECENT_MESSAGES:], ref)
         except Exception:
             log.exception("after-turn hook failed")

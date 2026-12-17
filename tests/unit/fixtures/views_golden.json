@@ -73,6 +73,7 @@
     "plan_record",
     "present",
     "product_prices",
+    "read_page",
     "record_income",
     "record_trade",
     "remove_bill",

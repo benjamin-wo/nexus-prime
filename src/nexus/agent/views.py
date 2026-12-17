@@ -738,6 +738,7 @@ NON_SURFACING = frozenset(
         "list_trips", "list_wallets", "load_skill", "log_move",
         "log_receipt_expense", "mark_as_move", "mark_bill_paid", "merge_category",
         "money_history", "place_info", "plan_record", "product_prices",
+        "read_page",
         "record_income", "record_trade", "remove_bill", "remove_budget", "remove_category_rule",
         "remove_from_itinerary", "remove_from_trip", "remove_pay_schedule",
         "remove_split_habit", "rename_category", "research_plan", "research_to_trip",

@@ -48,7 +48,7 @@ from nexus.evals.checks import World, mentions_amount, unsupported_numbers
 from nexus.evals.directions import canned_maps
 from nexus.evals.fixed_texts import fixed_health_texts
 from nexus.evals.prices import CannedPrices
-from nexus.evals.web import CannedLookup
+from nexus.evals.web import CannedLookup, canned_pages
 from nexus.evals.zones import Zones
 from nexus.infra.db import tables
 from nexus.infra.db.uow import SqlUnitOfWork
@@ -192,10 +192,10 @@ class Agent:
         self.photo_cache = photo_cache
         # Voice clips are heard by this (the real speech model); None: no voice cases.
         self.speech = speech
-        # Web search: a canned answer unless given the real one (``--live-web``).
+        # Web search: a canned answer unless given the real one (``--live-web``). Live fares,
+        # product prices, flight status and reading pages (``web``): always canned.
         self.lookup: WebLooker = lookup or CannedLookup()
-        # Live fares, product prices and flight status: always canned (see ``prices``).
-        self.prices = CannedPrices()
+        self.prices, self.pages = CannedPrices(), canned_pages(lambda: self.now)
         # Google Maps: canned, and only for the cases about directions (the others are about
         # a Nexus with no Maps key).
         self.places: Places | None = None
@@ -238,6 +238,7 @@ class Agent:
                 rates=FixedRates(),
                 zones=Zones(),
                 lookup=self.lookup,
+                pages=self.pages,
                 prices=self.prices,
                 places=self.places,
                 routes=self.routes,

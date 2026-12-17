@@ -25,6 +25,7 @@ from nexus.agent.tools import (
     splits,
     subscriptions,
     wallets,
+    web_page,
 )
 from nexus.agent.tools.core import Args, ToolContext, ToolResult, ToolSpec
 from nexus.agent.tools.trips import directions as trips_directions
@@ -82,6 +83,7 @@ READ_ONLY = frozenset(
         *trips_places.READ_ONLY,
         *trips_trip.READ_ONLY,
         *wallets.READ_ONLY,
+        *web_page.READ_ONLY,
     }
 )
 
@@ -217,6 +219,7 @@ ORDER = (
     "find_places",
     "find_ideas",
     "web_search",
+    "read_page",
     "flight_prices",
     "product_prices",
     "flight_status",
@@ -271,6 +274,7 @@ def build_tools(load_skill: Callable[[str], str]) -> dict[str, ToolSpec]:
             *trips_trip.SPECS,
             *trips_trip_money.SPECS,
             *wallets.SPECS,
+            *web_page.SPECS,
             _skill_tool(load_skill),
         ]
     }
