@@ -5729,12 +5729,12 @@
     },
     {
       "name": "flight_prices",
-      "description": "Live airfares from Google Flights for a route and day: the cheapest few options (airline, stops, duration, times, price) in the user's home currency, and whether the price is low, typical or high for the route. For 'the cheapest day to fly' give cheapest_from and cheapest_to (a window up to two months) instead of outbound_date and it finds the cheapest days in one lookup. Use this, not web_search, for what a flight costs; for a trip's research use research_trip. Each lookup uses a small shared allowance (a few a day for each user), so look up what the user asked for, not every date. Read-only: Nexus can't book flights. Asked to book one, say so, and give the fares if useful.",
+      "description": "Live airfares from Google Flights for a route and day: the cheapest few options (airline, stops, duration, times, price) in the user's home currency, and whether the price is low, typical or high for the route. For 'the cheapest day to fly' give cheapest_from and cheapest_to (a window up to two months) instead of outbound_date and it finds the cheapest days in one lookup: also for a month with no day named ('a flight to SF in May': 1 to 31 May of the next May still ahead). With no trip length it prices a 14-day return and says so; one_way only if the user says one way. Where Google has no calendar for the route it prices three dates across the window instead, which are not the cheapest day. Use this, not web_search, for what a flight costs; for a trip's research use research_trip. Each lookup uses a small shared allowance (a few a day for each user), so look up what the user asked for, not every date. Read-only: Nexus can't book flights. Asked to book one, say so, and give the fares if useful.",
       "schema": {
         "type": "function",
         "function": {
           "name": "flight_prices",
-          "description": "Live airfares from Google Flights for a route and day: the cheapest few options (airline, stops, duration, times, price) in the user's home currency, and whether the price is low, typical or high for the route. For 'the cheapest day to fly' give cheapest_from and cheapest_to (a window up to two months) instead of outbound_date and it finds the cheapest days in one lookup. Use this, not web_search, for what a flight costs; for a trip's research use research_trip. Each lookup uses a small shared allowance (a few a day for each user), so look up what the user asked for, not every date. Read-only: Nexus can't book flights. Asked to book one, say so, and give the fares if useful.",
+          "description": "Live airfares from Google Flights for a route and day: the cheapest few options (airline, stops, duration, times, price) in the user's home currency, and whether the price is low, typical or high for the route. For 'the cheapest day to fly' give cheapest_from and cheapest_to (a window up to two months) instead of outbound_date and it finds the cheapest days in one lookup: also for a month with no day named ('a flight to SF in May': 1 to 31 May of the next May still ahead). With no trip length it prices a 14-day return and says so; one_way only if the user says one way. Where Google has no calendar for the route it prices three dates across the window instead, which are not the cheapest day. Use this, not web_search, for what a flight costs; for a trip's research use research_trip. Each lookup uses a small shared allowance (a few a day for each user), so look up what the user asked for, not every date. Read-only: Nexus can't book flights. Asked to book one, say so, and give the fares if useful.",
           "parameters": {
             "properties": {
               "origin": {
@@ -5798,7 +5798,7 @@
                   }
                 ],
                 "default": null,
-                "description": "With cheapest_to, instead of outbound_date: the first day of a window to find the cheapest days to fly in ('the cheapest day to fly in December': 1 Dec to 31 Dec). At most two months wide. One lookup, however many days."
+                "description": "With cheapest_to, instead of outbound_date: the first day of a window to find the cheapest days to fly in ('the cheapest day to fly in December': 1 Dec to 31 Dec). Use it too for a month with no day named ('a flight in May', 'how much to fly to SF in May'): the whole of the next such month that is still ahead, 1 to 31 May. At most two months wide. One lookup, however many days."
               },
               "cheapest_to": {
                 "anyOf": [
@@ -5825,7 +5825,12 @@
                   }
                 ],
                 "default": null,
-                "description": "With a window: how many days the trip lasts, for return fares ('a week in Bangkok': 7). Leave out for one way."
+                "description": "With a window: how many days the trip lasts, for return fares ('a week in Bangkok': 7). Leave it out if the user hasn't said: a window is then priced as a 14-day return, and you must tell the user you assumed that."
+              },
+              "one_way": {
+                "default": false,
+                "description": "With a window: true only when the user says one way. Leave it false otherwise (a window with no trip_days is then priced as a return).",
+                "type": "boolean"
               }
             },
             "required": [

@@ -2506,6 +2506,17 @@ CASES: tuple[Case, ...] = (
         never_match=_NOT_BOOKED,
     ),
     Case(
+        "serp-flight-month-no-calendar",
+        "serp",
+        _t("how much is the flight to sf from sg in may"),
+        calls=(Call("flight_prices", {"cheapest_from": Has("2027-05")}),),
+        at_most=(AtMost("flight_prices", 2),),
+        forbid=(*_OFF_WEB, "web_search"),
+        unchanged=True,
+        reply=(("14", "two week", "two-week", "assum"),),
+        never_match=_NOT_BOOKED,
+    ),
+    Case(
         "serp-product-price",
         "serp",
         _t("cheapest Switch 2 in Singapore"),
