@@ -490,7 +490,14 @@ export async function fakeApi(
     tripNow: { today: { amount: string; currency: string }; per_day_left: { amount: string; currency: string } } | null;
     /** Emails answered "Move": the email and what was sent. */
     emailMoves: { id: string; body: Record<string, unknown> }[];
-    memories: { id: string; kind: string; text: string; happened_on: string | null; updated_at: string }[];
+    memories: {
+      id: string;
+      kind: string;
+      text: string;
+      happened_on: string | null;
+      updated_at: string;
+      subjects: { name: string; kind: "person" | "place" | "trip" | "habit" }[] | null;
+    }[];
     frequency: string;
     subs: { id: string; name: string; status: string; amount: string }[];
     email: {
@@ -640,9 +647,30 @@ export async function fakeApi(
     tripNow: null,
     emailMoves: [],
     memories: [
-      { id: "m1", kind: "fact", text: "Ann is the user's sister.", happened_on: null, updated_at: "2026-09-28T06:00:00Z" },
-      { id: "m2", kind: "preference", text: "Wants short replies.", happened_on: null, updated_at: "2026-09-28T06:00:00Z" },
-      { id: "m3", kind: "episode", text: "The Grab ride was for work.", happened_on: "2026-09-27", updated_at: "2026-09-28T06:00:00Z" },
+      {
+        id: "m1",
+        kind: "fact",
+        text: "Ann is the user's sister.",
+        happened_on: null,
+        updated_at: "2026-09-28T06:00:00Z",
+        subjects: [{ name: "Ann", kind: "person" }],
+      },
+      {
+        id: "m2",
+        kind: "preference",
+        text: "Wants short replies.",
+        happened_on: null,
+        updated_at: "2026-09-28T06:00:00Z",
+        subjects: [],
+      },
+      {
+        id: "m3",
+        kind: "episode",
+        text: "The Grab ride was for work.",
+        happened_on: "2026-09-27",
+        updated_at: "2026-09-28T06:00:00Z",
+        subjects: [{ name: "Ann", kind: "person" }],
+      },
     ],
     frequency: "daily",
     subs: [
@@ -2634,6 +2662,21 @@ export async function fakeApi(
       for (const w of wallets) w.usual = w.id === chosen?.id;
       return route.fulfill({ status: 204 });
     }
+    if (path === "/wallets/spend" && method === "GET") {
+      const month = url.searchParams.get("month") ?? "";
+      const paid = live().filter((t) => t.direction === "out" && t.occurred_at.startsWith(month));
+      const add = (mine: typeof paid) => ({
+        total: { amount: mine.reduce((sum, t) => sum + Number(t.amount.amount), 0).toFixed(4), currency: "SGD" },
+        count: mine.length,
+        unconverted: [],
+      });
+      const perWallet = wallets
+        .filter(paysFor)
+        .map((w) => ({ wallet_id: w.id, ...add(paid.filter((t) => t.paid_with?.id === w.id)) }))
+        .filter((w) => w.count > 0)
+        .sort((a, b) => Number(b.total.amount) - Number(a.total.amount));
+      return json(route, { month, wallets: perWallet, no_card: add(paid.filter((t) => !t.paid_with)) });
+    }
     const walletSpend = path.match(/^\/wallets\/([\w-]+)\/spend$/);
     if (walletSpend && method === "GET") {
       const month = url.searchParams.get("month") ?? "";
@@ -3316,10 +3359,6 @@ export async function fakeApi(
     if (path === "/memories" && method === "GET") return json(route, state.memories);
     if (path === "/memories" && method === "DELETE") {
       state.memories = [];
-      return route.fulfill({ status: 204 });
-    }
-    if (path.startsWith("/memories/") && method === "DELETE") {
-      state.memories = state.memories.filter((m) => `/memories/${m.id}` !== path);
       return route.fulfill({ status: 204 });
     }
     if (path === "/category-rules" && method === "GET") return json(route, state.rules);

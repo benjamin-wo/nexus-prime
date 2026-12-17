@@ -70,6 +70,8 @@ export type TodayFigures = {
   kcal?: string | null;
   protein_g?: string | null;
   kcal_target?: string | null;
+  /** Some of it is the AI's estimate. */
+  estimated?: boolean;
   workout?: WorkoutFigures | null;
 };
 export type WeightFigures = {

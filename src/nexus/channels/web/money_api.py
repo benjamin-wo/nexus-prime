@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Response
 from pydantic import Field
 
+from nexus.application import card_spend as card_cases
 from nexus.application import categories as category_cases
 from nexus.application import category_rules as rule_cases
 from nexus.application import memory as memory_cases
@@ -278,6 +279,54 @@ async def set_usual_card(body: UsualCardIn, auth: Auth, web: Runtime) -> Respons
     return Response(status_code=204)
 
 
+class CardSpendOut(Model):
+    total: MoneyOut  # home currency
+    count: int
+    unconverted: list[MoneyOut]  # foreign amounts left out: no rate available
+
+
+class WalletCardSpendOut(CardSpendOut):
+    wallet_id: UUID
+
+
+class AllCardSpendOut(Model):
+    month: str  # YYYY-MM
+    wallets: list[WalletCardSpendOut]  # those with spending, largest first
+    no_card: CardSpendOut  # money out with no wallet noted
+
+
+@router.get("/wallets/spend")
+async def all_wallets_spend(
+    auth: Auth, web: Runtime, month: Annotated[str | None, Query()] = None
+) -> AllCardSpendOut:
+    """What each paying wallet paid for in a month (this one by default, in the user's time
+    zone), largest first, and what has no wallet noted: the figures of
+    ``/wallets/{wallet_id}/spend`` for all of them at once."""
+    user = auth.user
+    today = web.clock().astimezone(_tz(user)).date()
+    first = _month_of(month, today)
+    found = await card_cases.spend_by_wallet(
+        web.uow(),
+        web.rates,
+        user,
+        _day_start(user, first),
+        _day_start(user, _month_start(first, -1)),
+    )
+
+    def out(spend: wallet_cases.WalletSpend) -> dict[str, Any]:
+        return {
+            "total": money(spend.total),
+            "count": spend.count,
+            "unconverted": [money(m) for m in spend.unconverted],
+        }
+
+    return AllCardSpendOut(
+        month=f"{first:%Y-%m}",
+        wallets=[WalletCardSpendOut(wallet_id=c.wallet.id, **out(c.spend)) for c in found.cards],
+        no_card=CardSpendOut(**out(found.no_card)),
+    )
+
+
 class WalletSpendOut(Model):
     month: str  # YYYY-MM
     total: MoneyOut  # home currency
@@ -492,12 +541,18 @@ async def remove_category_rule(rule_id: UUID, auth: Auth, web: Runtime) -> None:
 # --- what Nexus remembers ------------------------------------------------------------
 
 
+class SubjectOut(Model):
+    name: str
+    kind: str
+
+
 class MemoryOut(Model):
     id: UUID
     kind: str
     text: str
     happened_on: date | None
     updated_at: datetime
+    subjects: list[SubjectOut] | None
 
 
 @router.get("/memories")
@@ -510,14 +565,14 @@ async def memories(auth: Auth, web: Runtime) -> list[MemoryOut]:
             text=m.text,
             happened_on=m.happened_on,
             updated_at=m.updated_at,
+            subjects=(
+                [SubjectOut(name=s.name, kind=s.kind.value) for s in m.subjects]
+                if m.subjects is not None
+                else None
+            ),
         )
         for m in found
     ]
-
-
-@router.delete("/memories/{memory_id}", status_code=204)
-async def forget_memory(memory_id: UUID, auth: Auth, web: Runtime) -> None:
-    await memory_cases.forget(web.uow(), auth.user.id, memory_id)
 
 
 @router.delete("/memories", status_code=204)

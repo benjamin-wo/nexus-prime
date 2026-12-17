@@ -91,17 +91,18 @@ test("adding a holding and recording a trade say what was done", async ({ page }
   await expect(toast(page)).toContainText("Recorded: sold 1 MSFT");
 });
 
-test("forgetting a memory asks first", async ({ page }) => {
+test("forgetting everything Nexus remembers asks first", async ({ page }) => {
   await fakeApi(page);
   await page.goto("/settings/memory");
   const card = page.getByRole("region", { name: "What Nexus remembers" });
-  await card.getByRole("button", { name: "Forget: Ann is the user's sister." }).click();
-  const ask = card.getByRole("group", { name: "Forget: Ann is the user's sister." });
-  await ask.getByRole("button", { name: "Keep" }).click();
-  await expect(card.getByText("Ann is the user's sister.")).toBeVisible();
-  await card.getByRole("button", { name: "Forget: Ann is the user's sister." }).click();
-  await ask.getByRole("button", { name: "Forget" }).click();
-  await expect(card.getByText("Ann is the user's sister.")).toHaveCount(0);
+  await expect(card.getByRole("link", { name: /Ann.*2 notes/ })).toBeVisible();
+  await expect(card.getByRole("button", { name: /^Forget:/ })).toHaveCount(0);
+  await card.getByRole("button", { name: "Forget everything" }).click();
+  await card.getByRole("button", { name: "Keep" }).click();
+  await expect(card.getByRole("link", { name: /Ann.*2 notes/ })).toBeVisible();
+  await card.getByRole("button", { name: "Forget everything" }).click();
+  await card.getByRole("button", { name: "Forget all" }).click();
+  await expect(card.getByText(/Nothing yet/)).toBeVisible();
 });
 
 async function addTokyo(page: Page) {

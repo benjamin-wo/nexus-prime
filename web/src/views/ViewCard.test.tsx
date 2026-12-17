@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { mockApi, renderWithProviders } from "../testing";
+import { ESTIMATE_DISCLAIMER } from "../health/estimateNote";
 import { ViewCard } from "./ViewCard";
 import { viewPath } from "./paths";
 import type { CardView } from "./types";
@@ -234,13 +235,24 @@ describe("a card for each kind of view", () => {
       { kind: "health.today", params: {}, focus: true },
       {
         "GET /views/health.today": () =>
-          answer("health.today", "Your day", { day: "2026-11-27", meals: 2, kcal: "1600", protein_g: "90", kcal_target: "2200", workout: { state: "planned", routine: "Push day", exercises: 5 } }),
+          answer("health.today", "Your day", { day: "2026-11-27", meals: 2, kcal: "1600", protein_g: "90", kcal_target: "2200", estimated: true, workout: { state: "planned", routine: "Push day", exercises: 5 } }),
       },
     );
     const card = await screen.findByRole("region", { name: "Your day" });
     expect(await within(card).findByText("2 logged")).toBeInTheDocument();
     expect(within(card).getByText(/about 1,600 kcal/)).toBeInTheDocument();
     expect(within(card).getByText("Push day")).toBeInTheDocument();
+    expect(within(card).getByText(ESTIMATE_DISCLAIMER)).toBeInTheDocument();
+  });
+
+  it("doesn't call the user's own or the database's figures an estimate", async () => {
+    draw(
+      { kind: "health.today", params: {}, focus: true },
+      { "GET /views/health.today": () => answer("health.today", "Your day", { day: "2026-11-27", meals: 1, kcal: "600", estimated: false }) },
+    );
+    const card = await screen.findByRole("region", { name: "Your day" });
+    expect(await within(card).findByText(/about 600 kcal/)).toBeInTheDocument();
+    expect(within(card).queryByText(ESTIMATE_DISCLAIMER)).toBeNull();
   });
 
   it("says today's food in words and no numbers in numbers-free mode", async () => {
@@ -252,6 +264,7 @@ describe("a card for each kind of view", () => {
     expect(await within(card).findByText("1 logged")).toBeInTheDocument();
     expect(within(card).queryByText(/kcal/)).toBeNull();
     expect(within(card).queryByText(/\bg\b/)).toBeNull();
+    expect(within(card).queryByText(ESTIMATE_DISCLAIMER)).toBeNull();
   });
 
   it("shows the weight trend with a sparkline", async () => {

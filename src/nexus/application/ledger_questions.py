@@ -44,6 +44,7 @@ class GroupBy(StrEnum):
     WEEK = "week"
     MONTH = "month"
     WEEKDAY = "weekday"
+    CARD = "card"  # the wallet that paid; money out only
 
 
 class Measure(StrEnum):
@@ -53,6 +54,7 @@ class Measure(StrEnum):
     LARGEST = "largest"
 
 
+NO_CARD_LABEL = "No card noted"
 _NONE = UUID(int=0)
 _OVER_TIME = {GroupBy.DAY, GroupBy.WEEK, GroupBy.MONTH, GroupBy.WEEKDAY}
 
@@ -73,6 +75,9 @@ class LedgerQuestion:
     min_amount: Decimal | None = None  # home currency, inclusive
     max_amount: Decimal | None = None
     weekdays: frozenset[int] | None = None  # 0 is Monday, in the user's timezone
+    # Money out only: paid with this wallet, or with none noted.
+    paid_with_wallet_id: UUID | None = None
+    without_paid_with: bool = False
     group_by: GroupBy | None = None
     measure: Measure = Measure.TOTAL
     top: int = 10
@@ -163,6 +168,12 @@ def previous_period(start: datetime, end: datetime, tz: ZoneInfo) -> tuple[datet
     return start - (end - start), start
 
 
+def charged_to_card(q: LedgerQuestion) -> bool:
+    """Whether the question is about which card paid. Its figures are as charged to the card
+    (what friends paid back on a split is not taken off), so they equal the Money page's."""
+    return bool(q.paid_with_wallet_id or q.without_paid_with or q.group_by is GroupBy.CARD)
+
+
 def _check(q: LedgerQuestion) -> None:
     require_aware(q.start, field_name="start")
     require_aware(q.end, field_name="end")
@@ -174,6 +185,10 @@ def _check(q: LedgerQuestion) -> None:
         raise InvalidInput("choose a category or uncategorised, not both")
     if q.direction is not Direction.MOVE and (q.wallet_id or q.from_wallet_id or q.to_wallet_id):
         raise InvalidInput("a wallet filter is for transfers; ask about transfers")
+    if q.direction is not Direction.OUT and charged_to_card(q):
+        raise InvalidInput("which card paid is for spending: ask about money out")
+    if q.paid_with_wallet_id and q.without_paid_with:
+        raise InvalidInput("choose a card or no card noted, not both")
     if q.direction is Direction.MOVE and (q.category_id or q.uncategorised):
         raise InvalidInput("a transfer has no category")
     for bound in (q.min_amount, q.max_amount):
@@ -216,6 +231,10 @@ def _key(item: Item, by: GroupBy, names: dict[UUID, str]) -> tuple[str, str]:
             return day.strftime("%Y-%m"), day.strftime("%Y-%m")
         case GroupBy.WEEKDAY:
             return str(day.weekday()), WEEKDAYS[day.weekday()]
+        case GroupBy.CARD:
+            wallet_id = tx.paid_with_wallet_id
+            label = names.get(wallet_id, "Another wallet") if wallet_id else NO_CARD_LABEL
+            return f"{label.casefold()} {wallet_id or ''}", label
 
 
 def _measure(group: Group, measure: Measure) -> Decimal:
@@ -230,8 +249,38 @@ def _measure(group: Group, measure: Measure) -> Decimal:
             return group.largest.amount
 
 
+def _home_sum(items: list[Item]) -> Decimal:
+    return sum((i.home.amount for i in items), Decimal(0))
+
+
+def _by_day_and_card(
+    found: dict[tuple[str, date], fx.Rate | None], home: str
+) -> Callable[[list[Item]], Decimal]:
+    """A total the way the Money page's card figures make it (``wallets.spend_with``): each
+    card's amounts added up per local day and currency, and each such sum converted at its
+    day's rate, so a figure here equals the page's to the cent."""
+
+    def total(items: list[Item]) -> Decimal:
+        sums: dict[tuple[UUID | None, date, str], Decimal] = {}
+        for item in items:
+            tx = item.transaction
+            key = (tx.paid_with_wallet_id, item.day, tx.amount.currency)
+            sums[key] = sums.get(key, Decimal(0)) + tx.amount.amount
+        converted = (
+            fx.convert(Money(amount, currency), day, home, found).home
+            for (_, day, currency), amount in sums.items()
+        )
+        return sum((m.amount for m in converted if m is not None), Decimal(0))
+
+    return total
+
+
 def _groups(
-    items: list[Item], q: LedgerQuestion, home: str, names: dict[UUID, str]
+    items: list[Item],
+    q: LedgerQuestion,
+    home: str,
+    names: dict[UUID, str],
+    add_up: Callable[[list[Item]], Decimal] = _home_sum,
 ) -> tuple[list[Group], int]:
     if q.group_by is None:
         return [], 0
@@ -242,7 +291,7 @@ def _groups(
         buckets.setdefault(key, (label, []))[1].append(item)
     groups: list[tuple[str, Group]] = []
     for key, (label, members) in buckets.items():
-        total = sum((m.home.amount for m in members), Decimal(0))
+        total = add_up(members)
         groups.append(
             (
                 key,
@@ -273,6 +322,7 @@ async def _figures(
     names: dict[UUID, str],
 ) -> Figures:
     tz, home = ZoneInfo(user.timezone), user.home_currency
+    gross = charged_to_card(q)
     async with uow:
         page = await uow.ledger.list_transactions(
             user.id,
@@ -286,17 +336,19 @@ async def _figures(
                 wallet_id=q.wallet_id,
                 from_wallet_id=q.from_wallet_id,
                 to_wallet_id=q.to_wallet_id,
+                paid_with_wallet_id=q.paid_with_wallet_id,
+                without_paid_with=q.without_paid_with,
                 status=TransactionStatus.CONFIRMED,
                 search=q.search,
                 sort=SortField.OCCURRED_AT,
                 limit=MAX_ROWS,
             ),
         )
-        lineage = await uow.ledger.lineage(user.id, [tx.id for tx in page.items])
+        lineage = {} if gross else await uow.ledger.lineage(user.id, [tx.id for tx in page.items])
     local = []
     for tx in page.items:
         # The user's own money: what friends paid back comes off the bill, and
-        # money in that only repaid a bill isn't income.
+        # money in that only repaid a bill isn't income. As charged to a card, it doesn't.
         moved = lineage.get(tx.id)
         repaid = moved.repaid(tx.id) if moved else Decimal(0)
         if repaid >= tx.amount.amount:
@@ -321,8 +373,9 @@ async def _figures(
         if tx.amount.currency != home:
             converted.append(tx.amount)
         items.append(Item(tx, amount, day))
-    total = sum((i.home.amount for i in items), Decimal(0))
-    groups, more = _groups(items, q, home, names)
+    add_up = _by_day_and_card(found, home) if gross else _home_sum
+    total = add_up(items)
+    groups, more = _groups(items, q, home, names, add_up)
     return Figures(
         start=start,
         end=end,
@@ -346,6 +399,9 @@ async def ask_ledger(
     async with uow_factory() as db:
         cats = await db.ledger.list_categories(user.id)
     names = {c.id: c.name for c in cats}
+    if q.group_by is GroupBy.CARD:  # ids are never shared, so one map names both
+        async with uow_factory() as db:
+            names |= {w.id: w.name for w in await db.ledger.list_wallets(user.id)}
     current = await _figures(uow_factory(), rates, user, q, q.start, q.end, names)
     previous = None
     if q.compare_previous:
