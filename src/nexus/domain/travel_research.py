@@ -57,11 +57,13 @@ class PriceRange:
 
 
 _PRIVATE_HOSTS = ("localhost", "localdomain", "internal", "local", "lan", "home", "corp")
+_DEFAULT_PORT = {"https": 443, "http": 80}
 
 
-def safe_url(raw: object) -> str | None:
-    """A public https address, or None: no other schemes, credentials, odd ports,
-    IP addresses or internal names."""
+def safe_url(raw: object, *, schemes: Sequence[str] = ("https",)) -> str | None:
+    """A public web address, or None: https unless ``schemes`` allows http too, and no
+    other schemes, credentials, odd ports, IP addresses, internal names or a last label
+    with no letter in it ("0x7f.1")."""
     if not isinstance(raw, str):
         return None
     url = raw.strip()
@@ -73,16 +75,17 @@ def safe_url(raw: object) -> str | None:
     except ValueError:
         return None
     host = (parts.hostname or "").rstrip(".").lower()
-    if parts.scheme != "https" or not host or parts.username or parts.password:
+    if parts.scheme not in schemes or not host or parts.username or parts.password:
         return None
-    if port not in (None, 443):
+    if port not in (None, _DEFAULT_PORT.get(parts.scheme)):
         return None
     try:
         ipaddress.ip_address(host)
         return None  # a bare IP address, public or not
     except ValueError:
         pass
-    if "." not in host or host.split(".")[-1] in _PRIVATE_HOSTS:
+    last = host.split(".")[-1]
+    if "." not in host or last in _PRIVATE_HOSTS or not any(c.isalpha() for c in last):
         return None
     return url
 

@@ -83,6 +83,8 @@ async def _web_search(ctx: ToolContext, a: WebSearchArgs) -> ToolResult:
         found.text,
     ]
     if found.sources:
+        # A handle stands for each source's page, whose address the agent never sees.
+        handles = ctx.pages.remember(ctx.user.id, found.sources) if ctx.pages else {}
         lines.append("Sources:")
         for s in found.sources:
             when = (
@@ -90,7 +92,13 @@ async def _web_search(ctx: ToolContext, a: WebSearchArgs) -> ToolResult:
                 if s.published
                 else ""
             )
-            lines.append(f"[{s.id}] {s.title} ({site_name(s.url, s.title)}){when}")
+            page = f" (page {handles[s.id]})" if s.id in handles else ""
+            lines.append(f"[{s.id}] {s.title} ({site_name(s.url, s.title)}){when}{page}")
+        if handles:
+            lines.append(
+                "If this lacks the detail the user needs, read_page can read a source's page: "
+                "call it once with its handle (like p7), not web_search again."
+            )
     lines.append(
         "Answer in your own words and name the source briefly, with its date when it "
         "matters ('per HardwareZone, 11 May'). No web addresses: the links show as buttons "

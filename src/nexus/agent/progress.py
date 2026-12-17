@@ -123,6 +123,7 @@ LABELS: dict[str, str] = {
     "research_to_trip": "Adding what I found to the trip",
     # Looking things up
     "web_search": "Looking that up on the web",
+    "read_page": "Reading the page",
     "find_places": "Finding places",
     "find_ideas": "Looking for ideas",
     "place_info": "Checking the place",

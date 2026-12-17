@@ -17,6 +17,7 @@ from nexus.application.places import Places
 from nexus.application.ports import UnitOfWork
 from nexus.application.routes import Routes
 from nexus.application.web_lookup import WebLooker
+from nexus.application.web_pages import PageReading
 from nexus.application.whereabouts import ZoneFinder
 from nexus.domain.errors import InvalidInput
 from nexus.domain.ledger import (
@@ -46,6 +47,12 @@ class ToolContext:
     ideas: IdeaFinder | None = None
     # Looking things up on the web; None when not set up.
     lookup: WebLooker | None = None
+    # Reading web pages the user sent or a search found; None when not set up.
+    pages: PageReading | None = None
+    # The web addresses (normal form) in what the user typed lately: the only ones, with a
+    # search's sources, that read_page may open. Their own words only, never text read from
+    # an image, a PDF or a forwarded voice note. Empty outside a chat turn.
+    typed_urls: frozenset[str] = frozenset()
     # Live fares, product prices and flight status (SerpApi); None when not set up.
     prices: PriceLooker | None = None
     # Finds the time zone of a place by name, for set_timezone; None when not set up.

@@ -36,6 +36,7 @@ from nexus.application.splits import list_open_ious, split_bill
 from nexus.application.transactions import NewTransaction, list_ledger, log_transaction
 from nexus.application.users import get_user
 from nexus.application.web_lookup import Lookup, WebLooker
+from nexus.application.web_pages import PageReading
 from nexus.application.web_search import Recency
 from nexus.channels.web.chat_stream import stream_turn
 from nexus.domain.ledger import Direction, ShareRequest, Source, UserId
@@ -68,6 +69,7 @@ def build(
     prices: PriceLooker | None = None,
     meals: MealReader | None = None,
     views: bool = False,
+    pages: PageReading | None = None,
 ) -> AgentService:
     skills = SkillLibrary.load()
 
@@ -87,6 +89,7 @@ def build(
             departments=departments,
             places=places,
             lookup=lookup,
+            pages=pages,
             prices=prices,
             views=views,
         )
