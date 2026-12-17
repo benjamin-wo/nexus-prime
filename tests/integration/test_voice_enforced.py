@@ -67,8 +67,10 @@ pytestmark = pytest.mark.integration
 # each index line, 35 characters each): 16826 became 16896. Then the nutrition skill gained
 # correct_food (", correct_food" in its index line, 14 characters, the only difference): 16896
 # became 16910.
-DEFAULT_PREFIX_SHA256 = "546bc74a9ff5fb2e1bc690d7ee03930b380c423a6f69f9cd9168642c31d4f136"
-DEFAULT_PREFIX_LENGTH = 16910
+# Then directions came to chat: a rule for get_directions and its name in the trips skill's
+# index line (the only differences): 16910 became 17203.
+DEFAULT_PREFIX_SHA256 = "eeb0012a5ee05bb303c185226a6b2822e05da6107419e5d45e327abeb13f08f6"
+DEFAULT_PREFIX_LENGTH = 17203
 
 
 def prefix_of(prompt: str) -> str:
