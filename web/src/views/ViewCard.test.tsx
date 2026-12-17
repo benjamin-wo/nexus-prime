@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { mockApi, renderWithProviders } from "../testing";
+import { ESTIMATE_DISCLAIMER } from "../health/estimateNote";
 import { ViewCard } from "./ViewCard";
 import { viewPath } from "./paths";
 import type { CardView } from "./types";
@@ -64,6 +65,7 @@ describe("a card for each kind of view", () => {
     draw(
       { kind: "finance.budgets", params: NOV, focus: false },
       {
+        "GET /categories/colours": () => ({ Transport: 1, Dining: 2, Fun: 3 }),
         "GET /views/finance.budgets": () =>
           answer("finance.budgets", "Your budgets for November 2026", {
             count: 6,
@@ -86,8 +88,10 @@ describe("a card for each kind of view", () => {
     expect(within(card).getByText(/SGD\s?50(\.00)? left/)).not.toHaveClass("vc-warn", "vc-over");
     expect(within(card).getByText(/SGD\s?341\.80 of SGD\s?375/)).toBeInTheDocument();
     expect(within(card).getAllByRole("meter")).toHaveLength(4);
-    // Each budget's track is filled in its own earth colour, in order.
-    expect([...card.querySelectorAll(".vc-track i")].map((i) => i.className)).toEqual(["sw-1", "sw-2", "sw-3", "sw-4"]);
+    // Each budget's track is filled in its category's own colour, not its place in the list.
+    await waitFor(() =>
+      expect([...card.querySelectorAll(".vc-track i")].map((i) => i.className)).toEqual(["sw-2", "rest", "sw-1", "sw-3"]),
+    );
     expect(within(card).queryByText("Gifts")).toBeNull(); // compact: the first four
     expect(within(card).getByText(/2 more/)).toBeInTheDocument();
   });
@@ -111,6 +115,7 @@ describe("a card for each kind of view", () => {
     draw(
       { kind: "finance.spending", params: NOV, focus: true },
       {
+        "GET /categories/colours": () => ({ Transport: 1, Dining: 3 }),
         "GET /views/finance.spending": () =>
           answer("finance.spending", "Where your money went in November 2026", {
             spent: sgd("300"),
@@ -126,8 +131,11 @@ describe("a card for each kind of view", () => {
     expect(await within(card).findByText("12 entries")).toBeInTheDocument();
     expect(within(card).getByRole("list", { name: "Spending by category" })).toBeInTheDocument();
     expect(card.querySelectorAll(".split-bar span")).toHaveLength(2);
-    // The legend names each category with its swatch, in the earth order.
-    expect([...card.querySelectorAll(".vc-legend .swatch")].map((i) => i.className)).toEqual(["swatch sw-1", "swatch sw-2"]);
+    // The legend names each category with its own swatch, and the bar's segments match.
+    await waitFor(() =>
+      expect([...card.querySelectorAll(".vc-legend .swatch")].map((i) => i.className)).toEqual(["swatch sw-3", "swatch sw-1"]),
+    );
+    expect([...card.querySelectorAll(".split-bar span")].map((i) => i.className)).toEqual(["sw-3", "sw-1"]);
   });
 
   it("shows a trip's budget", async () => {
@@ -141,6 +149,47 @@ describe("a card for each kind of view", () => {
     const card = await screen.findByRole("region", { name: "Your trip's budget" });
     expect(await within(card).findByText("Left in the budget")).toBeInTheDocument();
     expect(within(card).getByText("40% spent")).toBeInTheDocument();
+  });
+
+  describe("a trip's plan", () => {
+    const plan = (over: Record<string, unknown> = {}) => ({
+      destination: "Tokyo", start: "2027-01-21", end: "2027-01-23", days: 3, planned: 4, todos_open: 2,
+      next: [{ day: "2027-01-21", items: ["10:00 teamLab", "Dinner in Shinjuku"] }], shared_by: null, ...over,
+    });
+    const show = (figures: Record<string, unknown>) =>
+      draw(
+        { kind: "travel.trip_plan", params: { trip_id: "t1" }, focus: false },
+        { "GET /views/travel.trip_plan": () => answer("travel.trip_plan", "Your Tokyo plan", figures) },
+      );
+
+    it("shows the destination, dates, counts and the next day's items", async () => {
+      show(plan());
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("Tokyo")).toBeInTheDocument();
+      expect(within(card).getByText("21–23 Jan")).toBeInTheDocument();
+      expect(within(card).getByText("4 plans over 3 days · 2 to-dos")).toBeInTheDocument();
+      expect(within(card).getByText("Thu 21 Jan")).toBeInTheDocument();
+      expect(within(card).getByText("10:00 teamLab · Dinner in Shinjuku")).toBeInTheDocument();
+      expect(within(card).queryByText(/Shared by/)).toBeNull();
+    });
+
+    it("says so when nothing is planned", async () => {
+      show(plan({ planned: 0, todos_open: 0, next: [] }));
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("Nothing planned yet")).toBeInTheDocument();
+    });
+
+    it("says who shared it", async () => {
+      show(plan({ shared_by: "Mei" }));
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("Shared by Mei")).toBeInTheDocument();
+    });
+
+    it("uses the singular and leaves out zero to-dos", async () => {
+      show(plan({ days: 1, planned: 1, todos_open: 0, end: "2027-01-21" }));
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("1 plan over 1 day")).toBeInTheDocument();
+    });
   });
 
   it("shows the portfolio with signed changes", async () => {
@@ -193,13 +242,24 @@ describe("a card for each kind of view", () => {
       { kind: "health.today", params: {}, focus: true },
       {
         "GET /views/health.today": () =>
-          answer("health.today", "Your day", { day: "2026-11-27", meals: 2, kcal: "1600", protein_g: "90", kcal_target: "2200", workout: { state: "planned", routine: "Push day", exercises: 5 } }),
+          answer("health.today", "Your day", { day: "2026-11-27", meals: 2, kcal: "1600", protein_g: "90", kcal_target: "2200", estimated: true, workout: { state: "planned", routine: "Push day", exercises: 5 } }),
       },
     );
     const card = await screen.findByRole("region", { name: "Your day" });
     expect(await within(card).findByText("2 logged")).toBeInTheDocument();
     expect(within(card).getByText(/about 1,600 kcal/)).toBeInTheDocument();
     expect(within(card).getByText("Push day")).toBeInTheDocument();
+    expect(within(card).getByText(ESTIMATE_DISCLAIMER)).toBeInTheDocument();
+  });
+
+  it("doesn't call the user's own or the database's figures an estimate", async () => {
+    draw(
+      { kind: "health.today", params: {}, focus: true },
+      { "GET /views/health.today": () => answer("health.today", "Your day", { day: "2026-11-27", meals: 1, kcal: "600", estimated: false }) },
+    );
+    const card = await screen.findByRole("region", { name: "Your day" });
+    expect(await within(card).findByText(/about 600 kcal/)).toBeInTheDocument();
+    expect(within(card).queryByText(ESTIMATE_DISCLAIMER)).toBeNull();
   });
 
   it("says today's food in words and no numbers in numbers-free mode", async () => {
@@ -211,6 +271,7 @@ describe("a card for each kind of view", () => {
     expect(await within(card).findByText("1 logged")).toBeInTheDocument();
     expect(within(card).queryByText(/kcal/)).toBeNull();
     expect(within(card).queryByText(/\bg\b/)).toBeNull();
+    expect(within(card).queryByText(ESTIMATE_DISCLAIMER)).toBeNull();
   });
 
   it("shows the weight trend with a sparkline", async () => {
@@ -360,8 +421,114 @@ describe("how a card loads", () => {
     expect(screen.getByRole("region", { name: "Your budgets" })).toBeInTheDocument(); // the kind's name stands in for the caption
     expect(calls).toHaveLength(0);
     seen?.([{ isIntersecting: true }]);
-    await waitFor(() => expect(calls).toHaveLength(1));
+    await waitFor(() => expect(calls.filter((c) => c.path.startsWith("/views/"))).toHaveLength(1));
     vi.unstubAllGlobals();
+  });
+});
+
+describe("a logged entry", () => {
+  const ENTRY = { transaction_id: "tx-1" };
+  const entry = (over: Record<string, unknown> = {}) =>
+    answer(
+      "finance.entry",
+      "Logged entry",
+      {
+        id: "tx-1",
+        merchant: "Kopi Corner",
+        note: null,
+        category: "Dining Out",
+        amount: sgd("5.50"),
+        direction: "out",
+        date: "2026-11-27",
+        days_ago: 0,
+        split: null,
+        undone: false,
+        undoable: true,
+        ...over,
+      },
+      ENTRY,
+    );
+
+  it("is one compact row: merchant, category and day, the amount and an Undo, with no heading or Open", async () => {
+    draw({ kind: "finance.entry", params: ENTRY, focus: true }, { "GET /views/finance.entry": () => entry() });
+    const card = await screen.findByRole("region", { name: "Logged: Kopi Corner" });
+    expect(within(card).getByText("Kopi Corner")).toBeInTheDocument();
+    expect(within(card).getByText("Dining Out · today")).toBeInTheDocument();
+    expect(within(card).getByText(/SGD\s?5\.50/)).toBeInTheDocument();
+    expect(within(card).getByRole("button", { name: "Undo Kopi Corner" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Open/ })).not.toBeInTheDocument();
+  });
+
+  it("says yesterday, an older day, who it was split with and money in", async () => {
+    draw(
+      { kind: "finance.entry", params: ENTRY, focus: false },
+      { "GET /views/finance.entry": () => entry({ days_ago: 1, split: { people: ["Ann"], owed: [] } }) },
+    );
+    expect(await screen.findByText("Dining Out · yesterday · split with Ann")).toBeInTheDocument();
+  });
+
+  it("shows money in with a plus and a plain title when there is no merchant", async () => {
+    draw(
+      { kind: "finance.entry", params: ENTRY, focus: false },
+      { "GET /views/finance.entry": () => entry({ merchant: null, category: null, direction: "in", days_ago: 5, date: "2026-11-22" }) },
+    );
+    const card = await screen.findByRole("region", { name: "Logged: Income" });
+    expect(within(card).getByText(/^\+SGD/)).toBeInTheDocument();
+    // The date is in the reader's locale: "22 Nov" (en-SG, en-GB) or "Nov 22" (en-US, as on CI).
+    expect(within(card).getByText(/^Money in · (22 Nov|Nov 22)$/)).toBeInTheDocument();
+  });
+
+  it("Undo removes that entry only, tells the page and then shows it undone, with no button", async () => {
+    const user = userEvent.setup();
+    let undone = false;
+    const onChanged = vi.fn();
+    const calls = mockApi({
+      "GET /views/finance.entry": () => entry({ undone, undoable: !undone }),
+      "DELETE /transactions/tx-1": () => {
+        undone = true;
+        return { id: "tx-1" };
+      },
+    });
+    renderWithProviders(<ViewCard view={{ kind: "finance.entry", params: ENTRY, focus: true }} onOpen={() => {}} onChanged={onChanged} />);
+    await user.click(await screen.findByRole("button", { name: "Undo Kopi Corner" }));
+    expect(await screen.findByText("Undone")).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === "DELETE")).toEqual([{ method: "DELETE", path: "/transactions/tx-1", body: undefined }]);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: /Undo/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Logged: Kopi Corner" })).toHaveAttribute("data-undone", "true");
+  });
+
+  it("opens already undone when it was removed before (a history line)", async () => {
+    draw({ kind: "finance.entry", params: ENTRY, focus: false }, { "GET /views/finance.entry": () => entry({ undone: true, undoable: false }) });
+    expect(await screen.findByText("Undone")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Undo/ })).not.toBeInTheDocument();
+  });
+
+  it("says when Undo fails and leaves the button", async () => {
+    const user = userEvent.setup();
+    mockApi({
+      "GET /views/finance.entry": () => entry(),
+      "DELETE /transactions/tx-1": () => new Response(JSON.stringify({ detail: "That's gone" }), { status: 404 }),
+    });
+    renderWithProviders(<ViewCard view={{ kind: "finance.entry", params: ENTRY, focus: true }} onOpen={() => {}} />);
+    await user.click(await screen.findByRole("button", { name: "Undo Kopi Corner" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo Kopi Corner" })).toBeEnabled();
+  });
+
+  it("loads, and fails with a Retry", async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    draw(
+      { kind: "finance.entry", params: ENTRY, focus: true },
+      { "GET /views/finance.entry": () => (fail ? new Response("{}", { status: 500 }) : entry()) },
+    );
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't load this entry.")).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Kopi Corner")).toBeInTheDocument();
   });
 });
 
@@ -370,7 +537,10 @@ describe("where Open goes", () => {
     ["finance.month_outlook", { month: "2026-10" }, "/accounting?month=2026-10"],
     ["finance.spending", { month: "2026-10" }, "/accounting?month=2026-10"],
     ["finance.budgets", { month: "2026-10" }, "/accounting/budgets?month=2026-10"],
+    ["finance.entry", { transaction_id: "x" }, "/accounting/ledger"],
     ["travel.trip_budget", { trip_id: "abc" }, "/travel/trips/abc?tab=money"],
+    ["travel.trip_plan", { trip_id: "abc" }, "/travel/trips/abc?tab=plan"],
+    ["travel.trip_plan", {}, "/travel"],
     ["invest.portfolio", {}, "/investment"],
     ["health.today", { day: "2026-11-20" }, "/health?day=2026-11-20"],
     ["health.today", {}, "/health"],

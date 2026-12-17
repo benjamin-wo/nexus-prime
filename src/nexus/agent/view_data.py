@@ -24,16 +24,21 @@ from nexus.agent.progress import TurnViews
 from nexus.agent.tools.core import ToolContext, ToolResult
 from nexus.agent.tools.fx import rates
 from nexus.agent.tools.helpers import parse_day
+from nexus.agent.view_capabilities import Surface, on_surface
 from nexus.agent.views import (
     CATALOG,
     Adjustment,
     DayFacts,
     DayParams,
+    EntryFacts,
+    EntryParams,
     MonthParams,
     OutlookParams,
     RecordsParams,
     SpendingParams,
     TripBudgetParams,
+    TripPlan,
+    TripPlanParams,
     ViewKind,
     ViewParams,
     ViewRef,
@@ -43,6 +48,7 @@ from nexus.agent.views import (
     surfaced,
 )
 from nexus.application import budgets as budget_cases
+from nexus.application import categories as category_cases
 from nexus.application import coach as coach_cases
 from nexus.application import energy as energy_cases
 from nexus.application import gym as gym_cases
@@ -55,6 +61,7 @@ from nexus.application import trip_access as access_cases
 from nexus.application import trips as trip_cases
 from nexus.application.wallet_figures import month_range
 from nexus.domain.errors import ConsentRequired, InvalidInput, NexusError
+from nexus.domain.trip_access import clean_name
 
 log = logging.getLogger(__name__)
 
@@ -92,12 +99,42 @@ async def _spending(ctx: ToolContext, p: SpendingParams) -> Any:
     )
 
 
+async def _entry(ctx: ToolContext, p: EntryParams) -> EntryFacts:
+    # The user's own transaction only: anything else (or not an id) is NotFound, as for the
+    # transactions API. A deleted one still reads, as undone: that is how the card shows it.
+    tx = await tx_cases.get_transaction(ctx.uow(), ctx.user.id, _uuid(p.transaction_id, "id"))
+    category = None
+    if tx.category_id is not None:
+        found = await category_cases.list_categories(ctx.uow(), ctx.user.id)
+        category = next((c.name for c in found if c.id == tx.category_id), None)
+    shares = (await tx_cases.lineage(ctx.uow(), ctx.user.id, [tx.id])).get(tx.id)
+    day = tx.occurred_at.astimezone(ctx.tz).date()
+    return EntryFacts(
+        tx, category, shares.shares if shares else [], max((ctx.today() - day).days, 0), day
+    )
+
+
 async def _trip(ctx: ToolContext, p: TripBudgetParams) -> Any:
     # The owner's own trip only: for a trip someone shared, this is NotFound, so a member
     # never gets the owner's money in a card (as for the page).
     return await trip_cases.trip_view(
         ctx.uow, rates(ctx), ctx.user, _uuid(p.trip_id, "trip_id"), now=ctx.now
     )
+
+
+async def _trip_plan(ctx: ToolContext, p: TripPlanParams) -> TripPlan:
+    # Their own trip or one they were added to, nothing else: ``open_trip`` is NotFound for a
+    # trip they have no part in. A member gets the plan as ``plan_view`` gives it (no money).
+    trip_id = _uuid(p.trip_id, "trip_id")
+    opened = await access_cases.open_trip(ctx.uow(), ctx.user, trip_id)
+    if opened.access.is_owner:
+        view = await trip_cases.trip_view(ctx.uow, rates(ctx), ctx.user, trip_id, now=ctx.now)
+        return TripPlan(view.trip, view.bookings, view.today)
+    plan = await access_cases.plan_view(
+        ctx.uow(), opened.access.owner_id, trip_id, ctx.user, now=ctx.now
+    )
+    shared_by = clean_name(opened.owner.display_name) or "the trip's owner"
+    return TripPlan(plan.trip, plan.bookings, plan.today, shared_by)
 
 
 async def _day(ctx: ToolContext, p: DayParams) -> DayFacts:
@@ -147,8 +184,12 @@ async def fetch(ctx: ToolContext, kind: ViewKind, p: Any) -> Any:
             )
         case ViewKind.SPENDING:
             return await _spending(ctx, p)
+        case ViewKind.ENTRY:
+            return await _entry(ctx, p)
         case ViewKind.TRIP_BUDGET:
             return await _trip(ctx, p)
+        case ViewKind.TRIP_PLAN:
+            return await _trip_plan(ctx, p)
         case ViewKind.PORTFOLIO:
             return await investment_cases.valuation(ctx.uow(), rates(ctx), ctx.user, now=ctx.now)
         case ViewKind.TODAY:
@@ -165,7 +206,7 @@ async def fetch(ctx: ToolContext, kind: ViewKind, p: Any) -> Any:
 
 def _spec(kind: ViewKind) -> ViewSpec:
     spec = CATALOG[kind]
-    if spec.status is not ViewStatus.LIVE:
+    if spec.status is not ViewStatus.LIVE or not on_surface(spec, Surface.CARD):
         raise InvalidInput(f"{kind.value} is not available yet")
     return spec
 
@@ -194,10 +235,16 @@ def check(view: str, raw: Mapping[str, object]) -> tuple[ViewKind, ViewParams]:
     """The view and its params, checked against the catalog. Raises ``InvalidInput`` saying
     what to fix: an unknown or planned view, or params that don't fit."""
     try:
-        kind = ViewKind(view)
+        kind: ViewKind | None = ViewKind(view)
     except ValueError:
-        live = ", ".join(k.value for k, s in CATALOG.items() if s.status is ViewStatus.LIVE)
-        raise InvalidInput(f"no view called {view!r}; use one of: {live}") from None
+        kind = None
+    if kind is None or not on_surface(CATALOG[kind], Surface.CARD):
+        live = ", ".join(
+            k.value
+            for k, s in CATALOG.items()
+            if s.status is ViewStatus.LIVE and on_surface(s, Surface.CARD)
+        )
+        raise InvalidInput(f"no view called {view!r}; use one of: {live}")
     spec = _spec(kind)
     try:
         return kind, spec.validate(raw)
@@ -243,11 +290,6 @@ def _month_from(ctx: ToolContext, text: object) -> str:
     return _this_month(ctx)
 
 
-async def _trip_params(ctx: ToolContext, args: Mapping[str, Any]) -> ViewParams | None:
-    found = await access_cases.find_trip(ctx.uow, ctx.user, args.get("trip"), now=ctx.now)
-    return None if found.shared else TripBudgetParams(trip_id=str(found.trip.id))
-
-
 async def _records_params(ctx: ToolContext, args: Mapping[str, Any]) -> ViewParams:
     said = args.get("exercise")
     if not said:
@@ -285,8 +327,8 @@ async def _params_for(
             return MonthParams(month=_this_month(ctx))
         case ViewKind.SPENDING:
             return SpendingParams(month=_month_from(ctx, args.get("start_date")))
-        case ViewKind.TRIP_BUDGET:
-            return await _trip_params(ctx, args)
+        case ViewKind.ENTRY:
+            return None if result.subject is None else EntryParams(transaction_id=result.subject)
         case ViewKind.TODAY:
             if tool == "food_today" and args.get("day"):
                 return DayParams(day=parse_day(ctx, str(args["day"])).astimezone(ctx.tz).date())

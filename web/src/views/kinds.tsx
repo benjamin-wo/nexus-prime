@@ -1,20 +1,24 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
-import type { Money } from "../api";
+import { api, type Money } from "../api";
 import { Button, Figure, Row, RowList } from "../components/ui";
-import { formatChange, formatMoney, formatPercent } from "../format";
+import { coverDates, formatChange, formatMoney, formatPercent, formatShortDate } from "../format";
 import { healthApi, healthKey } from "../health/api";
 import { inUnit } from "../health/bodyFormat";
 import { useWeight, useWeightUnit } from "../health/bodyHooks";
+import { ESTIMATE_DISCLAIMER } from "../health/estimateNote";
+import { useCategorySwatch } from "../useCategorySwatch";
 import type {
   BudgetsFigures,
+  EntryFigures,
   OutlookFigures,
   PortfolioFigures,
   RecordsFigures,
   SpendingFigures,
   TodayFigures,
   TripFigures,
+  TripPlanFigures,
   WeightFigures,
   WorkoutFigures,
 } from "./types";
@@ -89,13 +93,14 @@ const budgetState = (percent: number) => (percent >= 100 ? "over" : percent >= 8
 /** "Left to spend": a line per budget (name, what is left, a thin track filled in the budget's own earth
  * colour, and what was spent of the limit). Left and over are said in words; the colour is a second cue. */
 export function BudgetsCard({ figures: f, focus }: KindProps<BudgetsFigures>) {
+  const swatch = useCategorySwatch();
   const rows = f.budgets.slice(0, focus ? 6 : 4);
   if (f.count === 0) return <p className="muted">No budgets set for this month.</p>;
   return (
     <>
       <p className="vc-label">Left to spend</p>
       <ul className="vc-bud" aria-label="Budgets">
-        {rows.map((b, i) => {
+        {rows.map((b) => {
           const state = budgetState(b.percent);
           const left = b.left;
           const over = left ? Number(left.amount) < 0 : b.percent >= 100;
@@ -117,7 +122,7 @@ export function BudgetsCard({ figures: f, focus }: KindProps<BudgetsFigures>) {
                 aria-valuenow={Math.min(b.percent, 100)}
                 aria-valuetext={`${b.percent}% used`}
               >
-                <i className={SWATCHES[i] ?? "rest"} style={{ width: `${Math.min(b.percent, 100)}%` }} />
+                <i className={swatch(b.name)} style={{ width: `${Math.min(b.percent, 100)}%` }} />
               </span>
               <span className="vc-bud-of">
                 {money(b.spent)} of {money(b.limit)}
@@ -131,25 +136,24 @@ export function BudgetsCard({ figures: f, focus }: KindProps<BudgetsFigures>) {
   );
 }
 
-const SWATCHES = ["sw-1", "sw-2", "sw-3", "sw-4"];
-
 /** Where it went: the month's total, one stacked bar in the earth colours and its legend. */
 export function SpendingCard({ figures: f, focus }: KindProps<SpendingFigures>) {
+  const swatch = useCategorySwatch();
   const total = f.categories.reduce((sum, c) => sum + Number(c.total?.amount ?? 0), 0);
   return (
     <>
       <Headline focus={focus} label="Spent" value={money(f.spent)} extra={plural(f.count, "entry", "entries")} />
       {total > 0 && (
         <div className="split-bar vc-split" aria-hidden="true">
-          {f.categories.map((c, i) => (
-            <span key={c.name} className={SWATCHES[i] ?? "rest"} style={{ flexGrow: (Number(c.total?.amount ?? 0) / total) * 100 }} />
+          {f.categories.map((c) => (
+            <span key={c.name} className={swatch(c.name)} style={{ flexGrow: (Number(c.total?.amount ?? 0) / total) * 100 }} />
           ))}
         </div>
       )}
       <ul className="vc-legend" aria-label="Spending by category">
-        {f.categories.map((c, i) => (
+        {f.categories.map((c) => (
           <li key={c.name}>
-            <span className={`swatch ${SWATCHES[i] ?? "rest"}`} aria-hidden="true" />
+            <span className={`swatch ${swatch(c.name)}`} aria-hidden="true" />
             <span className="vc-legend-name">{c.name}</span>
             <span className="vc-legend-amount">{money(c.total)}</span>
           </li>
@@ -169,6 +173,34 @@ export function TripBudgetCard({ figures: f, focus }: KindProps<TripFigures>) {
         <Row title="Spent" trailing={money(f.spent)} />
         {focus && f.to_spend && <Row title="Still to spend after bookings" trailing={money(f.to_spend)} />}
       </RowList>
+    </>
+  );
+}
+
+/** "Thu 21 Jan" for a YYYY-MM-DD, by the calendar (no timezone slip). */
+const dayLabel = (iso: string) => {
+  const p = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).formatToParts(new Date(`${iso}T00:00:00Z`));
+  const get = (type: string) => p.find((x) => x.type === type)?.value ?? "";
+  return `${get("weekday")} ${get("day")} ${get("month")}`;
+};
+
+/** A trip's plan: where and when, how much is planned, then the next days with their items. */
+export function TripPlanCard({ figures: f, focus }: KindProps<TripPlanFigures>) {
+  const counts = [`${plural(f.planned, "plan")} over ${plural(f.days, "day")}`, f.todos_open > 0 ? plural(f.todos_open, "to-do") : ""].filter(Boolean).join(" · ");
+  const dates = coverDates(f.start, f.end);
+  const next = f.next.slice(0, focus ? 3 : 2);
+  return (
+    <>
+      <Row title={f.destination} sub={dates || undefined} />
+      {f.planned === 0 ? <p className="muted">Nothing planned yet</p> : <p className="vc-label">{counts}</p>}
+      {f.planned > 0 && next.length > 0 && (
+        <RowList aria-label="Coming up">
+          {next.map((d) => (
+            <Row key={d.day} title={dayLabel(d.day)} sub={d.items.join(" · ")} />
+          ))}
+        </RowList>
+      )}
+      {f.shared_by && <p className="vc-label">Shared by {f.shared_by}</p>}
     </>
   );
 }
@@ -243,18 +275,21 @@ export function TodayCard({ figures: f, focus }: KindProps<TodayFigures>) {
   // Numbers-free mode: the server leaves the energy and protein out, and the card says so in words.
   const numbers = f.kcal != null;
   return (
-    <RowList aria-label="Your day">
-      <Row title="Meals" trailing={f.meals === 0 ? "None yet" : `${f.meals} logged`} />
-      {numbers && (
-        <Row
-          title="Energy so far"
-          sub={f.kcal_target ? `of about ${group(f.kcal_target)} kcal` : "A rough guide"}
-          trailing={<span className="health-fig">about {group(f.kcal as string)} kcal</span>}
-        />
-      )}
-      {numbers && focus && f.protein_g != null && <Row title="Protein so far" trailing={<span className="health-fig">about {group(f.protein_g)} g</span>} />}
-      {f.workout && <Row title={workoutLine(f.workout).title} sub={workoutLine(f.workout).sub} />}
-    </RowList>
+    <>
+      <RowList aria-label="Your day">
+        <Row title="Meals" trailing={f.meals === 0 ? "None yet" : `${f.meals} logged`} />
+        {numbers && (
+          <Row
+            title="Energy so far"
+            sub={f.kcal_target ? `of about ${group(f.kcal_target)} kcal` : "A rough guide"}
+            trailing={<span className="health-fig">about {group(f.kcal as string)} kcal</span>}
+          />
+        )}
+        {numbers && focus && f.protein_g != null && <Row title="Protein so far" trailing={<span className="health-fig">about {group(f.protein_g)} g</span>} />}
+        {f.workout && <Row title={workoutLine(f.workout).title} sub={workoutLine(f.workout).sub} />}
+      </RowList>
+      {numbers && f.estimated && <p className="caption">{ESTIMATE_DISCLAIMER}</p>}
+    </>
   );
 }
 
@@ -347,5 +382,68 @@ export function TripsCard({ open }: { open: () => void }) {
     <RowList aria-label="Trips">
       <Row title="All your trips" onClick={open} />
     </RowList>
+  );
+}
+
+const entryTitle = (f: EntryFigures) => f.merchant || f.note || (f.direction === "in" ? "Income" : f.category) || "Entry";
+
+/** When an entry is for, as the server counted it in the user's own day: "today", "yesterday", else "5 Sep". */
+const entryDay = (f: EntryFigures) => (f.days_ago === 0 ? "today" : f.days_ago === 1 ? "yesterday" : formatShortDate(f.date, "UTC"));
+
+/** An entry Prime just logged: one row, as a confirmation and not a page (no heading, no Open). The merchant and
+ * "Category · today" on the left, the amount and a small Undo on the right. Undo removes this entry (the same call
+ * as the ledger's delete, which the server can restore) and the card then shows it struck through as undone. */
+export function LoggedCard({ figures: f, onChanged }: { figures: EntryFigures; onChanged?: () => void }) {
+  const client = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const title = entryTitle(f);
+  const sub = [
+    f.category ?? (f.direction === "in" ? "Money in" : null),
+    entryDay(f),
+    f.split && f.split.people.length > 0 ? `split with ${f.split.people.join(", ")}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  async function undo() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/transactions/${f.id}`, { method: "DELETE" });
+      await client.invalidateQueries({ queryKey: ["view"] });
+      onChanged?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't undo that");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="vc-logged" aria-label={`Logged: ${title}`} data-undone={f.undone ? "true" : "false"}>
+      <div className="vc-logged-what">
+        <span className="vc-logged-title">{title}</span>
+        <span className="vc-logged-sub">{sub}</span>
+      </div>
+      <div className="vc-logged-end" aria-live="polite">
+        <span className="vc-logged-amt">
+          {f.direction === "in" ? "+" : ""}
+          {money(f.amount)}
+        </span>
+        {f.undone ? (
+          <span className="vc-logged-undone">Undone</span>
+        ) : (
+          f.undoable && (
+            <Button variant="text" size="xs" aria-label={`Undo ${title}`} disabled={busy} onClick={() => void undo()}>
+              Undo
+            </Button>
+          )
+        )}
+      </div>
+      {error && (
+        <p className="error-text vc-logged-error" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }

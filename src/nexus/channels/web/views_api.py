@@ -16,6 +16,7 @@ from pydantic import Field, ValidationError
 
 from nexus.agent import view_data
 from nexus.agent.tools.core import ToolContext
+from nexus.agent.view_capabilities import Surface, on_surface
 from nexus.agent.views import CATALOG, ViewKind, ViewStatus
 from nexus.channels.web.security import Auth, Runtime
 from nexus.channels.web.shapes import Model, MoneyOut
@@ -51,6 +52,33 @@ class BudgetsFigures(Figures):
     budgets: list[BudgetRow]
 
 
+class ShareRow(Model):
+    name: str
+    share: MoneyOut | None
+
+
+class EntrySplit(Model):
+    # Who the entry was shared with, and what each owes the user.
+    people: list[str]
+    owed: list[ShareRow]
+
+
+class EntryFigures(Figures):
+    id: str
+    merchant: str | None
+    note: str | None
+    category: str | None
+    amount: MoneyOut | None
+    direction: Literal["in", "out", "move"]
+    # The day it is for (in the user's time zone) and how many days ago that was.
+    date: str
+    days_ago: int
+    split: EntrySplit | None = None
+    # Undone once the entry is deleted; only an entry still there can be undone.
+    undone: bool
+    undoable: bool
+
+
 class CategoryRow(Model):
     name: str
     total: MoneyOut | None
@@ -68,6 +96,22 @@ class TripFigures(Figures):
     left: MoneyOut | None
     percent: int | None
     to_spend: MoneyOut | None
+
+
+class PlanDay(Model):
+    day: str
+    items: list[str]
+
+
+class TripPlanFigures(Figures):
+    destination: str
+    start: str | None
+    end: str | None
+    days: int
+    planned: int
+    todos_open: int
+    next: list[PlanDay]
+    shared_by: str | None
 
 
 class MoverRow(Model):
@@ -103,6 +147,7 @@ class TodayFigures(Figures):
     kcal: str | None = None
     protein_g: str | None = None
     kcal_target: str | None = None
+    estimated: bool = False  # some of it is the AI's estimate
     workout: WorkoutFigures | None = None
 
 
@@ -133,9 +178,11 @@ class NoFigures(Figures):
 # The figures model of each view; a view with no figures of its own (the trips list) has none.
 FIGURES: dict[ViewKind, type[Figures]] = {
     ViewKind.MONTH_OUTLOOK: OutlookFigures,
+    ViewKind.ENTRY: EntryFigures,
     ViewKind.BUDGETS: BudgetsFigures,
     ViewKind.SPENDING: SpendingFigures,
     ViewKind.TRIP_BUDGET: TripFigures,
+    ViewKind.TRIP_PLAN: TripPlanFigures,
     ViewKind.PORTFOLIO: PortfolioFigures,
     ViewKind.TODAY: TodayFigures,
     ViewKind.WEIGHT_TREND: WeightFigures,
@@ -156,6 +203,11 @@ class OutlookView(ViewBase):
     summary: OutlookFigures
 
 
+class EntryView(ViewBase):
+    kind: Literal["finance.entry"]
+    summary: EntryFigures
+
+
 class BudgetsView(ViewBase):
     kind: Literal["finance.budgets"]
     summary: BudgetsFigures
@@ -169,6 +221,11 @@ class SpendingView(ViewBase):
 class TripBudgetView(ViewBase):
     kind: Literal["travel.trip_budget"]
     summary: TripFigures
+
+
+class TripPlanView(ViewBase):
+    kind: Literal["travel.trip_plan"]
+    summary: TripPlanFigures
 
 
 class TripsView(ViewBase):
@@ -203,9 +260,11 @@ class RecordsView(ViewBase):
 
 ViewOut = Annotated[
     OutlookView
+    | EntryView
     | BudgetsView
     | SpendingView
     | TripBudgetView
+    | TripPlanView
     | TripsView
     | PortfolioView
     | TodayView
@@ -217,9 +276,11 @@ ViewOut = Annotated[
 
 _VIEWS: dict[ViewKind, type[ViewBase]] = {
     ViewKind.MONTH_OUTLOOK: OutlookView,
+    ViewKind.ENTRY: EntryView,
     ViewKind.BUDGETS: BudgetsView,
     ViewKind.SPENDING: SpendingView,
     ViewKind.TRIP_BUDGET: TripBudgetView,
+    ViewKind.TRIP_PLAN: TripPlanView,
     ViewKind.TRIPS: TripsView,
     ViewKind.PORTFOLIO: PortfolioView,
     ViewKind.TODAY: TodayView,
@@ -239,7 +300,7 @@ async def get_view(kind: str, request: Request, auth: Auth, web: Runtime) -> Vie
     except ValueError:
         raise HTTPException(status_code=404) from None
     spec = CATALOG[found]
-    if spec.status is not ViewStatus.LIVE:
+    if spec.status is not ViewStatus.LIVE or not on_surface(spec, Surface.CARD):
         raise HTTPException(status_code=404)
     try:
         params = spec.validate(dict(request.query_params))

@@ -10,6 +10,7 @@ from nexus.agent.meal_reader import MealDraft
 from nexus.agent.receipts import ReceiptDraft
 from nexus.application import health as health_cases
 from nexus.application import nutrition as nutrition_cases
+from nexus.domain.health_texts import ESTIMATE_DISCLAIMER
 from nexus.domain.ledger import UserId
 from nexus.domain.nutrition import EntrySource, EstimateKind
 from tests.fakes import NOW, FakeImageLooker, FakeMeals, FakeReceipts, say, scripted
@@ -86,7 +87,7 @@ async def test_a_hawker_dish_with_no_match_uses_the_readers_estimate(
     agent = build(uow, scripted(), meals=FakeMeals(draft))
     done = only(await agent.handle_photo(alice, IMG, "image/jpeg", "dinner", "p1"))
     assert done.text.startswith("Logged dinner: zzzz laksa, about 360\u2013840 kcal")
-    assert done.text.endswith("A rough guide from your photo.")
+    assert done.text.endswith(ESTIMATE_DISCLAIMER)
     (entry,) = await meals_today(uow, alice)
     (item,) = entry.items
     assert item.food_id is None and item.source_detail == "ai_estimate"

@@ -17,7 +17,7 @@ In a Claude Code cloud session only `gh api` is available, so use the REST form 
 
 ## This repo's rules
 
-- **Ops tickets**: issues labelled `ops` are opened, updated, reopened and closed by the ops job (`src/nexus/application/ops_tickets.py`). Don't triage, relabel or close them by hand; fix one with a PR that says "Fixes #<number>", and the job closes it once the problem is gone.
+- **Ops tickets**: issues labelled `ops` are opened, updated, reopened and closed by the ops job (`src/nexus/application/ops_tickets.py`). Don't triage, relabel or close them by hand. The `ops-triage` job posts one comment (marked `<!-- ops-triage -->`) with a verdict and likely cause, plus a spec for a code fix. It never changes labels. The owner adds `ready-for-agent` to start the build bot. The ops job resets labels when it updates a ticket, so `ready-for-agent` may vanish; that is harmless once the build has started. To build again, remove and re-add the label. Fix one with a PR that says "Fixes #<number>", and the job closes it once the problem is gone.
 - **Public repo**: anyone can read the issues. Titles and bodies use made-up names, merchants and amounts only, never real user data or secrets.
 
 ## Pull requests as a triage surface

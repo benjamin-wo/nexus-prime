@@ -62,8 +62,9 @@ AREAS: tuple[Area, ...] = (
           "profile_undo")),
     Area("food.json",
          "The meals you logged, each with its foods, portions, and the calories and macros "
-         "worked out when you logged it.",
-         ("meal_entries", "meal_items")),
+         "worked out when you logged it; and the dishes whose figures you corrected, kept per "
+         "100 g with your usual serving.",
+         ("meal_entries", "meal_items", "user_foods", "food_fix_undo")),
     Area("trade_plans.json", "Your trade plans.", ("plans",)),
     Area("research.json", "Research runs (stocks and trips) and what they found.",
          ("department_runs",)),
@@ -75,6 +76,13 @@ AREAS: tuple[Area, ...] = (
           "trip_shares", "trip_changes", "trip_members", "trip_activity")),
     Area("voice.json", "How you asked Nexus to talk: tone, emoji, length, humour and your note.",
          ("voice_settings",)),
+    Area("features.json",
+         "Which preview features are switched on or off for you, who set each and when.",
+         ("user_features",)),
+    Area("stage.json",
+         "Your Stage screens (title, template, kind, pinned state and content) and what you "
+         "opened, glanced at or dismissed on the Stage.",
+         ("stage_screens", "stage_events")),
     Area("memories.json", "What Nexus remembers about you.", ("memories",)),
     Area("chat.json", "Your chat history and what you asked for that Nexus could not do.",
          ("chat_log", "capability_gaps")),

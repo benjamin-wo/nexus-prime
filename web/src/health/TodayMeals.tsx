@@ -10,6 +10,7 @@ import { healthKey } from "./api";
 import { bodyApi, type Meal } from "./bodyApi";
 import { gramsRange, kcalRange, slotLabel } from "./bodyFormat";
 import { useDay } from "./bodyHooks";
+import { ESTIMATE_DISCLAIMER } from "./estimateNote";
 import { foodsLine, hasEstimate, restore } from "./mealRestore";
 import { MealSheet } from "./MealSheet";
 import { CheckIn } from "./SafetyNotes";
@@ -17,9 +18,15 @@ import { TodayDayLine } from "./TodayDayLine";
 
 /** "about 600 kcal · about 30 g protein", and "rough guide" for an estimate. Nothing in numbers-free mode. */
 function figures(m: Meal): string | undefined {
-  const parts = [m.totals && kcalRange(m.totals), m.totals && `${gramsRange(m.totals, "protein_g")} protein`, hasEstimate(m) ? "rough guide" : null];
+  const parts = [m.totals && kcalRange(m.totals), m.totals && `${gramsRange(m.totals, "protein_g")} protein`, hasEstimate(m) ? "rough guide" : m.items.some((i) => i.source_detail === "user") ? "your numbers" : null];
   const line = parts.filter(Boolean).join(" · ");
   return line || undefined;
+}
+
+/** The row's accessible name: the visible text, then the action (a label alone would hide what the row says). */
+function rowLabel(m: Meal): string {
+  const text = [`${slotLabel(m.meal)} · ${foodsLine(m)}`, figures(m)].filter(Boolean).join(", ");
+  return `${text}. Open ${slotLabel(m.meal)}`;
 }
 
 /** Meals today, the day's line, and the edit sheet (opened by a tap or by `?meal=<id>`). Delete has Undo. */
@@ -84,10 +91,11 @@ export function TodayMeals() {
           <>
             <RowList aria-label="Meals today">
               {d.meals.map((m) => (
-                <Row key={m.id} title={`${slotLabel(m.meal)} · ${foodsLine(m)}`} sub={figures(m)} label={`Open ${slotLabel(m.meal)}`} onClick={() => setSheet(m)} />
+                <Row key={m.id} title={`${slotLabel(m.meal)} · ${foodsLine(m)}`} sub={figures(m)} label={rowLabel(m)} onClick={() => setSheet(m)} />
               ))}
             </RowList>
             <TodayDayLine day={d} />
+            {!d.hidden && d.meals.some((m) => m.items.some((i) => i.source_detail === "ai_estimate")) && <p className="caption">{ESTIMATE_DISCLAIMER}</p>}
           </>
         )}
       </Section>

@@ -3,12 +3,25 @@ import { type KeyboardEvent, useState } from "react";
 
 import { LoadError } from "../components/LoadError";
 import { Button, Chip, ChipGroup, Row, RowList } from "../components/ui";
-import { bodyApi, type Cooking, type EstimateKind, type Food } from "./bodyApi";
+import { bodyApi, type Cooking, type EstimateKind, type Food, type MealItem } from "./bodyApi";
 import { COOKING } from "./bodyFormat";
+import type { Edit } from "./estimateEdit";
 import { useDebounced } from "./hooks";
 
 /** One food in a meal, ready to send: the portion or grams chosen, and how it was cooked. */
-export type PickedItem = { food_id: string | null; name: string; grams: string; label: string; kind: EstimateKind; cooking: Cooking | null; note: string | null };
+export type PickedItem = {
+  food_id: string | null;
+  name: string;
+  grams: string;
+  label: string;
+  kind: EstimateKind;
+  cooking: Cooking | null;
+  note: string | null;
+  /** An item already in the meal: its id, where its figures came from, and (for an estimate) the figures to edit. */
+  id?: string | null;
+  source?: MealItem | null;
+  edit?: Edit | null;
+};
 
 const GRAMS = "grams";
 

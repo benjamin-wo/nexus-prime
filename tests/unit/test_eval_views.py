@@ -198,7 +198,7 @@ def test_calls_open_a_view_once_and_failed_calls_open_none() -> None:
         call(3, "show", view="health.records"),
         call(4, "list_budgets"),
         ToolMessage("Error: no budgets", tool_call_id="c4"),
-        call(5, "log_expense"),
+        call(5, "log_move"),
     ]
     assert view_cases.opened_in(messages, skip="kernel") == [
         {"view": OUTLOOK},

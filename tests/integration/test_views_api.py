@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import pytest
 from httpx import Response
@@ -16,6 +17,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nexus.agent.tools import ToolContext, build_tools, run_tool
+from nexus.application import bookings as booking_cases
 from nexus.application import budgets as budget_cases
 from nexus.application import health as health_cases
 from nexus.application import investments as investment_cases
@@ -220,6 +222,32 @@ async def test_a_trip_members_card_never_has_the_owners_money(world: World) -> N
     assert refused.status_code == 404
 
 
+async def test_trip_plan_figures_are_the_owners_plan(world: World) -> None:
+    found = await find_telegram_user(world.uow(), OWNER)
+    assert found is not None
+    trip_id = await owners_trip(world, OWNER)
+    await booking_cases.add_manual(
+        world.uow(), found.id, UUID(trip_id),
+        {"kind": "activity", "name": "teamLab", "day": "2026-12-12", "at": "10:00"},
+        None, now=seed.NOW,
+    )  # fmt: skip
+    body = (await get(world, OWNER, "travel.trip_plan", trip_id=trip_id)).json()
+    assert body["kind"] == "travel.trip_plan" and body["caption"] == "Your trip plan"
+    summary = body["summary"]
+    assert summary["destination"] == "Tokyo, Japan" and summary["days"] == 9
+    assert summary["planned"] == 2 and summary["shared_by"] is None
+    assert {"day": "2026-12-12", "items": ["10:00 teamLab"]} in summary["next"]
+
+
+async def test_a_trip_members_plan_card_has_the_sharer_and_no_money(world: World) -> None:
+    trip_id = await owners_trip(world, MEMBER + seed.OWNER_OFFSET)
+    body = (await get(world, MEMBER, "travel.trip_plan", trip_id=trip_id)).json()
+    assert body["summary"]["shared_by"] == seed.OWNER_NAME
+    assert "amount" not in json.dumps(body)
+    stranger = await get(world, OWNER, "travel.trip_plan", trip_id=trip_id)
+    assert stranger.status_code == 404
+
+
 async def test_portfolio_figures_are_what_the_tool_states(world: World) -> None:
     text = await world.tool(OWNER, "show_portfolio")
     body = (await get(world, OWNER, "invest.portfolio")).json()
@@ -309,6 +337,74 @@ async def test_the_endpoint_refuses_bad_params_planned_views_and_strangers(world
     assert (await owner.get("/api/views/finance.transactions")).status_code == 404  # planned
     stranger = Browser(world.app, Clock(seed.NOW))
     assert (await stranger.get("/api/views/invest.portfolio")).status_code == 401
+
+
+# --- a logged entry: its figures, whose they are, and its Undo -------------------------------
+
+
+async def logged_entry(world: World, merchant: str = "Kopi Corner") -> tuple[Browser, str]:
+    """The owner logs an expense through the chat; the id the reply's card carries."""
+    world.model.script += [
+        call("log_expense", amount="5.50", merchant=merchant, best_guess_category="Dining Out"),
+        say("Logged."),
+    ]
+    owner = await world.browser(OWNER)
+    [reply] = (await owner.send("POST", "/api/chat", {"message": "coffee 5.50"})).json()
+    [view] = reply["views"]
+    assert view["kind"] == "finance.entry"
+    # the card has its own Undo: no shared one under the line
+    assert all(b["data"] != "act:undo" for row in reply["buttons"] for b in row)
+    return owner, view["params"]["transaction_id"]
+
+
+async def test_entry_figures_are_the_logged_transaction(world: World) -> None:
+    owner, tx_id = await logged_entry(world)
+    response = await owner.get("/api/views/finance.entry", params={"transaction_id": tx_id})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["view_id"] == f"finance.entry:{tx_id}" and body["caption"] == "Logged entry"
+    fig = body["summary"]
+    assert (fig["id"], fig["merchant"], fig["category"]) == (tx_id, "Kopi Corner", "Dining Out")
+    assert fig["amount"] == {"amount": "5.50", "currency": "SGD"} and fig["direction"] == "out"
+    assert (fig["days_ago"], fig["undone"], fig["undoable"], fig["split"]) == (
+        0,
+        False,
+        True,
+        None,
+    )
+    assert "Kopi Corner" in (await world.tool(OWNER, "find_transactions", search="Kopi"))
+
+
+async def test_an_entry_card_reads_only_the_users_own_transaction(world: World) -> None:
+    _, tx_id = await logged_entry(world)
+    member = await world.browser(MEMBER)
+    other = await member.get("/api/views/finance.entry", params={"transaction_id": tx_id})
+    assert other.status_code == 404
+    unknown = await member.get(
+        "/api/views/finance.entry",
+        params={"transaction_id": "00000000-0000-4000-8000-000000000000"},
+    )
+    assert unknown.status_code == 404
+    garbage = await member.get("/api/views/finance.entry", params={"transaction_id": "nope"})
+    assert garbage.status_code in (400, 422)
+    assert (await member.get("/api/views/finance.entry")).status_code == 422
+    # and the Undo is the user's own entry's: another user cannot remove it
+    assert (await member.send("DELETE", f"/api/transactions/{tx_id}")).status_code == 404
+
+
+async def test_the_cards_undo_removes_that_entry_only_and_a_second_tap_is_harmless(
+    world: World,
+) -> None:
+    owner, first = await logged_entry(world, "Kopi Corner")
+    _, second = await logged_entry(world, "Toast Box")
+    for _ in range(2):  # the second tap on the same Undo
+        assert (await owner.send("DELETE", f"/api/transactions/{first}")).status_code == 200
+    gone = (await owner.get("/api/views/finance.entry", params={"transaction_id": first})).json()
+    kept = (await owner.get("/api/views/finance.entry", params={"transaction_id": second})).json()
+    assert (gone["summary"]["undone"], gone["summary"]["undoable"]) == (True, False)
+    assert (kept["summary"]["undone"], kept["summary"]["undoable"]) == (False, True)
+    ids = {t["id"] for t in (await owner.get("/api/transactions")).json()["items"]}
+    assert first not in ids and second in ids
 
 
 # --- the setting ------------------------------------------------------------------------------

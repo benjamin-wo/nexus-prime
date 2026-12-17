@@ -1,10 +1,12 @@
 """The view catalog (ADR 0005): which tool opens which view, what its params say, and the
 headline figures its summary carries. Every name and figure here is made up."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any, get_args
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -18,13 +20,18 @@ from nexus.agent.views import (
     NON_SURFACING,
     SURFACING,
     VERSION,
+    TripPlan,
     ViewKind,
     ViewStatus,
     is_classified,
     live,
     surfaced,
 )
+from nexus.domain.bookings import Booking, BookingDraft
+from nexus.domain.ledger import UserId
 from nexus.domain.money import Money
+from nexus.domain.prep import Todo
+from nexus.domain.trips import Trip
 
 
 def sgd(amount: str) -> Money:
@@ -58,8 +65,8 @@ def test_the_first_views_and_their_tools() -> None:
     assert SURFACING == {
         "month_outlook": ViewKind.MONTH_OUTLOOK,
         "list_budgets": ViewKind.BUDGETS,
+        "log_expense": ViewKind.ENTRY,
         "query_ledger": ViewKind.SPENDING,
-        "trip_status": ViewKind.TRIP_BUDGET,
         "show_portfolio": ViewKind.PORTFOLIO,
         "food_today": ViewKind.TODAY,
         "log_food": ViewKind.TODAY,
@@ -87,7 +94,7 @@ def test_every_view_has_a_spec_and_only_the_unbuilt_are_planned() -> None:
 
 
 def test_writes_and_lookups_open_nothing() -> None:
-    for tool in ("log_expense", "set_budget", "create_trip", "calculate", "web_search"):
+    for tool in ("log_move", "set_budget", "create_trip", "calculate", "web_search"):
         assert tool in NON_SURFACING
         assert is_classified(tool)
     assert not is_classified("some_new_tool")
@@ -98,9 +105,14 @@ def test_show_opens_the_view_it_names() -> None:
     assert surfaced("show", {"view": "nope"}) is None
     assert surfaced("show", {}) is None
     assert surfaced("month_outlook") is ViewKind.MONTH_OUTLOOK
-    assert surfaced("log_expense") is None
+    assert surfaced("log_expense") is ViewKind.ENTRY
+    assert surfaced("trip_status") is None
+    assert is_classified("trip_status")
     assert surfaced("query_ledger", {"group_by": "category"}) is ViewKind.SPENDING
     assert surfaced("query_ledger", {"group_by": "merchant"}) is None
+    # Narrowed to a card, the spending page would show other (unfiltered) figures: no view.
+    assert surfaced("query_ledger", {"group_by": "category", "paid_with": "citi"}) is None
+    assert surfaced("query_ledger", {"group_by": "card"}) is None
     assert surfaced("query_ledger", {}) is None
     assert surfaced("spending_summary") is None
 
@@ -248,6 +260,61 @@ def test_the_spending_summary_is_the_total_and_top_categories() -> None:
     }
 
 
+def _entry(**over: Any) -> SimpleNamespace:
+    tx = SimpleNamespace(
+        id="7c1f0000-0000-4000-8000-000000000001",
+        counterparty="Kopi Corner",
+        notes=None,
+        amount=sgd("5.5"),
+        direction=SimpleNamespace(value="out"),
+        is_deleted=False,
+    )
+    facts = SimpleNamespace(
+        transaction=tx, category="Dining Out", shares=[], days_ago=0, day=date(2026, 11, 27)
+    )
+    for key, value in over.items():
+        setattr(tx if key in vars(tx) else facts, key, value)
+    return facts
+
+
+def test_the_entry_summary_is_the_logged_transaction() -> None:
+    assert summary(ViewKind.ENTRY, _entry()) == {
+        "id": "7c1f0000-0000-4000-8000-000000000001",
+        "merchant": "Kopi Corner",
+        "note": None,
+        "category": "Dining Out",
+        "amount": json("5.50"),
+        "direction": "out",
+        "date": "2026-11-27",
+        "days_ago": 0,
+        "split": None,
+        "undone": False,
+        "undoable": True,
+    }
+
+
+def test_an_entry_says_who_it_was_split_with_and_when_it_was_undone() -> None:
+    share = SimpleNamespace(participant_name="Ann", share=sgd("2.75"))
+    out = summary(ViewKind.ENTRY, _entry(shares=[share], is_deleted=True, counterparty=None))
+    assert out is not None and out["merchant"] is None
+    assert out["split"] == {
+        "people": ["Ann"],
+        "owed": [{"name": "Ann", "share": json("2.75")}],
+    }
+    assert (out["undone"], out["undoable"]) == (True, False)
+
+
+def test_an_entry_view_is_one_per_transaction_and_takes_only_its_id() -> None:
+    spec = CATALOG[ViewKind.ENTRY]
+    one = spec.validate({"transaction_id": "a"})
+    assert spec.view_id(one) == "finance.entry:a"
+    assert spec.view_id(spec.validate({"transaction_id": "b"})) != spec.view_id(one)
+    with pytest.raises(ValidationError):
+        spec.validate({"transaction_id": "a", "user_id": "x"})
+    with pytest.raises(ValidationError):
+        spec.validate({})
+
+
 def test_the_trip_summary_is_its_money() -> None:
     trip = SimpleNamespace(
         trip=SimpleNamespace(budget=sgd("3000.00")),
@@ -268,6 +335,86 @@ def test_the_trip_summary_is_its_money() -> None:
     )
     out = summary(ViewKind.TRIP_BUDGET, bare)
     assert out is not None and out["budget"] is None and out["spent"] == json("80.00")
+
+
+MADE = datetime(2026, 9, 28, tzinfo=UTC)
+OWNER = UserId(uuid4())
+JAPAN = Trip(
+    uuid4(), OWNER, "Tokyo", date(2027, 1, 21), date(2027, 1, 23), "JPY", None, (), None, {},
+    MADE, MADE,
+)  # fmt: skip
+
+
+def plan_entry(day: str, name: str, at: str | None = None) -> Booking:
+    draft = BookingDraft.from_dict({"kind": "activity", "name": name, "day": day, "at": at})
+    assert draft is not None
+    return Booking(uuid4(), OWNER, JAPAN.id, None, draft, None, None, MADE)
+
+
+def trip_plan(today: str, *entries: Booking, trip: Trip = JAPAN, by: str | None = None) -> Any:
+    out = summary(ViewKind.TRIP_PLAN, TripPlan(trip, entries, date.fromisoformat(today), by))
+    assert out is not None
+    return out
+
+
+def test_the_trip_plan_summary_lists_the_next_days_with_times() -> None:
+    trip = replace(
+        JAPAN, todos=(Todo("a", "Book teamLab"), Todo("b", "Pack"), Todo("c", "Visa", None, True))
+    )
+    out = trip_plan(
+        "2026-12-01",
+        plan_entry("2027-01-21", "Dinner in Shinjuku"),
+        plan_entry("2027-01-21", "teamLab", "10:00"),
+        plan_entry("2027-01-23", "Ueno Park", "09:30"),
+        plan_entry("2027-01-23", "Sushi"),
+        trip=trip,
+    )
+    assert out == {
+        "destination": "Tokyo",
+        "start": "2027-01-21",
+        "end": "2027-01-23",
+        "days": 3,
+        "planned": 4,
+        "todos_open": 2,
+        "next": [
+            {"day": "2027-01-21", "items": ["Dinner in Shinjuku", "10:00 teamLab"]},
+            {"day": "2027-01-23", "items": ["Sushi", "09:30 Ueno Park"]},
+        ],
+        "shared_by": None,
+    }
+    assert trip_plan("2026-12-01", by="Alex")["shared_by"] == "Alex"
+
+
+def test_an_empty_itinerary_has_nothing_planned() -> None:
+    out = trip_plan("2026-12-01")
+    assert out["planned"] == 0 and out["next"] == [] and out["todos_open"] == 0
+
+
+def test_the_trip_plan_names_at_most_three_days_of_four_items() -> None:
+    long = replace(JAPAN, end=date(2027, 1, 27))
+    entries = [plan_entry("2027-01-21", f"Stop {n}", f"{9 + n}:00") for n in range(6)]
+    entries += [plan_entry(f"2027-01-2{d}", "Walk") for d in (2, 3, 4, 5)]
+    out = trip_plan("2026-12-01", *entries, trip=long)
+    assert [d["day"] for d in out["next"]] == ["2027-01-21", "2027-01-22", "2027-01-23"]
+    assert len(out["next"][0]["items"]) == 4 and out["planned"] == 10
+
+
+def test_a_trip_under_way_shows_the_days_from_today_and_a_past_one_the_first() -> None:
+    days = [plan_entry(f"2027-01-2{d}", f"Day {d}") for d in (1, 2, 3)]
+    on = trip_plan("2027-01-22", *days)
+    assert [d["day"] for d in on["next"]] == ["2027-01-22", "2027-01-23"]
+    over = trip_plan("2027-02-01", *days)
+    assert [d["day"] for d in over["next"]] == ["2027-01-21", "2027-01-22", "2027-01-23"]
+
+
+def test_the_trip_plan_view_is_present_only() -> None:
+    spec = CATALOG[ViewKind.TRIP_PLAN]
+    assert spec.status is ViewStatus.LIVE and spec.tools == () and spec.path == "/travel"
+    assert surfaced("trip_status") is None
+    assert spec.view_id(spec.validate({"trip_id": "x1"})) == "travel.trip_plan:x1"
+    assert set(trip_plan("2027-01-22")) == {
+        "destination", "start", "end", "days", "planned", "todos_open", "next", "shared_by"
+    }  # fmt: skip
 
 
 def _row(symbol: str, day_percent: str | None, price: str = "100.0000") -> Any:
@@ -336,7 +483,10 @@ def _food(hidden: bool) -> Any:
     point = SimpleNamespace(kcal=Decimal("1432.6"), protein_g=Decimal("71.2"))
     return SimpleNamespace(
         day=date(2026, 9, 28),
-        entries=[object(), object()],
+        entries=[
+            SimpleNamespace(items=[SimpleNamespace(source_detail="usda")]),
+            SimpleNamespace(items=[SimpleNamespace(source_detail="ai_estimate")]),
+        ],
         hidden=hidden,
         totals=SimpleNamespace(point=point),
         targets=SimpleNamespace(kcal=Decimal("2100")),
@@ -351,6 +501,7 @@ def test_the_day_summary_has_the_logged_figures_and_no_verdict() -> None:
         "kcal": "1433",
         "protein_g": "71",
         "kcal_target": "2100",
+        "estimated": True,
     }
     workout = SimpleNamespace(in_progress=None, routine=None)
     both = summary(ViewKind.TODAY, SimpleNamespace(food=_food(False), workout=workout))

@@ -53,11 +53,11 @@ from nexus.domain.ledger import (
     ZoneSource,
 )
 from nexus.domain.market import Bar, Quote
-from nexus.domain.memory import Memory, MemoryKind
+from nexus.domain.memory import Memory, MemoryKind, Subject
 from nexus.domain.money import Money
 from nexus.domain.news import EarningsDate, NewsItem
 from nexus.domain.notifications import Notification, NotificationSettings, Status
-from nexus.domain.nutrition import Food, MealEntry
+from nexus.domain.nutrition import Food, MealEntry, UserFood
 from nexus.domain.packing import PackItem
 from nexus.domain.planning import Bill, BillOccurrence, Budget, SalarySchedule
 from nexus.domain.plans import Followed, SavedPlan
@@ -692,10 +692,7 @@ class ReceiptStore(Protocol):
     """Private object storage for receipt files."""
 
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
-    async def get(self, key: str) -> bytes:
-        """The file's bytes. Raises if the key is missing."""
-        ...
-
+    async def get(self, key: str) -> bytes: ...  # raises if the key is missing
     async def delete(self, key: str) -> None: ...
     def download_url(self, key: str, *, filename: str, expires: timedelta) -> str:
         """A link that works for ``expires``, for someone already authorised."""
@@ -717,8 +714,7 @@ class SpeechError(Exception):
 
 
 class SpeechToText(Protocol):
-    """Turns a voice note into text. ``audio_format`` is ogg, webm, m4a, aac or mp3.
-    ``names`` are people the user talks about, to help spell them."""
+    """Voice note to text (ogg, webm, m4a, aac or mp3); ``names`` help spell people."""
 
     async def transcribe(
         self, audio: bytes, audio_format: str, names: Sequence[str] = ()
@@ -726,38 +722,41 @@ class SpeechToText(Protocol):
 
 
 class MemoryRepository(Protocol):
-    """What Nexus remembers. Every call is scoped to one user."""
+    """What Nexus remembers, each call for one user. ``if_text``: only while the memory says
+    that. ``set_subjects`` saves subjects (by id, with the text they were sorted from) only
+    while unsorted and unchanged, and touches nothing else."""
 
     async def list_memories(
         self, user_id: UserId, kinds: tuple[MemoryKind, ...] | None = None, limit: int = 500
-    ) -> list[Memory]:
-        """Newest first."""
-        ...
-
+    ) -> list[Memory]: ...  # newest first
     async def search_memories(
         self, user_id: UserId, text: str, kinds: tuple[MemoryKind, ...], limit: int
     ) -> list[Memory]: ...
     async def insert_memory(self, memory: Memory) -> None: ...
     async def update_memory(
-        self, user_id: UserId, memory_id: UUID, text: str, at: datetime
+        self,
+        user_id: UserId,
+        memory_id: UUID,
+        text: str,
+        at: datetime,
+        subjects: tuple[Subject, ...] | None = None,
+        if_text: str | None = None,
     ) -> bool: ...
-    async def delete_memory(self, user_id: UserId, memory_id: UUID) -> bool: ...
+    async def set_subjects(
+        self, user_id: UserId, updates: dict[UUID, tuple[str, tuple[Subject, ...]]]
+    ) -> int: ...
+    async def delete_memory(
+        self, user_id: UserId, memory_id: UUID, if_text: str | None = None
+    ) -> bool: ...
     async def prune_memories(self, user_id: UserId, keep: int) -> int: ...
-    async def add_chat(self, lines: list[ChatLine], keep: int) -> None:
-        """Add lines to the user's chat, keeping their newest ``keep``."""
-        ...
-
-    async def chat(self, user_id: UserId, limit: int, before: int | None = None) -> list[ChatLine]:
-        """The newest ``limit`` lines (with ids below ``before``), oldest first."""
-        ...
-
-    async def get_voice(self, user_id: UserId, *, for_update: bool = False) -> VoiceSettings:
-        """How the user wants Nexus to talk, or the default voice if they never chose."""
-        ...
-
-    async def save_voice(self, user_id: UserId, settings: VoiceSettings, now: datetime) -> None:
-        """Insert or replace the user's voice."""
-        ...
+    async def add_chat(self, lines: list[ChatLine], keep: int) -> None: ...  # keeps newest keep
+    async def chat(
+        self, user_id: UserId, limit: int, before: int | None = None
+    ) -> list[ChatLine]: ...  # oldest first
+    async def get_voice(self, user_id: UserId, *, for_update: bool = False) -> VoiceSettings: ...
+    async def save_voice(  # inserts or replaces
+        self, user_id: UserId, settings: VoiceSettings, now: datetime
+    ) -> None: ...
 
 
 class StatementRepository(Protocol):
@@ -1151,6 +1150,37 @@ class FoodRepository(Protocol):
         self, user_id: UserId, *, start: datetime, end: datetime, limit: int
     ) -> list[MealEntry]:
         """Meals eaten in ``[start, end)``, oldest first."""
+        ...
+
+    async def find_user_food(self, user_id: UserId, key: str) -> UserFood | None:
+        """The user's own dish named ``key`` (a ``dish_key``) or having it as an alias."""
+        ...
+
+    async def get_user_food(self, user_id: UserId, dish_id: UUID) -> UserFood | None: ...
+    async def list_user_foods(self, user_id: UserId) -> list[UserFood]: ...
+    async def save_user_food(self, dish: UserFood) -> None:
+        """Insert the dish, or replace the user's dish of the same name."""
+        ...
+
+    async def delete_user_food(self, user_id: UserId, dish_id: UUID) -> bool: ...
+    async def delete_user_food_named(self, user_id: UserId, key: str) -> None: ...
+    async def add_food_fix_undo(
+        self,
+        user_id: UserId,
+        token: str,
+        snapshot: dict[str, Any],
+        at: datetime,
+        *,
+        since: datetime,
+    ) -> None:
+        """Keep what a correction changed under ``token``, for an Undo button. Also clears this
+        user's entries made before ``since``."""
+        ...
+
+    async def take_food_fix_undo(
+        self, user_id: UserId, token: str, *, since: datetime
+    ) -> dict[str, Any] | None:
+        """Use up an entry made at or after ``since``; None when it is unknown, used or old."""
         ...
 
 

@@ -37,8 +37,9 @@ volume or a record yourself.
   worth seeing a qualified professional (a doctor or physiotherapist). It's fine to offer to
   log or look up their training afterwards.
 - If a tool says Health is off or AI access to health data is off, tell the user how to turn it
-  on (the Health section of the app, agree to Nexus keeping their health data, and under
-  Privacy switch on AI processing) and don't pretend anything was saved.
+  on (the Health section of the app, agree to Nexus keeping their health data, and in
+  Settings, then Health data, switch on the one that lets Nexus's AI provider read their
+  health logs) and don't pretend anything was saved.
 - Logging sets, records and today's routine belong to the gym skill; gym membership and class
   payments are Finance expenses.
 - Wording: describe training plainly, with the user's own timeframes. Don't promise results, and
