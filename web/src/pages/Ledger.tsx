@@ -144,6 +144,7 @@ export function Ledger({ me, onAdd, onEdit }: { me: Me; onAdd: () => void; onEdi
     void client.invalidateQueries({ queryKey: ["transactions"] });
     void client.invalidateQueries({ queryKey: ["summary"] });
     void client.invalidateQueries({ queryKey: ["ious"] });
+    void client.invalidateQueries({ queryKey: ["wallets", "spend"] });
   }
 
   /** Selecting is over: the ticks and the bar go, whether by Cancel, Done or a finished delete. */

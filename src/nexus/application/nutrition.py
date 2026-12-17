@@ -16,6 +16,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
+from nexus.application import user_foods
 from nexus.application.energy import IntakeProvider
 from nexus.application.health import FUTURE_SLACK
 from nexus.application.health_consent import require_consent
@@ -61,6 +62,8 @@ class ItemInput:
     note: str | None = None
     name: str | None = None  # the user's own word for it ("rice"), shown instead of the food's
     estimate: Nutrients | None = None  # the model's guess, checked; used when food_id is None
+    user: bool = False  # the figures are the user's own (a remembered dish, or ones they typed)
+    remember: bool = False  # keep them as the user's dish for next time (``edit_meal`` only)
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +147,7 @@ def build_item(food: Food | None, item: ItemInput) -> FoodItem:
             extra_uncertainty=item.extra_uncertainty,
             note=item.note,
             name=item.name,
+            user=item.user,
         )
     return make_item(
         food,
@@ -228,6 +232,7 @@ async def edit_meal(
         old = await uow.food.get_meal(user_id, meal_id)
         if old is None:
             raise NotFound("no such meal")
+        built = old.items if items is None else await _build_items(uow, items)
         entry = MealEntry(
             old.id,
             user_id,
@@ -235,11 +240,16 @@ async def edit_meal(
             eaten_at or old.eaten_at,
             old.source,
             None if clear_note else _clean_note(note) if note is not None else old.note,
-            old.items if items is None else await _build_items(uow, items),
+            old.items if items is None else built,
             old.created_at,
             now,
         )
         await uow.food.replace_meal(entry)
+        for given, item in zip(items or (), built, strict=False):
+            if given.remember and item.name:
+                await user_foods.remember(
+                    uow, user_id, item.name, item.nutrients, item.grams, now=now
+                )
         await note_health_write(uow, user_id)
         await uow.commit()
     return entry

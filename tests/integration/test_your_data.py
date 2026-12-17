@@ -288,6 +288,7 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
             user_id=user,
             kind="fact",
             text=f"likes tea {tag}",
+            subjects=[{"name": f"Tea {tag}", "kind": "habit"}],
             created_at=now,
             updated_at=now,
         )
@@ -489,6 +490,26 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
             protein_g=Decimal("15"),
             carbs_g=Decimal("15"),
             fat_g=Decimal("1.5"),
+        )
+        await add(
+            t["user_foods"],
+            id=uid(),
+            user_id=user,
+            name=f"my dish {tag}",
+            kcal_100g=Decimal("170"),
+            protein_g_100g=Decimal("8"),
+            carbs_g_100g=Decimal("22"),
+            fat_g_100g=Decimal("5"),
+            usual_grams=Decimal("350"),
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["food_fix_undo"],
+            token=uid().hex,
+            user_id=user,
+            snapshot={"dish": None},
+            created_at=now,
         )
         await add(
             t["health_safety_events"],
@@ -722,6 +743,35 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
         )
         await add(t["trip_reminders"], user_id=user, key=f"passport:{tag}", sent_at=now)
         await add(t["serp_searches"], user_id=user, day=date(2026, 11, 10), searches=3)
+        await add(
+            t["stage_screens"],
+            id=f"screen-{tag}",
+            user_id=user,
+            template="visual_moodboard",
+            title=f"Kyoto {tag}",
+            glasses_chip="Kyoto areas",
+            crumb="Moodboard",
+            payload={"layout": "2x2", "items": []},
+            is_active=True,
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["stage_events"],
+            user_id=user,
+            screen_id=f"screen-{tag}",
+            event="opened",
+            dwell_ms=900,
+            created_at=now,
+        )
+        await add(
+            t["user_features"],
+            user_id=user,
+            feature="stage",
+            enabled=True,
+            set_by="seed",
+            set_at=now,
+        )
         # The other person: a member of this trip who changed it, and the invite they used.
         invite = uid()
         await add(

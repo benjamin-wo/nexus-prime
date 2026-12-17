@@ -46,6 +46,8 @@ function rowKeys(children: ReactNode): string[] {
 }
 
 export interface RowProps {
+  /** A short column that leads the row inside its link (Today's "Tomorrow", "In 3 days"): the row's "when". */
+  lead?: ReactNode;
   title: ReactNode;
   /** One muted line under the title. */
   sub?: ReactNode;
@@ -69,9 +71,10 @@ export interface RowProps {
   settle?: boolean;
 }
 
-export function Row({ title, sub, trailing, actions, to, href, onClick, label, className, children, settle }: RowProps) {
+export function Row({ lead, title, sub, trailing, actions, to, href, onClick, label, className, children, settle }: RowProps) {
   const body = (
     <>
+      {lead != null && lead !== false && <span className="row-lead">{lead}</span>}
       <span className="row-text">
         <span className="row-title">{title}</span>
         {sub != null && sub !== false && <span className="row-sub">{sub}</span>}

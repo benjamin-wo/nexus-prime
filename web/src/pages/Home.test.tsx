@@ -268,6 +268,48 @@ describe("Home: no ask panel", () => {
   }
 });
 
+describe("Home: Prime's line, the day ribbon and a row's when", () => {
+  const rent = item("Rent (1,800.00 SGD) due tomorrow", "soon", { subject: "Rent", days_until: 1 });
+
+  it("says the most pressing thing in one sentence with the breathing mark, and a calm line when there is nothing", async () => {
+    onThe21st();
+    serve({ home: [rent] });
+    const { container, unmount } = renderHome();
+    const head = await headlineOf();
+    expect(await within(head).findByText("Rent is due tomorrow.")).toBeInTheDocument();
+    expect(container.querySelector(".home-prime .nexus-mark-idle")).not.toBeNull();
+    unmount();
+    serve();
+    renderHome();
+    expect(await within(await headlineOf()).findByText("Nothing needs you today.")).toBeInTheDocument();
+  });
+
+  it("leads a row with when it is due, in the warning colour within a day", async () => {
+    serve({ home: [rent] });
+    renderHome();
+    const tomorrow = await screen.findByText("Tomorrow");
+    expect(tomorrow).toHaveClass("is-warn");
+    const row = tomorrow.closest("li")!;
+    expect(row).toHaveTextContent("Rent (1,800.00 SGD)");
+    expect(row).not.toHaveTextContent("due tomorrow");
+  });
+
+  it("draws the month so far as a ribbon with a text alternative", async () => {
+    onThe21st();
+    const day = (n: number, out: string) => ({ day: `2026-10-${String(n).padStart(2, "0")}`, money_in: sgd("0"), money_out: sgd(out), net: sgd("0"), expected: [], expected_net: sgd("0") });
+    mockApi({
+      "GET /home": () => [], "GET /runs": () => [], "GET /summary": () => summary, "GET /spending/months": () => spending, "GET /budgets": () => [],
+      "GET /budgets/month": () => null, "GET /notifications/history": () => [], "GET /investments": () => empty, "GET /investments/today": () => session([]),
+      "GET /travel/next": () => null, "GET /setup": () => setup([true, true, true, true]),
+      "GET /cashflow": () => ({ start: "2026-10-01", end: "2026-10-31", today: "2026-10-03", currency: "SGD", days: [day(1, "40"), day(2, "120"), day(3, "0"), day(4, "0")] }),
+    });
+    renderHome();
+    const ribbon = await screen.findByRole("img", { name: "Spending each day this month; the most was 120 on 2 Oct." });
+    expect(ribbon.querySelectorAll("i")).toHaveLength(3);
+    expect(ribbon.querySelector("i.is-today")).not.toBeNull();
+  });
+});
+
 describe("Home: For today", () => {
   const many = (n: number) =>
     Array.from({ length: n }, (_, i) => item(`Thing ${i + 1}`, i < 2 ? "now" : i < 4 ? "today" : "soon", { kind: `k${i}`, department: i % 2 ? "investment" : "travel" }));
@@ -339,7 +381,7 @@ describe("Home: For today", () => {
     expect(today).not.toHaveTextContent("Tokyo");
   });
 
-  it("keeps an item's first action as its word at the right, a text button that settles it there", async () => {
+  it("keeps an item's first action as a compact pill at the right of its row, that settles it there", async () => {
     const actions = [{ key: "went", label: "It went through", method: "POST", path: "/bills/m1/paid" }];
     const calls = mockApi({
       "GET /home": () => [item("Your IBKR top-up hasn't shown up", "soon", { actions })],
@@ -347,8 +389,8 @@ describe("Home: For today", () => {
     });
     renderHome();
     const button = await screen.findByRole("button", { name: "It went through" });
-    expect(button).toHaveClass("btn-ghost");
-    expect(button).not.toHaveClass("btn-primary");
+    expect(button).toHaveClass("btn-primary", "btn-xs");
+    expect(button.closest("li")).toContainElement(screen.getByText("Soon"));
     await userEvent.setup().click(button);
     await waitFor(() => expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/bills/m1/paid"]));
   });

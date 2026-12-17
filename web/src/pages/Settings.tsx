@@ -194,7 +194,7 @@ type Section = {
   ownerOnly?: boolean;
   /** What the page shows. Receipts by email, Import, Notifications and Model costs were pages already,
    * with routes of their own, so they have none here. */
-  render?: (me: Me) => ReactNode;
+  render?: (me: Me, onPrefillChat?: (text: string) => void) => ReactNode;
 };
 
 const SECTIONS: Section[] = [
@@ -208,7 +208,7 @@ const SECTIONS: Section[] = [
   { slug: "categories", title: "Categories", group: "Your data", render: () => <CategoriesSection /> },
   { slug: "wallets", title: "Wallets", group: "Your data", render: (me) => <WalletsSection me={me} /> },
   { slug: "rules", title: "Category rules", group: "Your data", render: () => <RulesSection /> },
-  { slug: "memory", title: "What Nexus remembers", group: "Your data", render: () => <MemorySection /> },
+  { slug: "memory", title: "What Nexus remembers", group: "Your data", render: (_me, onPrefillChat) => <MemorySection onPrefillChat={onPrefillChat} /> },
   { slug: "health", title: "Health data", group: "Your data", render: () => <HealthSettings /> },
   { slug: "data", title: "Download or delete", group: "Your data", render: () => <YourDataSection /> },
   { slug: "costs", title: "Model costs", group: "Your data", ownerOnly: true },
@@ -409,7 +409,7 @@ export function Settings({ me, onLogout }: { me: Me; onLogout: () => void }) {
 
 /** One section of Settings on its own page, at /settings/<slug>, with the way back. An address that
  * isn't one (or is not for this person) goes back to the list. */
-export function SettingsSection({ me }: { me: Me }) {
+export function SettingsSection({ me, onPrefillChat }: { me: Me; onPrefillChat?: (text: string) => void }) {
   const { slug } = useParams();
   const section = sectionsFor(me).find((s) => s.slug === slug);
   if (!section?.render) return <Navigate to="/settings" replace />;
@@ -421,7 +421,7 @@ export function SettingsSection({ me }: { me: Me }) {
           <h1>{section.title}</h1>
         </div>
       </div>
-      {section.render(me)}
+      {section.render(me, onPrefillChat)}
     </div>
   );
 }

@@ -10,8 +10,10 @@ import pytest
 from langchain_core.messages import SystemMessage, ToolMessage
 
 from nexus.agent.views import PRESENT_RULE
+from nexus.application import bookings as booking_cases
 from nexus.application import gym as gym_cases
-from nexus.domain.ledger import UserId
+from nexus.domain.ledger import User, UserId
+from nexus.domain.money import Money
 from nexus.evals import seed
 from tests.fakes import ScriptedModel, call, say, scripted
 from tests.integration.conftest import UowFactory
@@ -201,13 +203,71 @@ async def test_the_refs_are_kept_with_the_reply_and_never_the_figures(
     assert "summary" not in json.dumps(nexus.views)
 
 
-async def test_a_trip_a_member_may_not_see_money_for_opens_no_card(uow: UowFactory) -> None:
+async def test_trip_status_opens_no_card_for_a_member_or_an_owner(uow: UowFactory) -> None:
+    # It answers plan and money questions alike, so Prime picks the card with present.
     member = (await seed.seed_user(uow, 7102, shared=True)).user.id
     model = scripted(call("trip_status", trip="Japan"), say("The plan."))
     assert (await turn(uow, member, model)).views == ()
     own = (await seed.seed_user(uow, 7103)).user.id
     reply = await turn(uow, own, scripted(call("trip_status", trip="Japan"), say("Budget.")))
-    assert shown(reply) == [("travel.trip_budget", True)]
+    assert reply.views == ()
+
+
+async def plan_japan(uow: UowFactory, owner: User, trip_id: Any) -> None:
+    """Two plans on the Japan trip, one with a cost the member must never see."""
+    for name, day, at, cost in (
+        ("teamLab", "2026-12-12", "10:00", Money.of("3000", "JPY")),
+        ("Dinner in Shinjuku", "2026-12-12", None, None),
+    ):
+        await booking_cases.add_manual(
+            uow(), owner.id, trip_id,
+            {"kind": "activity", "name": name, "day": day, "at": at}, cost, now=seed.NOW,
+        )  # fmt: skip
+
+
+async def test_present_shows_an_owners_trip_plan(uow: UowFactory) -> None:
+    seeded = await seed.seed_user(uow, 7104)
+    await plan_japan(uow, seeded.user, seeded.trip_id)
+    model = scripted(
+        call("present", view="travel.trip_plan", params={"trip_id": str(seeded.trip_id)}),
+        say("Here is the plan."),
+    )
+    reply = await turn(uow, seeded.user.id, model)
+    assert shown(reply) == [("travel.trip_plan", True)]
+    [view] = reply.views
+    assert view.caption == "Your trip plan" and view.summary is not None
+    assert view.summary["destination"] == "Tokyo, Japan" and view.summary["days"] == 9
+    assert view.summary["planned"] == 3 and view.summary["shared_by"] is None  # plans and hotel
+    assert view.summary["next"][0] == {
+        "day": "2026-12-10", "items": ["Hotel Sakura, 4 nights"],
+    }  # fmt: skip
+
+
+async def test_a_member_gets_the_plan_with_who_shared_it_and_no_money(uow: UowFactory) -> None:
+    seeded = await seed.seed_user(uow, 7105, shared=True)
+    assert seeded.owner is not None
+    await plan_japan(uow, seeded.owner, seeded.trip_id)
+    model = scripted(
+        call("present", view="travel.trip_plan", params={"trip_id": str(seeded.trip_id)}),
+        say("Here is the plan."),
+    )
+    reply = await turn(uow, seeded.user.id, model)
+    [view] = reply.views
+    assert view.kind.value == "travel.trip_plan" and view.summary is not None
+    assert view.summary["shared_by"] == seed.OWNER_NAME and view.summary["planned"] == 3
+    text = json.dumps(view.summary)
+    assert "amount" not in text and "3000" not in text and "budget" not in text
+
+
+async def test_a_strangers_trip_plan_is_refused(uow: UowFactory) -> None:
+    theirs = await seed.seed_user(uow, 7106)
+    stranger = (await seed.seed_user(uow, 7107)).user.id
+    model = scripted(
+        call("present", view="travel.trip_plan", params={"trip_id": str(theirs.trip_id)}),
+        say("Sorry."),
+    )
+    reply = await turn(uow, stranger, model)
+    assert reply.views == () and results(model)[0].startswith("Error:")
 
 
 async def test_a_suggested_workout_opens_its_own_card(uow: UowFactory, alice: UserId) -> None:

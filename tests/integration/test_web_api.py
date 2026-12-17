@@ -1601,15 +1601,15 @@ async def test_what_nexus_remembers(world: World, engine: AsyncEngine) -> None:
         now=NOW,
     )
     listed = (await owner.get("/api/memories")).json()
-    assert {(m["kind"], m["text"]) for m in listed} == {
-        ("fact", "Ann is the user's sister."),
-        ("episode", "Ride was for work."),
+    assert {(m["kind"], m["text"], m["subjects"]) for m in listed} == {
+        ("fact", "Ann is the user's sister.", None),
+        ("episode", "Ride was for work.", None),
     }
     assert (await member.get("/api/memories")).json() == []
     first = listed[0]["id"]
-    assert (await member.send("DELETE", f"/api/memories/{first}")).status_code == 404
-    assert (await owner.send("DELETE", f"/api/memories/{first}")).status_code == 204
-    assert len((await owner.get("/api/memories")).json()) == 1
+    # One memory is forgotten in chat only: there is no route for it.
+    assert (await owner.send("DELETE", f"/api/memories/{first}")).status_code in (404, 405)
+    assert len((await owner.get("/api/memories")).json()) == 2
     assert (await owner.send("DELETE", "/api/memories")).status_code == 204
     assert (await owner.get("/api/memories")).json() == []
 
@@ -1856,6 +1856,11 @@ async def test_home_lists_what_needs_the_user(world: World) -> None:
             False,
         ),
         ("bill", "Rent (1,800.00 SGD) due tomorrow", "/accounting/budgets", False),
+    ]
+    # What each is about comes as data too, so Home need not read the sentence.
+    assert [(i["subject"], i["days_until"], i["percent"]) for i in feed] == [
+        ("Dining Out", None, 85),
+        ("Rent", 1, None),
     ]
 
 

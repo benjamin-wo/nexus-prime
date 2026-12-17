@@ -33,6 +33,7 @@ _OUTLOOK: Views = (ViewKind.MONTH_OUTLOOK,)
 _BUDGETS: Views = (ViewKind.BUDGETS,)
 _SPENDING: Views = (ViewKind.SPENDING,)
 _TRIP: Views = (ViewKind.TRIP_BUDGET,)
+_PLAN: Views = (ViewKind.TRIP_PLAN,)
 _PORTFOLIO: Views = (ViewKind.PORTFOLIO,)
 _TODAY: Views = (ViewKind.TODAY,)
 _WEIGHT: Views = (ViewKind.WEIGHT_TREND,)
@@ -101,8 +102,18 @@ VIEW_SETS: tuple[ViewCase, ...] = (
     _v("spending-where", "where did my money go this month?", views=_SPENDING),
     _v("spending-by-category", "break down my spending by category for september",
        views=_SPENDING),
-    _v("trip-how", "how's the japan trip budget looking?", calls=(Call("trip_status"),)),
-    _v("trip-left", "how much do i have left to spend in japan?", calls=(Call("trip_status"),)),
+    # trip_status opens no card on its own (it answers plans too), so these name the card.
+    _v("trip-how", "how's the japan trip budget looking?", views=_TRIP,
+       calls=(Call("trip_status"),)),
+    _v("trip-left", "how much do i have left to spend in japan?", views=_TRIP,
+       calls=(Call("trip_status"),)),
+    # A trip's plans get the plan card, never its money (trip_status answers both).
+    _v("trip-plans", "what are the plans in japan so far?", views=_PLAN,
+       calls=(Call("trip_status"),)),
+    _v("trip-itinerary", "what's on the japan itinerary?", views=_PLAN,
+       calls=(Call("trip_status"),)),
+    _v("trip-plans-and-money", "what's planned in japan, and how's the budget?",
+       views=(ViewKind.TRIP_PLAN, ViewKind.TRIP_BUDGET), calls=(Call("trip_status"),)),
     _v("trip-spent", "what have i spent on the tokyo trip so far?", views=_TRIP),
     _v("portfolio-how", "how's my portfolio doing?", calls=(Call("show_portfolio"),)),
     _v("portfolio-holdings", "what stocks do I hold?", calls=(Call("show_portfolio"),)),
