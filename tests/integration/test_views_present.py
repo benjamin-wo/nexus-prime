@@ -201,13 +201,14 @@ async def test_the_refs_are_kept_with_the_reply_and_never_the_figures(
     assert "summary" not in json.dumps(nexus.views)
 
 
-async def test_a_trip_a_member_may_not_see_money_for_opens_no_card(uow: UowFactory) -> None:
+async def test_trip_status_opens_no_card_for_a_member_or_an_owner(uow: UowFactory) -> None:
+    # It answers plan and money questions alike, so Prime picks the card with present.
     member = (await seed.seed_user(uow, 7102, shared=True)).user.id
     model = scripted(call("trip_status", trip="Japan"), say("The plan."))
     assert (await turn(uow, member, model)).views == ()
     own = (await seed.seed_user(uow, 7103)).user.id
     reply = await turn(uow, own, scripted(call("trip_status", trip="Japan"), say("Budget.")))
-    assert shown(reply) == [("travel.trip_budget", True)]
+    assert reply.views == ()
 
 
 async def test_a_suggested_workout_opens_its_own_card(uow: UowFactory, alice: UserId) -> None:

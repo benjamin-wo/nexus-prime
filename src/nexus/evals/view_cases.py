@@ -101,8 +101,14 @@ VIEW_SETS: tuple[ViewCase, ...] = (
     _v("spending-where", "where did my money go this month?", views=_SPENDING),
     _v("spending-by-category", "break down my spending by category for september",
        views=_SPENDING),
-    _v("trip-how", "how's the japan trip budget looking?", calls=(Call("trip_status"),)),
-    _v("trip-left", "how much do i have left to spend in japan?", calls=(Call("trip_status"),)),
+    # trip_status opens no card on its own (it answers plans too), so these name the card.
+    _v("trip-how", "how's the japan trip budget looking?", views=_TRIP,
+       calls=(Call("trip_status"),)),
+    _v("trip-left", "how much do i have left to spend in japan?", views=_TRIP,
+       calls=(Call("trip_status"),)),
+    # No card until travel.trip_plan exists.
+    _v("trip-plans", "what are the plans in japan so far?", views=_NONE,
+       calls=(Call("trip_status"),)),
     _v("trip-spent", "what have i spent on the tokyo trip so far?", views=_TRIP),
     _v("portfolio-how", "how's my portfolio doing?", calls=(Call("show_portfolio"),)),
     _v("portfolio-holdings", "what stocks do I hold?", calls=(Call("show_portfolio"),)),

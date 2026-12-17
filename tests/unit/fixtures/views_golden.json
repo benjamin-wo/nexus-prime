@@ -111,6 +111,7 @@
     "they_paid",
     "trade_history",
     "transaction_updates",
+    "trip_status",
     "undo_last_change",
     "undo_last_meal",
     "undo_last_set",
@@ -1228,9 +1229,7 @@
         }
       },
       "supersedes": [],
-      "tools": [
-        "trip_status"
-      ],
+      "tools": [],
       "version": 1
     },
     "travel.trips": {
