@@ -5910,6 +5910,72 @@
       "confirms": false
     },
     {
+      "name": "get_directions",
+      "description": "How to get from one place to another: which bus or train to take (its number, where to get on and off, how many stops, when it leaves), what to walk, and how long it takes, by public transport (the default), walking or driving, now or at a time. Use this, not web_search, for how to get somewhere, which bus or train, or how long it takes. 'home' or 'work' only if the user has told Nexus where that is (memory); otherwise ask. Never invent a bus number: only give the lines this returns. Based on the timetable, not live arrivals. Read-only.",
+      "schema": {
+        "type": "function",
+        "function": {
+          "name": "get_directions",
+          "description": "How to get from one place to another: which bus or train to take (its number, where to get on and off, how many stops, when it leaves), what to walk, and how long it takes, by public transport (the default), walking or driving, now or at a time. Use this, not web_search, for how to get somewhere, which bus or train, or how long it takes. 'home' or 'work' only if the user has told Nexus where that is (memory); otherwise ask. Never invent a bus number: only give the lines this returns. Based on the timetable, not live arrivals. Read-only.",
+          "parameters": {
+            "properties": {
+              "origin": {
+                "description": "Where from, as the user says it: a place name, station, address or postal code. Add the city if you know it. 'home' or 'work' only if the user has told Nexus where that is (memory): then give its address; otherwise ask the user first",
+                "type": "string"
+              },
+              "destination": {
+                "description": "Where to, as for origin",
+                "type": "string"
+              },
+              "mode": {
+                "default": "transit",
+                "description": "How they travel: transit (bus, train, MRT: the default), walk or drive",
+                "enum": [
+                  "transit",
+                  "walk",
+                  "drive"
+                ],
+                "type": "string"
+              },
+              "leave_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "When they want to set off, as a date and time in the user's own time zone ('2026-12-18 08:30'). Leave out for now. Not together with arrive_by"
+              },
+              "arrive_by": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "When they need to be there, as a date and time in the user's own time zone ('2026-12-18 08:30'); public transport only. Not together with leave_at"
+              }
+            },
+            "required": [
+              "origin",
+              "destination"
+            ],
+            "type": "object"
+          }
+        }
+      },
+      "exposed": true,
+      "confirms": false
+    },
+    {
       "name": "place_info",
       "description": "A place's Google Maps details: rating, regular opening hours and a few reviews, for an itinerary entry or any place. Warns if a plan falls when it's usually closed.",
       "schema": {
@@ -6701,6 +6767,7 @@
     "find_places",
     "find_transactions",
     "food_today",
+    "get_directions",
     "last_time",
     "list_bills",
     "list_budgets",
@@ -6865,6 +6932,7 @@
     "change_itinerary_entry",
     "find_places",
     "find_ideas",
+    "get_directions",
     "place_info",
     "remove_from_itinerary",
     "research_to_trip",

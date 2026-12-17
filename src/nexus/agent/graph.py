@@ -128,6 +128,8 @@ CORE_TOOLS = (
     "flight_prices",
     "product_prices",
     "flight_status",
+    # "what bus do i take to bedok?" is asked in passing: web_search could not say which bus.
+    "get_directions",
     # "show me my budgets" / "open my weight trend" in passing: one line and Open, read-only.
     "show",
     # Prime chooses a view to show under its reply (ADR 0005); offered only with views on.
@@ -546,6 +548,10 @@ class AgentGraph:
             "or buy anything, so if asked, say so and offer the current fares or prices. If "
             "a tool says live prices are paused, tell the user plainly until when, and use "
             "web_search instead.\n"
+            "- How to get somewhere, which bus or train to take, or how long it takes: call "
+            "get_directions, not web_search, and never name a bus or train it didn't return. "
+            '"Home" or "work" only if you know where it is from memory; otherwise ask. Say '
+            "it is the timetable, not live arrivals.\n"
             "- If anything a change needs is unclear (the amount, which transaction, what "
             "kind, who, which day), ask one short question offering the likely answers. "
             'Never guess. A day of the month on its own ("on the 3rd") means the latest '

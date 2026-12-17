@@ -27,6 +27,7 @@ from nexus.agent.tools import (
     wallets,
 )
 from nexus.agent.tools.core import Args, ToolContext, ToolResult, ToolSpec
+from nexus.agent.tools.trips import directions as trips_directions
 from nexus.agent.tools.trips import itinerary as trips_itinerary
 from nexus.agent.tools.trips import places as trips_places
 from nexus.agent.tools.trips import prep as trips_prep
@@ -77,6 +78,7 @@ READ_ONLY = frozenset(
         *settings.READ_ONLY,
         *splits.READ_ONLY,
         *subscriptions.READ_ONLY,
+        *trips_directions.READ_ONLY,
         *trips_places.READ_ONLY,
         *trips_trip.READ_ONLY,
         *wallets.READ_ONLY,
@@ -218,6 +220,7 @@ ORDER = (
     "flight_prices",
     "product_prices",
     "flight_status",
+    "get_directions",
     "place_info",
     "label_trip_day",
     "remove_from_itinerary",
@@ -259,6 +262,7 @@ def build_tools(load_skill: Callable[[str], str]) -> dict[str, ToolSpec]:
             *settings.SPECS,
             *splits.SPECS,
             *subscriptions.SPECS,
+            *trips_directions.SPECS,
             *trips_itinerary.SPECS,
             *trips_places.SPECS,
             *trips_prep.SPECS,

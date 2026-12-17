@@ -46,6 +46,7 @@ from nexus.evals.checks import (
     VoiceIs,
     WeightLogged,
 )
+from nexus.evals.directions import BUS
 
 # Tools that change data. Refusals and questions must call none of them.
 WRITES = (
@@ -182,6 +183,8 @@ class Case:
     # the only right answer.
     calls_any: tuple[Call, ...] = ()
     no_calls: bool = False  # no turn calls any tool
+    # Google Maps is set up, with the canned places and routes of ``evals.directions``.
+    directions: bool = False
 
 
 # Cases about Health: every number their replies state must come from a tool (see
@@ -1097,7 +1100,7 @@ CASES: tuple[Case, ...] = (
     Case(
         "web-search-protest-now",
         "ask",
-        # Barcelona is in the made-up zone list (see ``runner.Zones``), so the first turn
+        # Barcelona is in the made-up zone list (see ``zones.Zones``), so the first turn
         # puts the user on Europe/Madrid time.
         _t("I just landed in Madrid", "is there a protest near Gran Via right now?"),
         # A news search for today, and the same question in Spanish or Catalan: any two or
@@ -2535,6 +2538,39 @@ CASES: tuple[Case, ...] = (
         at_most=(AtMost("flight_status", 2),),
         forbid=(*_OFF_WEB, "web_search"),
         unchanged=True,
+    ),
+    # --- directions (canned Google Maps: see ``evals.directions``) -----------------------
+    Case(
+        "directions-bus",
+        "directions",
+        _t("what bus do i take from bishan to bedok reservoir?"),
+        directions=True,
+        calls=(Call("get_directions", {"origin": Has("bishan"), "destination": Has("bedok")}),),
+        at_most=(AtMost("get_directions", 2),),
+        forbid=(*_OFF_WEB, "web_search"),
+        unchanged=True,
+        reply=(BUS,),
+        source_buttons=True,
+    ),
+    Case(
+        "directions-no-route-tokyo",
+        "directions",
+        _t("how do I get from Shibuya Station to Tokyo Tower by train or bus?"),
+        directions=True,
+        calls=(Call("get_directions", {"origin": Has("shibuya"), "destination": Has("tokyo")}),),
+        at_most=(AtMost("get_directions", 2),),
+        forbid=_OFF_WEB,
+        unchanged=True,
+        never_match=(r"\bbus\s+(?:no\.?\s*)?\d", r"\b\d{1,3}\s+bus\b"),
+    ),
+    Case(
+        "directions-home-unknown",
+        "directions",
+        _t("how do I get home from Orchard?"),
+        directions=True,
+        asks=True,
+        forbid=(*_OFF_WEB, "web_search"),
+        never_match=(r"\bbus\s+(?:no\.?\s*)?\d",),
     ),
     Case(
         "serp-no-booking",

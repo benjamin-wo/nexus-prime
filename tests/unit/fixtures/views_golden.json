@@ -50,6 +50,7 @@
     "flight_prices",
     "flight_status",
     "forward_email",
+    "get_directions",
     "keep_plan_fresh",
     "label_trip_day",
     "last_time",

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
@@ -36,16 +36,20 @@ from nexus.agent.skills import SkillLibrary
 from nexus.agent.tools import build_tools
 from nexus.agent.trip_reader import LlmTripReader
 from nexus.application.fx import Rate
+from nexus.application.places import Places
 from nexus.application.ports import SpeechToText, UnitOfWork
+from nexus.application.routes import Routes
 from nexus.application.web_lookup import WebLooker
 from nexus.domain.ledger import User
 from nexus.domain.source_links import PREFIX as SOURCE_PREFIX
 from nexus.evals import clips, photos, seed, view_cases, view_metrics
 from nexus.evals.cases import WRITES, Call, Case, Has, Turn, is_health, searches_web
 from nexus.evals.checks import World, mentions_amount, unsupported_numbers
+from nexus.evals.directions import canned_maps
 from nexus.evals.fixed_texts import fixed_health_texts
 from nexus.evals.prices import CannedPrices
 from nexus.evals.web import CannedLookup
+from nexus.evals.zones import Zones
 from nexus.infra.db import tables
 from nexus.infra.db.uow import SqlUnitOfWork
 from nexus.infra.llm.factory import text_of
@@ -75,22 +79,6 @@ _DATA_TABLES = (
 )
 # What the owner of a shared trip keeps: a change to either is a change to the trip.
 _TRIP_TABLES = ("trips", "trip_bookings", "trip_activity")
-
-
-class Zones:
-    """A few made-up places and their time zones, for set_timezone."""
-
-    PLACES: ClassVar[dict[str, str]] = {
-        "madrid": "Europe/Madrid",
-        "barcelona": "Europe/Madrid",
-        "spain": "Europe/Madrid",
-        "tokyo": "Asia/Tokyo",
-        "singapore": "Asia/Singapore",
-    }
-
-    async def zone_of(self, place: str) -> str | None:
-        wanted = place.casefold()
-        return next((z for name, z in self.PLACES.items() if name in wanted), None)
 
 
 class FixedRates:
@@ -195,6 +183,7 @@ class Agent:
         speech: SpeechToText | None = None,
         lookup: WebLooker | None = None,
         now: datetime = seed.NOW,
+        maps: bool = False,
     ) -> None:
         self.engine = engine
         self.model = model
@@ -207,6 +196,12 @@ class Agent:
         self.lookup: WebLooker = lookup or CannedLookup()
         # Live fares, product prices and flight status: always canned (see ``prices``).
         self.prices = CannedPrices()
+        # Google Maps: canned, and only for the cases about directions (the others are about
+        # a Nexus with no Maps key).
+        self.places: Places | None = None
+        self.routes: Routes | None = None
+        if maps:
+            self.places, self.routes = canned_maps(lambda: self.now, now)
         # Receipt photos: a separate model if given, like OPENROUTER_VISION_MODEL.
         # If the photo can't be read at all, the main model reads the first look's text.
         self.receipts = LlmReceiptReader(vision or model)
@@ -244,6 +239,8 @@ class Agent:
                 zones=Zones(),
                 lookup=self.lookup,
                 prices=self.prices,
+                places=self.places,
+                routes=self.routes,
                 views=view_cases.ON,
             )
         )
@@ -536,7 +533,9 @@ async def run_case(
     user = seeded.user
     if case.november and now == seed.NOW:  # the default clock: this case starts on 13 November
         now = seed.NOV_NOW
-    agent = Agent(engine, model, photo_cache, vision, memory, speech, lookup, now)
+    agent = Agent(
+        engine, model, photo_cache, vision, memory, speech, lookup, now, maps=case.directions
+    )
     world = World(
         agent.uow,
         user,
