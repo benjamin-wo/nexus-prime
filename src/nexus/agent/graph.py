@@ -116,19 +116,19 @@ CORE_TOOLS = (
     # "be more chill" is said in passing too; show_voice answers "how are you talking now".
     "set_voice",
     "show_voice",
+    "find_memories",
+    "change_memory",
     # "did i log any transfers to my own accounts as spending?" is asked in passing; it is
     # read-only, and without it the model hand-searched with find_transactions instead.
     "find_likely_moves",
     "answer_email",
     "set_timezone",
     "web_search",
-    # Fares, shop prices and flight status are asked in passing, and are better from these
-    # than from a web search.
+    # Fares, shop prices and flight status are asked in passing, better from these than web.
     "flight_prices",
     "product_prices",
     "flight_status",
-    # "show me my budgets" and "open my weight trend" are said in passing: one line and an Open
-    # button, read-only.
+    # "show me my budgets" / "open my weight trend" in passing: one line and Open, read-only.
     "show",
     # Prime chooses a view to show under its reply (ADR 0005); offered only with views on.
     "present",
@@ -957,13 +957,13 @@ class AgentGraph:
         return Command(goto="confirm", update={"messages": [message]})
 
     async def _meal_step(self, ctx: ToolContext, pending: dict[str, Any]) -> Command[Any]:
-        """A meal photo, read: look each item up in the food database (the best match wins),
-        or use the reader's own estimate for a dish that isn't there, asking only about an item
-        with neither; then log it straight away as ``log_photo_meal`` (source photo, every
+        """A meal photo, read: each item takes the user's own dish of that name, else the
+        reader's estimate, else a database food that names it outright, asking only about an
+        item with none; then log it straight away as ``log_photo_meal`` (source photo, every
         amount an estimate), with Undo and Edit buttons."""
         for index, request in enumerate(meal_photo.food_requests(pending)):
             try:
-                await food_entry.resolve(ctx.uow, [request])
+                await food_entry.resolve(ctx.uow, ctx.user.id, [request])
             except food_entry.NeedsAnswer as problem:
                 if pending["rounds"] >= meal_photo.MAX_ROUNDS:
                     return _reply(
@@ -1094,7 +1094,7 @@ class AgentGraph:
     async def confirm_node(
         self, state: AgentState, config: RunnableConfig
     ) -> Command[Literal["tools", "__end__"]]:
-        ctx = await self._context(config, state)
+        ctx = replace(await self._context(config, state), batch=_turn_batch(state["messages"]))
         request: AIMessage = _last(state["messages"], AIMessage)
         from_kernel = bool(request.additional_kwargs.get(KERNEL))
         summaries: list[str] = []

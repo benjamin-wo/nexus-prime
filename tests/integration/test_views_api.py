@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import pytest
 from httpx import Response
@@ -16,6 +17,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nexus.agent.tools import ToolContext, build_tools, run_tool
+from nexus.application import bookings as booking_cases
 from nexus.application import budgets as budget_cases
 from nexus.application import health as health_cases
 from nexus.application import investments as investment_cases
@@ -218,6 +220,32 @@ async def test_a_trip_members_card_never_has_the_owners_money(world: World) -> N
     trip_id = await owners_trip(world, MEMBER + seed.OWNER_OFFSET)
     refused = await get(world, MEMBER, "travel.trip_budget", trip_id=trip_id)
     assert refused.status_code == 404
+
+
+async def test_trip_plan_figures_are_the_owners_plan(world: World) -> None:
+    found = await find_telegram_user(world.uow(), OWNER)
+    assert found is not None
+    trip_id = await owners_trip(world, OWNER)
+    await booking_cases.add_manual(
+        world.uow(), found.id, UUID(trip_id),
+        {"kind": "activity", "name": "teamLab", "day": "2026-12-12", "at": "10:00"},
+        None, now=seed.NOW,
+    )  # fmt: skip
+    body = (await get(world, OWNER, "travel.trip_plan", trip_id=trip_id)).json()
+    assert body["kind"] == "travel.trip_plan" and body["caption"] == "Your trip plan"
+    summary = body["summary"]
+    assert summary["destination"] == "Tokyo, Japan" and summary["days"] == 9
+    assert summary["planned"] == 2 and summary["shared_by"] is None
+    assert {"day": "2026-12-12", "items": ["10:00 teamLab"]} in summary["next"]
+
+
+async def test_a_trip_members_plan_card_has_the_sharer_and_no_money(world: World) -> None:
+    trip_id = await owners_trip(world, MEMBER + seed.OWNER_OFFSET)
+    body = (await get(world, MEMBER, "travel.trip_plan", trip_id=trip_id)).json()
+    assert body["summary"]["shared_by"] == seed.OWNER_NAME
+    assert "amount" not in json.dumps(body)
+    stranger = await get(world, OWNER, "travel.trip_plan", trip_id=trip_id)
+    assert stranger.status_code == 404
 
 
 async def test_portfolio_figures_are_what_the_tool_states(world: World) -> None:

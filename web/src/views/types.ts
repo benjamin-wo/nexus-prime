@@ -48,6 +48,18 @@ export type TripFigures = {
   percent: number | null;
   to_spend: Money | null;
 };
+export type TripPlanFigures = {
+  destination: string;
+  start: string | null;
+  end: string | null;
+  days: number;
+  planned: number;
+  todos_open: number;
+  /** Up to 3 days, each with up to 4 items the server has already formatted ("10:00 teamLab"). */
+  next: { day: string; items: string[] }[];
+  /** The sharer's display name when someone else shared the trip. */
+  shared_by: string | null;
+};
 export type PortfolioFigures = {
   holdings: number;
   value: Money | null;
@@ -72,6 +84,8 @@ export type TodayFigures = {
   kcal?: string | null;
   protein_g?: string | null;
   kcal_target?: string | null;
+  /** Some of it is the AI's estimate. */
+  estimated?: boolean;
   workout?: WorkoutFigures | null;
 };
 export type WeightFigures = {

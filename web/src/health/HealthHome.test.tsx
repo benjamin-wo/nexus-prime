@@ -36,16 +36,20 @@ describe("Today", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open chat" }));
     expect(chat).toHaveBeenCalledOnce();
     const meals = await screen.findByRole("list", { name: "Meals today" });
-    const first = within(meals).getByRole("button", { name: "Open Lunch" });
+    // The name carries what the row says, then the action (a bare "Open Lunch" hid the food and figures).
+    const first = within(meals).getByRole("button", { name: "Lunch · Chicken rice, about 600–750 kcal · about 30–40 g protein. Open Lunch" });
     expect(first).toHaveTextContent("Lunch · Chicken rice");
     expect(first).toHaveTextContent("about 600–750 kcal · about 30–40 g protein");
     expect(first).not.toHaveTextContent("rough guide");
-    expect(within(meals).getByRole("button", { name: "Open Dinner" })).toHaveTextContent("Dinner · Laksa");
-    expect(within(meals).getByRole("button", { name: "Open Dinner" })).toHaveTextContent("rough guide");
+    const dinner = within(meals).getByRole("button", { name: /^Dinner · Laksa, .*rough guide\. Open Dinner$/ });
+    expect(dinner).toHaveTextContent("Dinner · Laksa");
+    expect(dinner).toHaveTextContent("rough guide");
     expect(screen.getByText(/so far. A rough guide./)).toHaveTextContent("About 600–750 kcal · about 30–40 g protein so far. A rough guide.");
     expect(screen.getByRole("link", { name: /Push day/ })).toHaveAttribute("href", "/health/gym");
     expect(await screen.findByText("82.4 kg, slowly down")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "82.4 kg, slowly down. See trend" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Log weight" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open chat" })).toHaveTextContent("Tell Nexus what you ate. Photos work on Telegram.");
     expect(screen.queryByText("Before you start")).toBeNull();
     expect(screen.queryByRole("button", { name: /profile/i })).toBeNull();
   });
@@ -67,6 +71,7 @@ describe("Today", () => {
     home({ "GET /health/day": () => hiddenDay(), "GET /health/weight": () => hiddenWeight() });
     renderWithProviders(<HealthHome />);
     expect(await screen.findByText("Slowly down")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Slowly down. See trend" })).toBeInTheDocument();
     await screen.findByRole("list", { name: "Meals today" });
     expect(document.body.textContent).not.toMatch(/kcal|\d\s?kg|protein/);
   });
@@ -112,7 +117,7 @@ describe("Today", () => {
       },
     });
     renderWithProviders(<HealthHome />);
-    await userEvent.click(await screen.findByRole("button", { name: "Open Lunch" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Lunch · Chicken rice.*\. Open Lunch$/ }));
     const sheet = await screen.findByRole("dialog", { name: "Edit meal" });
     await userEvent.click(within(sheet).getByRole("button", { name: "Delete meal" }));
     expect(calls.some((c) => c.method === "DELETE")).toBe(false);
@@ -137,7 +142,7 @@ describe("Today", () => {
       },
     });
     renderWithProviders(<HealthHome />);
-    await userEvent.click(await screen.findByRole("button", { name: "Open Dinner" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Dinner · Laksa.*\. Open Dinner$/ }));
     const sheet = await screen.findByRole("dialog", { name: "Edit meal" });
     await userEvent.click(within(sheet).getByRole("button", { name: "Delete meal" }));
     await userEvent.click(within(within(sheet).getByRole("group", { name: "Delete meal" })).getByRole("button", { name: "Delete meal" }));
@@ -150,7 +155,8 @@ describe("Today", () => {
   it("logs a weight from the line, and shows the full trend behind See trend", async () => {
     const calls = home({ "POST /health/samples": () => ({ id: "s", kind: "weight", value: "82.1", unit: "kg", value_kg: "82.10", start_at: "" }) });
     renderWithProviders(<HealthHome />);
-    await userEvent.click(await screen.findByRole("button", { name: "See trend" }));
+    // The name says the figure the row shows, then the action.
+    await userEvent.click(await screen.findByRole("button", { name: "82.4 kg, slowly down. See trend" }));
     const trend = await screen.findByRole("dialog", { name: "Weight trend" });
     expect(await within(trend).findByRole("img", { name: "Weight trend over 3 days" })).toBeInTheDocument();
     await userEvent.click(within(trend).getByRole("button", { name: "Done" }));

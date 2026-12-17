@@ -39,6 +39,7 @@ POST /api/categories/{category_id}/merge
 DELETE /api/categories/{category_id}
 GET /api/wallets
 PUT /api/wallets/usual-card
+GET /api/wallets/spend
 GET /api/wallets/{wallet_id}/spend
 GET /api/wallets/likely-moves
 POST /api/wallets
@@ -50,7 +51,6 @@ PUT /api/category-rules
 POST /api/category-rules/accept
 DELETE /api/category-rules/{rule_id}
 GET /api/memories
-DELETE /api/memories/{memory_id}
 DELETE /api/memories
 GET /api/transactions/{transaction_id}/category-explanation
 GET /api/ious
@@ -186,6 +186,9 @@ GET /api/health/meals/{meal_id}
 PATCH /api/health/meals/{meal_id}
 DELETE /api/health/meals/{meal_id}
 GET /api/health/day
+GET /api/health/user-foods
+POST /api/health/user-foods
+DELETE /api/health/user-foods/{dish_id}
 GET /api/travel/trips
 POST /api/travel/trips
 GET /api/travel/next
@@ -252,3 +255,5 @@ GET /api/ops/report
 GET /api/ops/costs
 POST /api/ops/tickets
 GET /api/views/{kind}
+GET /api/unreleased/stage/recent
+POST /api/unreleased/stage/{screen_id}/pin

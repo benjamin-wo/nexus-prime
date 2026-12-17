@@ -23,9 +23,6 @@ function setup(who: Me = me) {
   const calls = mockApi({
     "GET /wallets": () => wallets,
     "GET /wallets/likely-moves": () => [],
-    "GET /wallets/w-spending/spend": () => ({ month: "2026-11", total: { amount: "0.0000", currency: "SGD" }, count: 0 }),
-    "GET /wallets/w-cash/spend": () => ({ month: "2026-11", total: { amount: "60.0000", currency: "SGD" }, count: 1 }),
-    "GET /wallets/w-card/spend": () => ({ month: "2026-11", total: { amount: "1240.0000", currency: "SGD" }, count: 38 }),
     "PATCH /wallets/w-card": () => wallets[2],
     "PUT /wallets/usual-card": () => undefined,
   });
@@ -81,15 +78,12 @@ describe("Wallets: card details", () => {
     await waitFor(() => expect(calls.filter((c) => c.path === "/wallets/usual-card").at(-1)?.body).toEqual({ wallet_id: null }));
   });
 
-  it("says what each card paid for this month and links to the ledger for it", async () => {
-    setup();
-    const group = await screen.findByRole("group", { name: "Spend by card" });
-    expect(await within(group).findByText("SGD 1,240.00 this month · 38 purchases")).toBeVisible();
-    expect(await within(group).findByText("SGD 60.00 this month · 1 purchase")).toBeVisible();
-    expect(within(group).getByRole("link", { name: "See in ledger for Citi PremierMiles ·· 4321" })).toHaveAttribute(
-      "href",
-      "/accounting/ledger?paid_with=w-card",
-    );
+  it("has no per-card spend list, only a link to Money", async () => {
+    const calls = setup();
+    await screen.findByRole("combobox", { name: /Usual card/ });
+    expect(screen.queryByRole("group", { name: "Spend by card" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Money" })).toHaveAttribute("href", "/accounting");
+    expect(calls.some((c) => c.path.endsWith("/spend"))).toBe(false);
   });
 });
 
@@ -104,7 +98,7 @@ describe("Wallets with card tracking off", () => {
     expect(card).not.toHaveTextContent("4321");
     expect(card).not.toHaveTextContent("Visa");
     expect(screen.queryByRole("combobox", { name: /Usual card/ })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Spend by card" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Money" })).toBeNull();
     expect(screen.queryByText("Paid with")).toBeNull();
   });
 

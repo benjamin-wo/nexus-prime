@@ -31,6 +31,7 @@ class TelegramClient(Protocol):
     async def edit_text(
         self, chat_id: int, message_id: int, text: str, buttons: list[list[Button]]
     ) -> None: ...
+    async def delete_message(self, chat_id: int, message_id: int) -> None: ...
     async def download(self, file_id: str) -> bytes: ...
     async def bot_username(self) -> str: ...
     async def send_app_button(self, chat_id: int, text: str, label: str, url: str) -> None: ...
@@ -121,6 +122,10 @@ class HttpTelegramClient:
                 "reply_markup": keyboard(buttons),
             },
         )
+
+    async def delete_message(self, chat_id: int, message_id: int) -> None:
+        """Take back a message we sent. Telegram refuses once it is 48 hours old."""
+        await self._call("deleteMessage", {"chat_id": chat_id, "message_id": message_id})
 
     async def download(self, file_id: str) -> bytes:
         info = await self._call("getFile", {"file_id": file_id})

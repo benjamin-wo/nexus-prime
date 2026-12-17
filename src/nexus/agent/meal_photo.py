@@ -13,7 +13,7 @@ from decimal import Decimal
 from typing import Any
 
 from nexus.agent.meal_reader import CookingHint, MealDraft
-from nexus.application.food_entry import FoodRequest, NeedsAnswer, estimate_from
+from nexus.application.food_entry import FoodRequest, NeedsAnswer, estimate_from, grams_from
 from nexus.domain.nutrition import Cooking, MealSlot
 
 MAX_ROUNDS = 3  # questions about one photo before giving up and asking for words
@@ -45,6 +45,7 @@ def pending_from(draft: MealDraft, caption: str | None) -> dict[str, Any]:
                 "grams": i.grams_estimate,
                 "cooking": i.cooking.value,
                 "est": [i.est_kcal, i.est_protein_g, i.est_carbs_g, i.est_fat_g],
+                "est_grams": i.est_grams,
             }
             for i in draft.items
         ],
@@ -71,6 +72,7 @@ def food_requests(pending: dict[str, Any]) -> list[FoodRequest]:
                 True,
                 item.get("shown") or item["name"],
                 estimate_from(*item.get("est") or [None] * 4),
+                grams_from(item.get("est_grams") or item["grams"]),
             )
         )
     return found
@@ -95,6 +97,7 @@ def tool_foods(pending: dict[str, Any]) -> list[dict[str, Any]]:
                 "est_protein_g": protein,
                 "est_carbs_g": carbs,
                 "est_fat_g": fat,
+                "est_grams": item.get("est_grams"),
             }
         )
     return foods
@@ -140,6 +143,7 @@ def read_answer(pending: dict[str, Any], text: str) -> tuple[str, dict[str, Any]
     if pending["asked"] == "food":
         item["name"] = item["shown"] = text.strip()[:120]  # what they said it is
         item["est"] = None  # the guess was for the dish the reader saw, not this
+        item["est_grams"] = None
     else:
         grams = _GRAMS.search(text)
         if grams:

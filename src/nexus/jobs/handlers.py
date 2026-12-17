@@ -256,6 +256,7 @@ def build_handlers(
             user = await tx.ledger.get_user(UserId(UUID(payload["user_id"])))
         if user is not None:
             await memory.remember(uow, user, [str(m) for m in payload["messages"]], clock())
+            await memory.sort_unsorted(uow, user)
         return None
 
     async def expire_undo(payload: dict[str, Any]) -> None:

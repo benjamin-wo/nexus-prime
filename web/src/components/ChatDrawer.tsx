@@ -197,14 +197,20 @@ const WHEN = new Intl.DateTimeFormat(undefined, {
  * aren't part of it), with older messages a tap away. */
 export function ChatDrawer({
   ask,
+  prefill,
+  prefillKey,
   demo,
+  stage,
   restoreScroll,
   onOpenView,
   onClose,
   onChanged,
 }: {
   ask?: string; // a question asked on Home, sent as soon as the chat opens
+  prefill?: string; // text put in the message box without sending, cursor at the end
+  prefillKey?: number; // bumped when re-prefilling while the drawer is already open
   demo?: Demo | null; // in the public demo: how many messages are left
+  stage?: boolean; // the Stage is switched on for this person (`me.stage_enabled`): the header offers it
   restoreScroll?: number; // coming back from a card's page: the list scrolls to where it was
   onOpenView?: OpenView; // a card's Open; without it the chat navigates itself
   onClose: () => void;
@@ -216,7 +222,7 @@ export function ChatDrawer({
   const viewsOn = useViewsEnabled();
   const list = useRef<HTMLDivElement>(null);
   const restoring = useRef(restoreScroll !== undefined);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(prefill ?? "");
   const [busy, setBusy] = useState(false);
   // What the running turn has done so far, Stop was pressed on it, and its stream broke (so its reply
   // is being waited for in the history).
@@ -446,6 +452,27 @@ export function ChatDrawer({
     }
   }, [ask]);
 
+  // Prefill puts starter text in the box without sending, with the cursor at the end.
+  // A message already being typed is kept: the starter text goes in only over an empty box or an
+  // earlier starter left as it was.
+  const cursorToEnd = useRef(Boolean(prefill));
+  const lastPrefill = useRef(prefill ?? "");
+  useEffect(() => {
+    if (prefill === undefined) return;
+    cursorToEnd.current = true;
+    setDraft((typed) => (typed.trim() === "" || typed === lastPrefill.current ? prefill : typed));
+    lastPrefill.current = prefill;
+  }, [prefill, prefillKey]);
+  useEffect(() => {
+    if (!cursorToEnd.current) return;
+    cursorToEnd.current = false;
+    const el = input.current;
+    if (el) {
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }, [draft, prefill, prefillKey]);
+
   function send(event: FormEvent) {
     event.preventDefault();
     const text = draft.trim();
@@ -486,6 +513,20 @@ export function ChatDrawer({
           <span className="caption" role="status">
             {messagesLeft(demo.messages_left)}
           </span>
+        )}
+        {stage && (
+          <ButtonLink
+            variant="text"
+            size="sm"
+            href="/unreleased/stage"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("/unreleased/stage");
+              if (phone) onClose();
+            }}
+          >
+            Stage
+          </ButtonLink>
         )}
         <Button
           variant="text"

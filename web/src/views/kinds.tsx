@@ -3,10 +3,11 @@ import { type ReactNode, useState } from "react";
 
 import { api, type Money } from "../api";
 import { Button, Figure, Row, RowList } from "../components/ui";
-import { formatChange, formatMoney, formatPercent, formatShortDate } from "../format";
+import { coverDates, formatChange, formatMoney, formatPercent, formatShortDate } from "../format";
 import { healthApi, healthKey } from "../health/api";
 import { inUnit } from "../health/bodyFormat";
 import { useWeight, useWeightUnit } from "../health/bodyHooks";
+import { ESTIMATE_DISCLAIMER } from "../health/estimateNote";
 import { useCategorySwatch } from "../useCategorySwatch";
 import type {
   BudgetsFigures,
@@ -17,6 +18,7 @@ import type {
   SpendingFigures,
   TodayFigures,
   TripFigures,
+  TripPlanFigures,
   WeightFigures,
   WorkoutFigures,
 } from "./types";
@@ -175,6 +177,34 @@ export function TripBudgetCard({ figures: f, focus }: KindProps<TripFigures>) {
   );
 }
 
+/** "Thu 21 Jan" for a YYYY-MM-DD, by the calendar (no timezone slip). */
+const dayLabel = (iso: string) => {
+  const p = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).formatToParts(new Date(`${iso}T00:00:00Z`));
+  const get = (type: string) => p.find((x) => x.type === type)?.value ?? "";
+  return `${get("weekday")} ${get("day")} ${get("month")}`;
+};
+
+/** A trip's plan: where and when, how much is planned, then the next days with their items. */
+export function TripPlanCard({ figures: f, focus }: KindProps<TripPlanFigures>) {
+  const counts = [`${plural(f.planned, "plan")} over ${plural(f.days, "day")}`, f.todos_open > 0 ? plural(f.todos_open, "to-do") : ""].filter(Boolean).join(" · ");
+  const dates = coverDates(f.start, f.end);
+  const next = f.next.slice(0, focus ? 3 : 2);
+  return (
+    <>
+      <Row title={f.destination} sub={dates || undefined} />
+      {f.planned === 0 ? <p className="muted">Nothing planned yet</p> : <p className="vc-label">{counts}</p>}
+      {f.planned > 0 && next.length > 0 && (
+        <RowList aria-label="Coming up">
+          {next.map((d) => (
+            <Row key={d.day} title={dayLabel(d.day)} sub={d.items.join(" · ")} />
+          ))}
+        </RowList>
+      )}
+      {f.shared_by && <p className="vc-label">Shared by {f.shared_by}</p>}
+    </>
+  );
+}
+
 /** The portfolio: with moves in the last session, the day's change big and a bar for each mover (red down, green
  * up, to one scale), then the totals; with none, the value and its rows. */
 export function PortfolioCard({ figures: f, focus }: KindProps<PortfolioFigures>) {
@@ -245,18 +275,21 @@ export function TodayCard({ figures: f, focus }: KindProps<TodayFigures>) {
   // Numbers-free mode: the server leaves the energy and protein out, and the card says so in words.
   const numbers = f.kcal != null;
   return (
-    <RowList aria-label="Your day">
-      <Row title="Meals" trailing={f.meals === 0 ? "None yet" : `${f.meals} logged`} />
-      {numbers && (
-        <Row
-          title="Energy so far"
-          sub={f.kcal_target ? `of about ${group(f.kcal_target)} kcal` : "A rough guide"}
-          trailing={<span className="health-fig">about {group(f.kcal as string)} kcal</span>}
-        />
-      )}
-      {numbers && focus && f.protein_g != null && <Row title="Protein so far" trailing={<span className="health-fig">about {group(f.protein_g)} g</span>} />}
-      {f.workout && <Row title={workoutLine(f.workout).title} sub={workoutLine(f.workout).sub} />}
-    </RowList>
+    <>
+      <RowList aria-label="Your day">
+        <Row title="Meals" trailing={f.meals === 0 ? "None yet" : `${f.meals} logged`} />
+        {numbers && (
+          <Row
+            title="Energy so far"
+            sub={f.kcal_target ? `of about ${group(f.kcal_target)} kcal` : "A rough guide"}
+            trailing={<span className="health-fig">about {group(f.kcal as string)} kcal</span>}
+          />
+        )}
+        {numbers && focus && f.protein_g != null && <Row title="Protein so far" trailing={<span className="health-fig">about {group(f.protein_g)} g</span>} />}
+        {f.workout && <Row title={workoutLine(f.workout).title} sub={workoutLine(f.workout).sub} />}
+      </RowList>
+      {numbers && f.estimated && <p className="caption">{ESTIMATE_DISCLAIMER}</p>}
+    </>
   );
 }
 

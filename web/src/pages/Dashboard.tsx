@@ -30,6 +30,7 @@ import {
 } from "../format";
 import { type MonthKey, monthLabel, monthName, monthRange, shiftMonth } from "../months";
 import { useMonthParam } from "../useMonthParam";
+import { CardsSpend } from "./CardsSpend";
 
 import "./money.css";
 
@@ -473,6 +474,7 @@ export function Dashboard({
       await api(`/ious/${iou.split_id}/repaid`, { method: "POST", body: {} });
       void client.invalidateQueries({ queryKey: ["ious"] });
       void client.invalidateQueries({ queryKey: ["summary"] });
+      void client.invalidateQueries({ queryKey: ["wallets", "spend"] });
       void client.invalidateQueries({ queryKey: ["transactions"] });
     } catch (e) {
       setRepayError(
@@ -596,6 +598,7 @@ export function Dashboard({
             past={past}
             onPick={setMonth}
           />
+          <CardsSpend me={me} month={month} past={past} />
         </div>
         <div className="stack">
           {past ? (

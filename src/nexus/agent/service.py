@@ -8,7 +8,7 @@ from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -73,6 +73,7 @@ from nexus.application import transactions as tx_cases
 from nexus.application import travel_research as research_cases
 from nexus.application import trip_access as access_cases
 from nexus.application import undo as undo_cases
+from nexus.application import user_foods as user_foods_cases
 from nexus.application import voice as voice_cases
 from nexus.application.acting import as_actor
 from nexus.application.categories import list_categories
@@ -122,6 +123,8 @@ class Reply:
     # The views the turn put on screen (ADR 0005), on the last reply of the turn; empty
     # unless views are switched on.
     views: tuple[ViewRef, ...] = ()
+    # Set when a press answered its question: Telegram puts this over it, or takes it away.
+    answered: Literal["replace", "remove"] | None = None
 
 
 UNDO = Button("Undo", "act:undo")
@@ -1180,6 +1183,10 @@ class AgentService:
             replies = [await self._meal_undo(actor, data.removeprefix("meal:undo:"))]
             await self._keep(actor, "Undo", replies, None)
             return replies
+        if data.startswith("food:fix-undo:"):
+            replies = [await self._food_fix_undo(actor, data.removeprefix("food:fix-undo:"))]
+            await self._keep(actor, "Undo", replies, None)
+            return replies
         if data.startswith("weight:undo:"):
             replies = [await self._weight_undo(actor, data.removeprefix("weight:undo:"))]
             await self._keep(actor, "Undo", replies, None)
@@ -1239,6 +1246,13 @@ class AgentService:
         except NotFound:
             return Reply("That meal is already gone.")
         return Reply("Removed.")
+
+    async def _food_fix_undo(self, actor: UserId, token: str) -> Reply:
+        """Put a food back as it was before the correction the button names, and forget the
+        dish it taught Nexus (or put the old one back)."""
+        if await user_foods_cases.undo_correction(self._uow(), actor, token, now=self._clock()):
+            return Reply("Put it back as it was.")
+        return Reply("That's too old to undo here. You can change your meal in Health.")
 
     async def _weight_undo(self, actor: UserId, sample_id: str) -> Reply:
         """Remove the one weigh-in a weight's Undo button names, and nothing else."""
@@ -1417,10 +1431,8 @@ class AgentService:
         return Reply("I don't know that button.")
 
     async def _email_button(self, actor: UserId, action: str, email_id: str) -> Reply:
-        """Log it / Skip on a receipt found in the user's email; for money received,
-        also Yes, paid back / Just income; for one that looks like a payment already
-        recorded, Same one / It's another; for one that names a wallet, Move / Expense
-        (Income)."""
+        """Log it / Skip on a receipt found in the user's email, or the answers to the
+        other questions about one (see ``email.question``)."""
         try:
             found = UUID(email_id)
         except ValueError:
@@ -1433,17 +1445,14 @@ class AgentService:
                     self._uow, user, found, now=self._clock(), repayment=repayment[action]
                 )
                 if tx.direction is Direction.IN:
-                    return Reply(await self._money_in(actor, tx), [[UNDO]])
+                    return Reply(await self._money_in(actor, tx), [[UNDO]], answered="replace")
                 where = f" at {tx.counterparty}" if tx.counterparty else ""
-                return Reply(
-                    phrase(
-                        Phrase.LOGGED_EXPENSE, voice_cases.current(), amount=tx.amount, where=where
-                    ),
-                    [[UNDO]],
-                )
+                voice = voice_cases.current()
+                text = phrase(Phrase.LOGGED_EXPENSE, voice, amount=tx.amount, where=where)
+                return Reply(text, [[UNDO]], answered="replace")
             if action == "skip":
                 await email_cases.skip_email(self._uow(), actor, found)
-                return Reply(phrase(Phrase.SKIPPED, voice_cases.current()))
+                return Reply(phrase(Phrase.SKIPPED, voice_cases.current()), answered="remove")
             if action == "move":
                 moved = await email_cases.move_email(self._uow, user, found, now=self._clock())
                 tx = moved.transaction
@@ -1452,15 +1461,18 @@ class AgentService:
                     f"Logged a transfer of {tx.amount} {side} {moved.wallet.name}. It isn't "
                     "counted as spending or income.",
                     [[UNDO]],
+                    answered="replace",
                 )
             if action == "same":
                 kept = await email_cases.same_payment(self._uow, user, found, now=self._clock())
                 if kept is None:
                     return Reply(
-                        "Got it, one payment. Answer the other email to log it, and only once."
+                        "Got it, one payment. Answer the other email to log it, and only once.",
+                        answered="replace",
                     )
                 where = f" as {kept.counterparty}" if kept.counterparty else ""
-                return Reply(f"Got it, one payment: kept {kept.amount}{where}. Nothing added.")
+                text = f"Got it, one payment: kept {kept.amount}{where}. Nothing added."
+                return Reply(text, answered="replace")
         except DuplicateSource:
             return Reply("That email was already logged.")
         except NexusError as exc:

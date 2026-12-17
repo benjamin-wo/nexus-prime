@@ -300,3 +300,49 @@ describe("earth data hues stay in data", () => {
     expect(hits).toEqual([]);
   });
 });
+
+/** The pairs DESIGN.md section 2 promises (4.5:1 for text, 3:1 for a field's edge and a chart mark), worked out
+ * from the tokens each rule really uses, in both schemes. */
+describe("contrast of the chat bubble, fields and cash flow bars", () => {
+  const decls = readDeclarations(readFileSync(CSS_PATH, "utf8"));
+  const token = (name: string, dark: boolean): string => {
+    const of = (selector: string) => decls.find((d) => d.selector === selector && d.prop === name)?.value;
+    return (dark ? of(':root[data-theme="dark"]') : undefined) ?? of(":root") ?? "";
+  };
+  /** The token a rule sets a property to: the last declaration wins, and it must be a single token. */
+  const tokenOf = (selector: string, prop: string): string => {
+    const value = decls.filter((d) => d.selector === selector && d.prop === prop).at(-1)?.value ?? "";
+    const name = /var\((--[\w-]+)\)/.exec(value)?.[1];
+    if (!name) throw new Error(`${selector} sets no ${prop} token (${value})`);
+    return name;
+  };
+  const luminance = (hex: string): number => {
+    expect(hex).toMatch(/^#[0-9a-f]{6}$/i);
+    const [r, g, b] = [1, 3, 5]
+      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a: string, b: string): number => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  const INPUT = ".input, select.input, textarea.input";
+
+  for (const dark of [false, true]) {
+    const scheme = dark ? "dark" : "light";
+    it(`holds in the ${scheme} scheme`, () => {
+      const on = (a: string, b: string) => ratio(token(a, dark), token(b, dark));
+      expect(on(tokenOf(".msg-user .msg-via", "color"), tokenOf(".msg-user", "background"))).toBeGreaterThanOrEqual(4.5);
+      for (const ground of ["--bg-shell", "--bg-card"])
+        expect(on(tokenOf(INPUT, "border"), ground)).toBeGreaterThanOrEqual(3);
+      for (const bar of [".cal-bar.out", ".cal-bar.in"])
+        expect(on(tokenOf(bar, "background"), tokenOf(".cal-day", "background"))).toBeGreaterThanOrEqual(3);
+    });
+  }
+
+  it("tells spent from money in by shape, not only by colour", () => {
+    expect(tokenOf(".cal-bar.out", "background")).not.toBe(tokenOf(".cal-bar.in", "background"));
+    expect(decls.some((d) => d.selector === ".cal-bar.in" && d.prop === "flex-basis")).toBe(true);
+  });
+});
