@@ -203,6 +203,8 @@ class FakeTelegram:
     app_buttons: list[tuple[int, str, str]] = field(default_factory=list)
     menu_button: tuple[str, str] | None = None
     stale_presses: bool = False  # Telegram refuses to answer or edit for old presses
+    deleted: list[tuple[int, int]] = field(default_factory=list)
+    too_old_to_delete: bool = False  # Telegram refuses to delete after 48 hours
     typing: list[int] = field(default_factory=list)  # chats shown "typing…"
     no_preview: list[int] = field(default_factory=list)  # indexes in sent sent without a preview
 
@@ -238,7 +240,14 @@ class FakeTelegram:
     async def edit_text(
         self, chat_id: int, message_id: int, text: str, buttons: list[list[Button]]
     ) -> None:
+        if self.stale_presses:
+            raise TelegramError("editMessageText failed: message can't be edited")
         self.texts.append((chat_id, message_id, text, buttons))
+
+    async def delete_message(self, chat_id: int, message_id: int) -> None:
+        if self.stale_presses or self.too_old_to_delete:
+            raise TelegramError("deleteMessage failed: message can't be deleted")
+        self.deleted.append((chat_id, message_id))
 
     async def download(self, file_id: str) -> bytes:
         return self.files[file_id]

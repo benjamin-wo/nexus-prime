@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { mockApi, renderWithProviders } from "../testing";
+import { ESTIMATE_DISCLAIMER } from "../health/estimateNote";
 import { ViewCard } from "./ViewCard";
 import { viewPath } from "./paths";
 import type { CardView } from "./types";
@@ -143,6 +144,47 @@ describe("a card for each kind of view", () => {
     expect(within(card).getByText("40% spent")).toBeInTheDocument();
   });
 
+  describe("a trip's plan", () => {
+    const plan = (over: Record<string, unknown> = {}) => ({
+      destination: "Tokyo", start: "2027-01-21", end: "2027-01-23", days: 3, planned: 4, todos_open: 2,
+      next: [{ day: "2027-01-21", items: ["10:00 teamLab", "Dinner in Shinjuku"] }], shared_by: null, ...over,
+    });
+    const show = (figures: Record<string, unknown>) =>
+      draw(
+        { kind: "travel.trip_plan", params: { trip_id: "t1" }, focus: false },
+        { "GET /views/travel.trip_plan": () => answer("travel.trip_plan", "Your Tokyo plan", figures) },
+      );
+
+    it("shows the destination, dates, counts and the next day's items", async () => {
+      show(plan());
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("Tokyo")).toBeInTheDocument();
+      expect(within(card).getByText("21–23 Jan")).toBeInTheDocument();
+      expect(within(card).getByText("4 plans over 3 days · 2 to-dos")).toBeInTheDocument();
+      expect(within(card).getByText("Thu 21 Jan")).toBeInTheDocument();
+      expect(within(card).getByText("10:00 teamLab · Dinner in Shinjuku")).toBeInTheDocument();
+      expect(within(card).queryByText(/Shared by/)).toBeNull();
+    });
+
+    it("says so when nothing is planned", async () => {
+      show(plan({ planned: 0, todos_open: 0, next: [] }));
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("Nothing planned yet")).toBeInTheDocument();
+    });
+
+    it("says who shared it", async () => {
+      show(plan({ shared_by: "Mei" }));
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("Shared by Mei")).toBeInTheDocument();
+    });
+
+    it("uses the singular and leaves out zero to-dos", async () => {
+      show(plan({ days: 1, planned: 1, todos_open: 0, end: "2027-01-21" }));
+      const card = await screen.findByRole("region", { name: "Your Tokyo plan" });
+      expect(await within(card).findByText("1 plan over 1 day")).toBeInTheDocument();
+    });
+  });
+
   it("shows the portfolio with signed changes", async () => {
     draw(
       { kind: "invest.portfolio", params: {}, focus: false },
@@ -193,13 +235,24 @@ describe("a card for each kind of view", () => {
       { kind: "health.today", params: {}, focus: true },
       {
         "GET /views/health.today": () =>
-          answer("health.today", "Your day", { day: "2026-11-27", meals: 2, kcal: "1600", protein_g: "90", kcal_target: "2200", workout: { state: "planned", routine: "Push day", exercises: 5 } }),
+          answer("health.today", "Your day", { day: "2026-11-27", meals: 2, kcal: "1600", protein_g: "90", kcal_target: "2200", estimated: true, workout: { state: "planned", routine: "Push day", exercises: 5 } }),
       },
     );
     const card = await screen.findByRole("region", { name: "Your day" });
     expect(await within(card).findByText("2 logged")).toBeInTheDocument();
     expect(within(card).getByText(/about 1,600 kcal/)).toBeInTheDocument();
     expect(within(card).getByText("Push day")).toBeInTheDocument();
+    expect(within(card).getByText(ESTIMATE_DISCLAIMER)).toBeInTheDocument();
+  });
+
+  it("doesn't call the user's own or the database's figures an estimate", async () => {
+    draw(
+      { kind: "health.today", params: {}, focus: true },
+      { "GET /views/health.today": () => answer("health.today", "Your day", { day: "2026-11-27", meals: 1, kcal: "600", estimated: false }) },
+    );
+    const card = await screen.findByRole("region", { name: "Your day" });
+    expect(await within(card).findByText(/about 600 kcal/)).toBeInTheDocument();
+    expect(within(card).queryByText(ESTIMATE_DISCLAIMER)).toBeNull();
   });
 
   it("says today's food in words and no numbers in numbers-free mode", async () => {
@@ -211,6 +264,7 @@ describe("a card for each kind of view", () => {
     expect(await within(card).findByText("1 logged")).toBeInTheDocument();
     expect(within(card).queryByText(/kcal/)).toBeNull();
     expect(within(card).queryByText(/\bg\b/)).toBeNull();
+    expect(within(card).queryByText(ESTIMATE_DISCLAIMER)).toBeNull();
   });
 
   it("shows the weight trend with a sparkline", async () => {
@@ -478,6 +532,8 @@ describe("where Open goes", () => {
     ["finance.budgets", { month: "2026-10" }, "/accounting/budgets?month=2026-10"],
     ["finance.entry", { transaction_id: "x" }, "/accounting/ledger"],
     ["travel.trip_budget", { trip_id: "abc" }, "/travel/trips/abc?tab=money"],
+    ["travel.trip_plan", { trip_id: "abc" }, "/travel/trips/abc?tab=plan"],
+    ["travel.trip_plan", {}, "/travel"],
     ["invest.portfolio", {}, "/investment"],
     ["health.today", { day: "2026-11-20" }, "/health?day=2026-11-20"],
     ["health.today", {}, "/health"],

@@ -32,6 +32,14 @@ export type WalletRef = { id: string; name: string; kind: WalletKind };
 export type PaidWith = { id: string; name: string; kind: WalletKind; last4: string | null };
 /** What a wallet paid for in a month. */
 export type WalletSpend = { month: string; total: Money; count: number };
+/** What paid for expenses in a month, in the home currency; `unconverted` are foreign amounts with no rate. */
+export type CardSpend = { total: Money; count: number; unconverted: Money[] };
+/** Every paying wallet's spending in a month, largest first, and what had no card noted. */
+export type AllCardSpend = {
+  month: string;
+  wallets: (CardSpend & { wallet_id: string })[];
+  no_card: CardSpend;
+};
 
 /** A foreign amount in the home currency; amount is null when no rate was available. */
 export type HomeAmount = { amount: Money | null; rate: string | null; rate_date: string | null };
@@ -90,12 +98,16 @@ export type CategoryRule = {
   explanation: string;
 };
 
+export type MemorySubjectKind = "person" | "place" | "trip" | "habit";
+export type MemorySubject = { name: string; kind: MemorySubjectKind };
+
 export type Memory = {
   id: string;
   kind: "fact" | "preference" | "episode";
   text: string;
   happened_on: string | null;
   updated_at: string;
+  subjects?: MemorySubject[] | null;
 };
 
 export type ImportLayout = {
@@ -166,6 +178,8 @@ export type Me = {
   joined_trip?: string | null;
   /** Set while this is the public demo account (made-up data, ends at `expires_at`); null for a real user. */
   demo?: Demo | null;
+  /** The Stage (ADR 0007) is switched on for this person: the way in is drawn only when true. Missing is false. */
+  stage_enabled?: boolean;
   /** `show_invest`, `show_travel` and `show_health`: whether Invest, Travel and Health are in the menu. Null is not decided
    * (hidden; chat turns it on the first time it is used), false is switched off. */
   preferences?: { track_cards: boolean; show_invest?: boolean | null; show_travel?: boolean | null; show_health?: boolean | null };

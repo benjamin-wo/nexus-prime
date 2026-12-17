@@ -525,6 +525,21 @@ Values are mean (min-max over the 3 rounds). What changed between runs, `PRESENT
 
 All five gates pass. What still misses, one turn each: `views-followup-budgets-august` (nothing, and spending), `views-followup-july` (nothing), `views-trip-and-month` (an extra trips list), `views-distract-weight-money` (weight trend for a money question). The budget and day misses of run 3 are gone.
 
+**Run 5, trip cards by `present` and the trip plan card (9 December 2026, same setup, `--repeat 3`, 63 cases, 70 scored turns a round, 187 of 189 case runs passed, $0.16).** Production showed the trip budget card for "what are the plans in Japan so far". Views take a `trip_id` from an earlier tool result, but `trip_status` returned none, so Prime could never `present` a trip card: every one came from the safety net's `trip_status` mapping, whatever the question. Now `trip_status` carries the trip's `[id ...]` and opens nothing on its own, and `travel.trip_plan` (a trip's dates, days and to-dos, no money) is in the catalog and `PRESENT_RULE`. New cases: `views-trip-plans`, `views-trip-itinerary`, `views-trip-plans-and-money`. Before the id fix (safety net removed, no id) recall was 83%, with every trip turn opening nothing.
+
+| Figure | Gate | Run 5 |
+|---|---|---|
+| Precision (micro) | at least 95% | 100% (100-100) pass |
+| Recall (micro) | at least 85% | 99% (98-100) pass |
+| Exact-set match | at least 85% | 99% (99-100) pass |
+| Correct silence | at least 95% | 100% (100-100) pass |
+| Over-surfacing | at most 5% | 0% (0-0) pass |
+| Under-surfacing | (none) | 1% (0-1) |
+| Follow-up carry-over (exact) | (none) | 100% (100-100) |
+| Distractor cases (exact) | (none) | 100% (100-100) |
+
+The two failed case runs are tool checks (`list_budgets` not called once each in `views-distract-gym-budget` and `views-budgets-dining-left`), not views.
+
 The gate status above is as of run 3.
 
 **Gate status: precision fails in all three runs (94.6% in the last, 0.4 points short); the other four gates pass in run 3.** What is left is routing, not `present` wording, and I stopped at the two re-runs allowed:

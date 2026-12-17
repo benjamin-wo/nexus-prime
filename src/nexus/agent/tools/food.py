@@ -23,9 +23,8 @@ from nexus.application import energy as energy_cases
 from nexus.application import food_entry
 from nexus.application import health_targets as targets_cases
 from nexus.application import nutrition as nutrition_cases
-from nexus.domain.errors import (
-    InvalidInput,
-)
+from nexus.application import user_foods as user_foods_cases
+from nexus.domain.errors import InvalidInput, NotFound
 from nexus.domain.ledger import MenuSection
 from nexus.domain.nutrition import Cooking, EntrySource, MealSlot
 
@@ -50,13 +49,17 @@ class FoodItemArgs(Args):
     )
     est_kcal: float | None = Field(
         None,
-        description="Your rough estimate of the kcal in this item as eaten. Used only when the "
-        "food isn't in the database; with est_protein_g, est_carbs_g and est_fat_g, in line "
-        "with each other",
+        description="Your estimate of the kcal in this item as eaten, for a typical Singapore "
+        "serving (hawker or home) unless the user said otherwise. Always give it, with "
+        "est_protein_g, est_carbs_g, est_fat_g and est_grams, in line with each other",
     )
     est_protein_g: float | None = Field(None, description="Your estimate of protein, grams")
     est_carbs_g: float | None = Field(None, description="Your estimate of carbohydrate, grams")
     est_fat_g: float | None = Field(None, description="Your estimate of fat, grams")
+    est_grams: float | None = Field(
+        None,
+        description="The weight in grams of the portion the est_* figures are for: always say it",
+    )
 
 
 class LogFoodArgs(Args):
@@ -79,6 +82,20 @@ class LogPhotoMealArgs(Args):
     foods: list[PhotoItemArgs]
     meal: Literal["breakfast", "lunch", "dinner", "snack"] | None = None
     when: str | None = None
+
+
+class CorrectFoodArgs(Args):
+    meal_id: str | None = Field(
+        None, description="The meal to change; left out, the last meal logged"
+    )
+    item: str | None = Field(
+        None, description="Which food of the meal, when it has several ('chicken rice')"
+    )
+    kcal: str | None = Field(None, description="What the user says its calories are")
+    protein_g: str | None = Field(None, description="Protein in grams, if they said")
+    carbs_g: str | None = Field(None, description="Carbohydrate in grams, if they said")
+    fat_g: str | None = Field(None, description="Fat in grams, if they said")
+    grams: str | None = Field(None, description="Its weight in grams, if they said")
 
 
 class FoodTodayArgs(Args):
@@ -114,6 +131,7 @@ def _food_requests(
             photo,
             f.shown if isinstance(f, PhotoItemArgs) else None,
             food_entry.estimate_from(f.est_kcal, f.est_protein_g, f.est_carbs_g, f.est_fat_g),
+            food_entry.grams_from(f.est_grams),
         )
         for f in a.foods
     ]
@@ -124,7 +142,7 @@ async def _prepared_meal(
 ) -> tuple[food_entry.Resolved, MealSlot, datetime | None]:
     at = log_day(ctx, a.when)
     meal = MealSlot(a.meal) if a.meal else _slot_for(ctx, at or ctx.now)
-    resolved = await food_entry.resolve(ctx.uow, _food_requests(a, photo=photo))
+    resolved = await food_entry.resolve(ctx.uow, ctx.user.id, _food_requests(a, photo=photo))
     return resolved, meal, at
 
 
@@ -175,6 +193,39 @@ async def _undo_last_meal(ctx: ToolContext, _: NoArgs) -> ToolResult:
     return ToolResult(f"Removed your {gone.meal.value}.", wrote=True, own_undo=True)
 
 
+async def _correct_food(ctx: ToolContext, a: CorrectFoodArgs) -> ToolResult:
+    if not await has_consent(ctx):
+        return health_off()
+    meal_id = None
+    if a.meal_id:
+        try:
+            meal_id = UUID(a.meal_id)
+        except ValueError:
+            return ToolResult("Error: that isn't a meal id. Leave it out for the last meal.")
+    try:
+        done = await user_foods_cases.correct_item(
+            ctx.uow(),
+            ctx.user.id,
+            meal_id=meal_id,
+            item=a.item,
+            kcal=decimal(a.kcal, "the calories"),
+            protein_g=decimal(a.protein_g, "the protein"),
+            carbs_g=decimal(a.carbs_g, "the carbs"),
+            fat_g=decimal(a.fat_g, "the fat"),
+            grams=decimal(a.grams, "the weight"),
+            now=ctx.now,
+        )
+    except (InvalidInput, NotFound) as exc:
+        return ToolResult(f"Error: {exc}", error=type(exc).__name__)
+    hidden = await nutrition_cases.numbers_hidden(ctx.uow(), ctx.user.id)
+    return ToolResult(
+        food_entry.corrected_text(done, hidden=hidden),
+        wrote=True,
+        buttons=[[("Undo", f"food:fix-undo:{done.token}")]],
+        own_undo=True,
+    )
+
+
 @opens("health.today")
 async def _food_today(ctx: ToolContext, a: FoodTodayArgs) -> ToolResult:
     if (blocked := await ai_blocked(ctx)) is not None:
@@ -222,12 +273,23 @@ SPECS = (
     ToolSpec(
         "log_food",
         "Log what the user ate, straight away (no confirmation), as foods with a serving or a "
-        "weight. Calories and macros come from the food database. For each item also pass your "
-        "rough estimate (est_kcal, est_protein_g, est_carbs_g, est_fat_g, for the item as "
-        "eaten): it is used only when the food isn't in the database. The reply carries Undo "
-        "and Edit buttons. Quote its text as it is.",
+        "weight. For each item pass your estimate (est_kcal, est_protein_g, est_carbs_g, "
+        "est_fat_g and est_grams, for the item as eaten): it is the figure used, unless the user "
+        "has corrected that dish before, in which case their own numbers are scaled to this "
+        "portion. The reply carries Undo and Edit buttons. Quote its text as it is.",
         LogFoodArgs,
         _log_food,
+    ),
+    ToolSpec(
+        "correct_food",
+        "Fix the figures of a food already logged, straight away, when the user says it was "
+        "different ('my chicken rice was more like 700 kcal', 'that was about 400 g', 'it had "
+        "30 g protein'). Pass only what they said. Nexus remembers the dish as the user's own "
+        "and uses its makeup next time, scaled to that meal's portion. Defaults to the last "
+        "meal that has the food named in item. The reply carries an Undo button. Quote its text "
+        "as it is.",
+        CorrectFoodArgs,
+        _correct_food,
     ),
     ToolSpec(
         "undo_last_meal",
@@ -274,6 +336,7 @@ MENU: dict[str, MenuSection] = dict.fromkeys(
         "energy_estimate",
         "food_today",
         "log_food",
+        "correct_food",
     ),
     MenuSection.HEALTH,
 )

@@ -20,6 +20,7 @@ def test_bundled_skills_load_and_name_real_tools() -> None:
     )
     assert set(library.tools()["nutrition"]) == {
         "log_food",
+        "correct_food",
         "undo_last_meal",
         "food_today",
         "energy_estimate",

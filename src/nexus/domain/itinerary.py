@@ -100,6 +100,11 @@ def _time(b: Booking, day: date) -> time | None:
     return max(back).time() if back else None
 
 
+def time_on(b: Booking, day: date) -> time | None:
+    """When an entry happens on ``day`` (see ``_time``), for showing beside its title."""
+    return _time(b, day)
+
+
 def on_day(bookings: Sequence[Booking], day: date) -> list[Booking]:
     """Everything on ``day``, in itinerary order: what starts that day, and flights
     and trains landing that day."""
