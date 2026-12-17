@@ -71,7 +71,7 @@ jobs:
               `gh issue edit`, `gh issue list`. Everything else is read-only file access.
 
             STEPS
-            1. Read the issue with `gh issue view ${{ github.event.issue.number }} --comments`.
+            1. Read the issue with `gh issue view ${{ github.event.issue.number }} --json title,body,labels,comments`.
             2. Read CONTEXT.md, any relevant docs/adr/*, and the code the issue touches.
             3. Search for duplicates with `gh issue list --state all --search "<keywords>"`.
             4. Decide exactly one outcome:
@@ -153,7 +153,7 @@ jobs:
 
             STEPS
             1. Read the ticket with
-               `gh issue view ${{ github.event.issue.number || inputs.issue }} --comments`.
+               `gh issue view ${{ github.event.issue.number || inputs.issue }} --json title,body,labels,comments`.
                If the issue lacks the `ops` label, stop without commenting. If any
                comment already contains the marker `<!-- ops-triage -->`, stop
                without commenting. This gives one verdict per ticket, so reopened
