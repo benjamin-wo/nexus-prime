@@ -19,7 +19,7 @@ button.nav-ask:hover { background: var(--bg-card-hover); color: var(--text-prima
 button.nav-ask .nexus-mark { color: var(--text-strong); }
 /* In the bar: the one-colour mark (ink, spark in --accent), no fill, glow or shadow; the hit area is 56 x 48. */
 .bar-nexus {
-  display: none; flex: 0 0 56px; height: 48px; padding: 0; border: 0; border-radius: 14px; background: transparent;
+  display: none; grid-column: 3; width: 56px; height: 48px; padding: 0; border: 0; border-radius: 14px; background: transparent;
   box-shadow: none; place-items: center; cursor: pointer;
 }
 .bar-nexus:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
@@ -27,19 +27,23 @@ button.nav-ask .nexus-mark { color: var(--text-strong); }
 .bottom-nav { display: none; }
 @media (max-width: 900px) {
   .bottom-nav {
-    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; align-items: center; gap: var(--space-1);
+    /* Five columns: two places, the mark (always the middle), two places. */
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 1fr);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; align-items: center; gap: var(--space-1);
     padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
     background: var(--bar-bg); background-image: var(--grain); border: 0; border-radius: 0; box-shadow: none;
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   .bottom-nav .nav-link {
     /* The extra top padding lowers each label so it lines up with the middle of the N, not above it. */
-    flex: 1 1 0; min-width: 44px; min-height: 44px; padding: 10px 0 0; flex-direction: column; justify-content: center;
+    min-width: 44px; min-height: 44px; padding: 10px 0 0; flex-direction: column; justify-content: center;
     gap: 2px; border-radius: 14px; color: var(--bar-text); font-size: 0.8125rem; font-weight: 500; line-height: 1.2;
     white-space: nowrap;
   }
   .bar-nexus { display: grid; }
-  @media (max-width: 359px) { .bar-nexus { flex-basis: 44px; } }
+  @media (max-width: 359px) { .bar-nexus { width: 44px; } }
+  /* More is a button that looks like the other labels. */
+  .bottom-nav button.nav-more { border: 0; background: transparent; font-family: inherit; cursor: pointer; }
   .bottom-nav .nav-link:hover { background: transparent; color: var(--bar-text); }
   .bottom-nav .nav-link.active { color: var(--bar-text-active); font-weight: 600; }
   .bottom-nav .nav-label { display: block; max-width: 100%; overflow: hidden; text-overflow: clip; }
