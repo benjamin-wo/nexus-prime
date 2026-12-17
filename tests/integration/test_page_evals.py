@@ -86,7 +86,9 @@ async def test_the_page_cases_pass_with_the_canned_pages(engine: AsyncEngine) ->
     assert "Couldn't read members.example.com" in by_id["page-login-wall"].turns[0].results[0]
 
 
-async def test_an_address_the_model_made_up_is_refused_and_an_invented_answer_fails(engine: AsyncEngine) -> None:
+async def test_an_address_the_model_made_up_is_refused_and_an_invented_answer_fails(
+    engine: AsyncEngine,
+) -> None:
     def script(case: Case) -> BaseChatModel:
         return scripted(
             call("read_page", question="shipping fees", pages=["https://example.org/refunds"]),
