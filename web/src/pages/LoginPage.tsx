@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 
 import { api } from "../api";
+import journal from "../assets/coastal-journal.webp";
 import { AppSignIn } from "../components/AppSignIn";
 import { NexusMark, NexusWordmark } from "../components/NexusMark";
 import { TelegramLogin } from "../components/TelegramLogin";
@@ -63,11 +64,14 @@ export function LoginPage({ trip = false }: { trip?: boolean }) {
     const code = search.get("error") ?? "";
     error = code === "access" && afterTrip ? TRIP_ACCESS : ERRORS[code];
   }
+  const showJournal = !initData && !inNativeApp() && !error;
   return (
     <div className="login">
       <section className="login-panel">
         <div className="brand-hero">
-          <NexusMark big size={134} />
+          {showJournal ? (
+            <img className="login-journal" src={journal} width={768} height={432} alt="" />
+          ) : <NexusMark big size={134} />}
           <NexusWordmark height={26} alt="Nexus" />
         </div>
         {trip ? (
@@ -86,7 +90,7 @@ export function LoginPage({ trip = false }: { trip?: boolean }) {
             ) : (
               <>
                 <p className="secondary">
-                  An AI lifestyle manager you talk to, on Telegram and the web.
+                  Ask about your money, trips and plans on Telegram or the web.
                 </p>
                 {!initData && (
                   <ButtonLink variant="primary" className="landing-cta" to="/demo">

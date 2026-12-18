@@ -108,3 +108,7 @@ uv run python scripts/brand_icons.py
 That rewrites every SVG in `web/src/assets/`, `web/src/assets/nexusBrand.generated.ts` (the data `NexusMark.tsx` draws
 from; do not edit it by hand) and every PNG in `web/public/`. Only Pillow is needed; it is in the backend venv.
 Nothing reads the board image: the grid was worked out from it by eye, zooming in on the large N and the dark app icon.
+
+## Journal illustrations
+
+Dreamina Seedream 5.5 generated the two 16:9 illustrations for this release. The full scenes retain the default AI labels. The train crossing the open pages appears in `web/landing/japan-journal.webp`. The coastal notebook in `web/src/assets/coastal-journal.webp` accompanies web sign-in. Both are decorative and served locally. Keep the mark and wordmark separate, and leave the data views clear for the user's own information.
