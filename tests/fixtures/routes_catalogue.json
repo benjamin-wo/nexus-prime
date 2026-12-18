@@ -2710,6 +2710,32 @@
  },
  {
   "methods": [
+   "DELETE"
+  ],
+  "path": "/api/travel/trips/{trip_id}/day-watch",
+  "endpoint": "stop_day_watch",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": null,
+  "status_code": 204
+ },
+ {
+  "methods": [
+   "PUT"
+  ],
+  "path": "/api/travel/trips/{trip_id}/day-watch",
+  "endpoint": "set_day_watch",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": null,
+  "status_code": 204
+ },
+ {
+  "methods": [
    "PUT"
   ],
   "path": "/api/travel/trips/{trip_id}/days/{day}",
@@ -3005,6 +3031,32 @@
    "signed_in"
   ],
   "response_model": "PrepOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "DELETE"
+  ],
+  "path": "/api/travel/trips/{trip_id}/rate-watch",
+  "endpoint": "stop_rate_watch",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": null,
+  "status_code": 204
+ },
+ {
+  "methods": [
+   "PUT"
+  ],
+  "path": "/api/travel/trips/{trip_id}/rate-watch",
+  "endpoint": "set_rate_watch",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "RateWatchOut",
   "status_code": null
  },
  {

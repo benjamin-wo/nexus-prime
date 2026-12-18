@@ -16,7 +16,7 @@ LARGE_FILES: dict[str, int] = {
     "src/nexus/application/travel_research.py": 974,
     "src/nexus/application/trips.py": 960,
     "src/nexus/channels/web/investments_api.py": 835,
-    "src/nexus/channels/web/travel_api.py": 2387,
+    "src/nexus/channels/web/travel_api.py": 2385,
     "src/nexus/domain/coach.py": 811,
     "src/nexus/evals/cases.py": 3381,
     "src/nexus/evals/checks.py": 900,

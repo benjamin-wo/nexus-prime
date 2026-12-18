@@ -1,4 +1,4 @@
-"""Owner-only exchange rate watch endpoints and evidence shown on the trip."""
+"""Owner-only day and exchange rate watches and the evidence shown on the trip."""
 
 import asyncio
 import logging
@@ -20,7 +20,7 @@ from nexus.domain.money import Money
 from nexus.domain.trips import DayWatch, RateWatch, Trip
 from nexus.domain.weather import describe
 
-router = APIRouter()
+router = APIRouter(prefix="/api/travel")
 log = logging.getLogger(__name__)
 
 

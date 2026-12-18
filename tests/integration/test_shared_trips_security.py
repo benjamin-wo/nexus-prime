@@ -365,6 +365,13 @@ CALLS: dict[tuple[str, str], Call] = {
     ("GET", T): ("", None),
     ("PUT", T): ("", TRIP),
     ("DELETE", T): ("", None),
+    ("PUT", f"{T}/day-watch"): ("", {"day": "{day}", "start": "18:00", "end": "19:00"}),
+    ("DELETE", f"{T}/day-watch"): ("", None),
+    ("PUT", f"{T}/rate-watch"): (
+        "",
+        {"amount": "10000", "currency": "JPY", "ceiling": "90", "home": "SGD"},
+    ),
+    ("DELETE", f"{T}/rate-watch"): ("", None),
     ("PUT", f"{T}/notes"): ("", {"notes": "Hello"}),
     ("PUT", f"{T}/days/{{day}}"): ("", {"label": "Asakusa"}),
     ("PUT", f"{T}/stops"): ("", {"stops": []}),

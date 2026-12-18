@@ -28,7 +28,6 @@ from nexus.application.routes import Routes
 from nexus.application.weather import WeatherError
 from nexus.channels.web.investments_api import MAX_IMAGE_CHARS
 from nexus.channels.web.radar_api import WatchDetails
-from nexus.channels.web.radar_api import router as radar_router
 from nexus.channels.web.security import Auth, Runtime, TripAuth, WebRuntime, demo_use, limit
 from nexus.channels.web.shapes import MoneyOut, StopOut, money, stops_out
 from nexus.channels.web.travel_common import Model, _open, _open_booking, _today, _uuid
@@ -82,7 +81,6 @@ from nexus.settings import Settings
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/travel")
-router.include_router(radar_router)
 
 
 def _m(value: Money | None) -> MoneyOut | None:
