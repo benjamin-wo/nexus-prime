@@ -25,6 +25,21 @@ describe("NexusMark", () => {
     expect(container.querySelector("svg")).toHaveAttribute("height", "112");
   });
 
+  it("moves only its spark, and only when it is given a state", () => {
+    const { container, rerender } = render(<NexusMark />);
+    const svg = () => container.querySelector("svg")!;
+    expect(svg().getAttribute("class")).not.toMatch(/nexus-mark-(idle|listening|thinking)/);
+    for (const state of ["idle", "listening", "thinking"] as const) {
+      rerender(<NexusMark state={state} />);
+      expect(svg()).toHaveClass(`nexus-mark-${state}`);
+    }
+    // The spark is one group in the accent colour; the N stays outside it.
+    const spark = container.querySelector("g.nexus-spark")!;
+    expect(spark.querySelectorAll("rect").length).toBeGreaterThan(0);
+    expect([...spark.querySelectorAll("rect")].every((r) => r.getAttribute("fill") === "var(--accent)")).toBe(true);
+    expect(svg().querySelectorAll(":scope > rect").length).toBeGreaterThan(0);
+  });
+
   it("is one colour, ink with an accent spark, or a single colour for a coloured button", () => {
     const { container, rerender } = render(<NexusMark />);
     const fills = new Set([...container.querySelectorAll("rect")].map((r) => r.getAttribute("fill")));

@@ -2,7 +2,10 @@ import type { Money } from "./money";
 
 /** Where the trip is for a stretch of days: a city or area, first to last day. One stop's
  * last day may be the next one's first (the travel day). */
-export type TripStop = { name: string; start: string; end: string };
+/** A stop of a trip. `lat`/`lon` are where it is, from Wikipedia (Wikidata, CC0), found in the background after
+ * the stops are saved: null until then, or when Wikipedia doesn't know the name (and absent on the stops the
+ * hotels suggest). */
+export type TripStop = { name: string; start: string; end: string; lat?: number | null; lon?: number | null };
 
 /** A trip (Travel). Budget, set-aside and planned amounts are in the home currency. */
 export type Trip = {

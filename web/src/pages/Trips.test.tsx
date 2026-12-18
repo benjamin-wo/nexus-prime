@@ -41,6 +41,26 @@ describe("the trips list", () => {
     expect(screen.getByRole("button", { name: "New trip" })).toBeInTheDocument();
   });
 
+  it("draws a trip with no photo as its route once two stops have a place, else as the strip", async () => {
+    const at = (name: string, lat: number | null, lon: number | null) => ({ name, start: "2027-04-02", end: "2027-04-03", lat, lon });
+    const placed = trip({ id: "p1", destination: "Japan", stops: [at("Tokyo", 35.68, 139.69), at("Kyoto", 35.01, 135.77)] });
+    const waiting = trip({ id: "p2", destination: "Korea", stops: [at("Seoul", null, null), at("Busan", null, null)] });
+    const one = trip({ id: "p3", destination: "Peru", stops: [at("Lima", -12.05, -77.04), at("Cusco", null, null)] });
+    const photo = trip({ id: "p4", destination: "Italy", photo: { url: "/p.jpg", credit: "c", page: null, spot: null, licence_url: null }, stops: [at("Rome", 41.9, 12.5), at("Milan", 45.46, 9.19)] });
+    mockApi({ "GET /me": () => me("owner"), "GET /travel/trips": () => [placed, waiting, one, photo], "GET /travel/bookings": () => [], "GET /runs": () => [] });
+    const { container } = renderWithProviders(<TripsPage />);
+    await screen.findByRole("link", { name: "Japan" });
+    const card = (name: string) => screen.getByRole("link", { name }).closest(".trip-card") as HTMLElement;
+    expect(card("Japan").querySelector("svg.route-drawing")).not.toBeNull();
+    expect(card("Japan").querySelector(".trip-card-route")).toBeNull();
+    expect(card("Korea").querySelector("svg.route-drawing")).toBeNull();
+    expect(card("Korea").querySelector(".trip-card-route")).not.toBeNull(); // the strip, until its places are found
+    expect(card("Peru").querySelector(".trip-card-route")).not.toBeNull(); // only one stop has a place
+    expect(card("Italy").querySelector("svg.route-drawing")).toBeNull(); // a photo wins
+    expect(card("Italy").querySelector(".trip-card-photo")).not.toBeNull();
+    expect(container.querySelectorAll("svg.route-drawing")).toHaveLength(1);
+  });
+
   it("has no Shared with you section when nothing is shared", async () => {
     mockApi({ "GET /me": () => me("owner"), "GET /travel/trips": () => [mine], "GET /travel/bookings": () => [], "GET /runs": () => [] });
     renderWithProviders(<TripsPage />);

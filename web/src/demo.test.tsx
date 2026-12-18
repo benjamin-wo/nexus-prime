@@ -109,13 +109,12 @@ describe("the chat drawer", () => {
     const group = await screen.findByRole("group", { name: "Suggestions" });
     expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual([
       "How's my dining budget?",
-      "Plan Saturday in Kyoto",
-      "I spent 12.50 on lunch at Kopi Corner",
       "What moved in my portfolio today?",
+      "I spent 12.50 on lunch at Kopi Corner",
     ]);
-    await userEvent.setup().click(within(group).getByRole("button", { name: "Plan Saturday in Kyoto" }));
+    await userEvent.setup().click(within(group).getByRole("button", { name: "What moved in my portfolio today?" }));
     expect(await screen.findByText("Dining is at 60%.")).toBeInTheDocument();
-    expect(calls.find((c) => c.path === "/chat")?.body).toEqual({ message: "Plan Saturday in Kyoto" });
+    expect(calls.find((c) => c.path === "/chat")?.body).toEqual({ message: "What moved in my portfolio today?" });
     expect(screen.queryByRole("group", { name: "Suggestions" })).toBeNull();
   });
 

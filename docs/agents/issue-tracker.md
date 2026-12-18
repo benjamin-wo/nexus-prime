@@ -5,7 +5,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
-- **Read an issue**: `gh issue view <number> --comments`, filtering comments by `jq` and also fetching labels.
+- **Read an issue**: `gh issue view <number> --json title,body,labels,comments`, filtering comments by `jq` and also fetching labels.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
@@ -17,7 +17,7 @@ In a Claude Code cloud session only `gh api` is available, so use the REST form 
 
 ## This repo's rules
 
-- **Ops tickets**: issues labelled `ops` are opened, updated, reopened and closed by the ops job (`src/nexus/application/ops_tickets.py`). Don't triage, relabel or close them by hand; fix one with a PR that says "Fixes #<number>", and the job closes it once the problem is gone.
+- **Ops tickets**: issues labelled `ops` are opened, updated, reopened and closed by the ops job (`src/nexus/application/ops_tickets.py`). Don't triage, relabel or close them by hand. The `ops-triage` job posts one comment (marked `<!-- ops-triage -->`) with a verdict and likely cause, plus a spec for a code fix. It never changes labels. The owner adds `ready-for-agent` to start the build bot. The ops job resets labels when it updates a ticket, so `ready-for-agent` may vanish; that is harmless once the build has started. To build again, remove and re-add the label. Fix one with a PR that says "Fixes #<number>", and the job closes it once the problem is gone.
 - **Public repo**: anyone can read the issues. Titles and bodies use made-up names, merchants and amounts only, never real user data or secrets.
 
 ## Pull requests as a triage surface
@@ -38,7 +38,7 @@ Create a GitHub issue.
 
 ## When a skill says "fetch the relevant ticket"
 
-Run `gh issue view <number> --comments`.
+Run `gh issue view <number> --json title,body,labels,comments`.
 
 ## Wayfinding operations
 

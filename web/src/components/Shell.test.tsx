@@ -55,7 +55,8 @@ describe("the shell", () => {
     const ask = within(bar).getByRole("button", { name: "Ask Nexus" });
     expect(ask.querySelector("svg.nexus-mark")).not.toBeNull();
     expect(ask).toHaveTextContent("");
-    expect([...bar.children]).toEqual([links[0], links[1], ask, links[2], links[3]]);
+    // (the bar's one dot, .current-dot, is aria-hidden and not an item)
+    expect([...bar.children].filter((c) => !c.classList.contains("current-dot"))).toEqual([links[0], links[1], ask, links[2], links[3]]);
     expect(within(bar).getAllByRole("link").every((l) => l.querySelector("svg") === null)).toBe(true);
     const rail = screen.getByRole("navigation", { name: "Main" });
     expect(within(rail).getAllByRole("link").every((l) => l.querySelector("svg") === null)).toBe(true);
@@ -67,6 +68,39 @@ describe("the shell", () => {
       "Travel",
       "Settings",
     ]);
+  });
+
+  it("keeps the Nexus mark in the middle of the bar, with More holding the rest past four places", async () => {
+    shell(user("member", undefined, { ...everything, show_health: true }), "/health");
+    const bar = screen.getByRole("navigation", { name: "Main (mobile)" });
+    const items = [...bar.children].filter((c) => !c.classList.contains("current-dot")) as HTMLElement[];
+    // Today, Money, [N], Invest, More: two each side, the mark in the middle column.
+    expect(items.map((c) => c.getAttribute("aria-label") ?? c.textContent)).toEqual([
+      "Today (Home)",
+      "Money",
+      "Ask Nexus",
+      "Invest (Investment)",
+      "More (Travel, Health)",
+    ]);
+    expect(items.map((c) => c.style.gridColumn)).toEqual(["1", "2", "", "4", "5"]);
+    // On a page that lives under More, More is the current item and carries the dot.
+    const more = within(bar).getByRole("button", { name: "More (Travel, Health)" });
+    expect(more).toHaveAttribute("aria-current", "page");
+    await userEvent.click(more);
+    const sheet = screen.getByRole("dialog", { name: "More" });
+    expect(within(sheet).getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
+      ["Travel", "/travel"],
+      ["Health", "/health"],
+    ]);
+  });
+
+  it("leaves a slot empty rather than move the mark off centre with three places", () => {
+    shell(member(false, true), "/travel");
+    const bar = screen.getByRole("navigation", { name: "Main (mobile)" });
+    const items = [...bar.children].filter((c) => !c.classList.contains("current-dot")) as HTMLElement[];
+    expect(items.map((c) => c.getAttribute("aria-label") ?? c.textContent)).toEqual(["Today (Home)", "Money", "Ask Nexus", "Trips (Travel)"]);
+    expect(items.map((c) => c.style.gridColumn)).toEqual(["1", "2", "", "4"]);
+    expect(within(bar).queryByRole("button", { name: /^More/ })).toBeNull();
   });
 
   it("marks the current place in the bottom bar", () => {

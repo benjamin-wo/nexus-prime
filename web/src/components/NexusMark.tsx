@@ -11,8 +11,16 @@ import { mark, markViewBox, wordmark, wordmarkTagline, wordmarkTaglineViewBox, w
  * - `auto` (default) ink N, `--accent` spark. Use it on the page, cards and the chat.
  * - `mono` the whole mark in the text colour around it (`currentColor`), e.g. on a filled accent button.
  * - `cloud` all Cloud, for a dark or saturated fill that stays that way in both themes.
- * - `ink` all Midnight, for a light fill. */
+ * - `ink` all Midnight, for a light fill.
+ *
+ * `state` makes the mark alive (DESIGN.md §6): only the spark moves, and it is the only ambient motion in
+ * the app. With no `state` the mark is still.
+ * - `idle` the spark breathes slowly (the bottom bar's mark).
+ * - `listening` the spark pulses faster while Prime hears you.
+ * - `thinking` the spark turns while a reply is on its way.
+ * Reduced motion keeps it still. */
 export type NexusMarkVariant = "auto" | "mono" | "cloud" | "ink";
+export type NexusMarkState = "idle" | "listening" | "thinking";
 
 const CLOUD = "#F8FAFC";
 const INK = "#0B1020";
@@ -21,12 +29,20 @@ const SPARK_X = 48;
 
 const [VX, VY, VW, VH] = markViewBox;
 
+function fillFor(x: number, variant: NexusMarkVariant): string {
+  if (variant === "mono") return "currentColor";
+  if (variant === "cloud") return CLOUD;
+  if (variant === "ink") return INK;
+  return x >= SPARK_X ? "var(--accent)" : "var(--text-strong)";
+}
+
 export function NexusMark({
   size = 32,
   big = false,
   alt = "",
   className,
   variant = "auto",
+  state,
 }: {
   /** Width in px. The mark sits centred in a square box this wide, so it can stand in for any square slot. */
   size?: number;
@@ -35,8 +51,10 @@ export function NexusMark({
   alt?: string;
   className?: string;
   variant?: NexusMarkVariant;
+  /** Whether the spark moves, and how. None: still. */
+  state?: NexusMarkState;
 }) {
-  const classes = `nexus-mark${big ? " nexus-mark-big" : ""}${className ? ` ${className}` : ""}`;
+  const classes = `nexus-mark${big ? " nexus-mark-big" : ""}${state ? ` nexus-mark-${state}` : ""}${className ? ` ${className}` : ""}`;
   const height = big ? Math.round((size * VH) / VW) : size;
   return (
     <svg
@@ -51,26 +69,15 @@ export function NexusMark({
       aria-hidden={alt ? undefined : true}
       focusable="false"
     >
-      {mark.map(([x, y, w, h], i) => (
-        <rect
-          key={i}
-          x={x}
-          y={y}
-          width={w}
-          height={h}
-          fill={
-            variant === "mono"
-              ? "currentColor"
-              : variant === "cloud"
-                ? CLOUD
-                : variant === "ink"
-                  ? INK
-                  : x >= SPARK_X
-                    ? "var(--accent)"
-                    : "var(--text-strong)"
-          }
-        />
+      {mark.filter(([x]) => x < SPARK_X).map(([x, y, w, h], i) => (
+        <rect key={i} x={x} y={y} width={w} height={h} fill={fillFor(x, variant)} />
       ))}
+      {/* The spark is one group, so it moves as one (its centre is the origin: styles.css). */}
+      <g className="nexus-spark">
+        {mark.filter(([x]) => x >= SPARK_X).map(([x, y, w, h], i) => (
+          <rect key={i} x={x} y={y} width={w} height={h} fill={fillFor(x, variant)} />
+        ))}
+      </g>
     </svg>
   );
 }

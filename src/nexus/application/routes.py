@@ -11,6 +11,10 @@ The airports and stations a day's flights and trains leave from and land at are
 looked up on Google Maps once, by name ("BCN airport"), and only their place ids kept
 on the booking, as for a plan's place.
 
+Directions asked for in chat (``Routes.directions``: which bus or train, with its stops and
+timetable times) are kept shorter still, a few minutes when they are for leaving now, and
+count against the same cap.
+
 A plan the chat adds to a day without a time is fitted between the day's other entries
 with the travel time to its neighbours as room (``travel_buffers``): a best effort that
 never fails the add, so anything that goes wrong just leaves the usual allowance.
@@ -30,6 +34,7 @@ from nexus.application.limits import RateLimiter, Window
 from nexus.application.places import Places, PlacesError
 from nexus.application.ports import UnitOfWork
 from nexus.domain.bookings import MAX_STATIONS, Booking, BookingKind
+from nexus.domain.directions import Option, distinct
 from nexus.domain.errors import InvalidInput, NotFound
 from nexus.domain.ledger import UserId
 from nexus.domain.places import Place, metres_between
@@ -52,6 +57,8 @@ log = logging.getLogger(__name__)
 
 CACHE_FOR = timedelta(minutes=30)
 CACHE_SIZE = 1000
+# Directions for leaving now go stale quickly: the next bus is the one in the timetable now.
+NOW_CACHE_FOR = timedelta(minutes=3)
 # Calls that reach Google, per user (cached answers don't count).
 LIMITS: Sequence[Window] = ((60, timedelta(minutes=1)), (300, timedelta(days=1)))
 
@@ -72,6 +79,18 @@ class RouteSource(Protocol):
         way (no public transport, say)."""
         ...
 
+    async def directions(
+        self,
+        origin: str,
+        destination: str,
+        mode: Mode,
+        leave_at: datetime | None = None,
+        arrive_by: datetime | None = None,
+    ) -> list[Option]:
+        """The ways to get from one Google place id to another, best first, with the
+        steps of a public transport trip; empty when there's no route."""
+        ...
+
 
 class Routes:
     """Routes between places, cached briefly and capped per user."""
@@ -87,6 +106,7 @@ class Routes:
         self._clock = clock
         self._limiter = RateLimiter({"routes": limits}, clock=clock)
         self._cache: OrderedDict[tuple[str, str, Mode], tuple[datetime, Leg | None]] = OrderedDict()
+        self._ways: OrderedDict[tuple[object, ...], tuple[datetime, list[Option]]] = OrderedDict()
 
     async def leg(self, user_id: UserId, origin: str, destination: str, mode: Mode) -> Leg | None:
         key = (origin, destination, mode)
@@ -102,6 +122,35 @@ class Routes:
         self._cache.move_to_end(key)
         while len(self._cache) > CACHE_SIZE:
             self._cache.popitem(last=False)
+        return found
+
+    async def directions(
+        self,
+        user_id: UserId,
+        origin: str,
+        destination: str,
+        mode: Mode,
+        leave_at: datetime | None = None,
+        arrive_by: datetime | None = None,
+    ) -> list[Option]:
+        """Up to three different ways to get there (not two that take the same lines), best
+        first. Kept briefly, by the way of travelling and the time asked about."""
+        key = (origin, destination, mode, leave_at, arrive_by)
+        keep = CACHE_FOR if leave_at or arrive_by else NOW_CACHE_FOR
+        hit = self._ways.get(key)
+        now = self._clock()
+        if hit is not None and now - hit[0] < keep:
+            self._ways.move_to_end(key)
+            return hit[1]
+        if not self._limiter.allow("routes", user_id):
+            raise InvalidInput("that's a lot of travel times at once; try again later")
+        found = distinct(
+            await self._source.directions(origin, destination, mode, leave_at, arrive_by)
+        )
+        self._ways[key] = (now, found)
+        self._ways.move_to_end(key)
+        while len(self._ways) > CACHE_SIZE:
+            self._ways.popitem(last=False)
         return found
 
 

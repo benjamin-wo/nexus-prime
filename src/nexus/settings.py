@@ -5,6 +5,7 @@ process instead of falling back to a default.
 """
 
 import json
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from typing import Annotated, Literal, Self
@@ -61,6 +62,24 @@ class Settings(BaseSettings):
     # the entry that many from the right, and the per-address limit on new demos uses it. ---
     demo_enabled: bool = False
     trusted_proxy_hops: int = Field(1, ge=0, le=5)
+
+    # --- Views (ADR 0005): Prime brings a view of the user's data into the chat (the
+    # ``present`` tool and the safety net), streamed as ``view.show`` and kept with the
+    # reply. Off unless VIEWS_ENABLED=true: no tool, no prompt rule, no frames, nothing stored. ---
+    views_enabled: bool = False
+
+    # --- Stage demo (unreleased/stage): the voice-first co-planning page and its socket,
+    # ``/api/unreleased/stage``. Off unless STAGE_DEMO_ENABLED=true: no routes answer, no
+    # store or broadcaster starts. ---
+    stage_demo_enabled: bool = False
+
+    # --- Health -> Gym: where exercise images are served from. The default is the
+    # free-exercise-db repository at the commit the catalogue was built from (its README
+    # allows this); point it at your own host or bucket once the images are copied there. ---
+    exercise_image_base_url: str = (
+        "https://raw.githubusercontent.com/yuhonas/free-exercise-db/"
+        "f00c92c7dcf1216a928a52c3706c7ce8e2f71ed5/exercises/"
+    )
 
     # --- Background jobs (reminders, budget alerts). Unset: on in prod only, so
     # tests and local runs don't send messages unless asked to. ---
@@ -135,6 +154,11 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.7-flash"
     llm_fallback_model: str | None = None
+    # Who receives health data when a user allows it, as the consent screen tells them. Unset:
+    # the name and country of the LLM_PROVIDER in use (``domain.health.PROVIDER_DEFAULTS``).
+    # Set them when the traffic really goes elsewhere, e.g. OpenRouter routed to one provider.
+    ai_provider_name: str | None = None
+    ai_provider_country: str | None = None
     openrouter_api_key: SecretStr | None = None
     openrouter_model: str | None = None
     # With LLM_PROVIDER=openrouter everything goes through OpenRouter, and Gemini is
@@ -163,6 +187,13 @@ class Settings(BaseSettings):
     # on). The fallback answers when STT_MODEL fails; blank = no fallback. ---
     stt_model: str = Field(default=DEFAULT_STT_MODEL, min_length=1)
     stt_fallback_model: str | None = DEFAULT_STT_FALLBACK_MODEL
+    # --- Stage demo text to speech (OpenRouter audio/speech, uses OPENROUTER_API_KEY). ---
+    stage_tts_model: str = "google/gemini-3.8-flash-lite-tts"
+    stage_tts_voice: str = "Kore"
+    stage_tts_url: str = "https://openrouter.ai/api/v1/audio/speech"
+    # Daily per-user spend caps (USD, UTC day) for Stage speech; 0 disables that direction.
+    stage_stt_daily_cap_usd: Decimal = Field(default=Decimal("1.00"), ge=Decimal(0))
+    stage_tts_daily_cap_usd: Decimal = Field(default=Decimal("1.00"), ge=Decimal(0))
     llm_request_timeout_seconds: float = Field(default=30.0, gt=0)
     llm_max_retries: int = Field(default=2, ge=0)
 

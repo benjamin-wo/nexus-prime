@@ -1,4 +1,5 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, Fragment, Suspense, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 
 import { api, apiForm, ApiError, type ChatHistory, type Demo, type Reply } from "../api";
 import {
@@ -11,7 +12,10 @@ import {
   type ChatStep,
 } from "../chatStream";
 import { messagesLeft } from "../demo";
+import { lazyNamed } from "../lazyPage";
 import { openExternal } from "../telegram";
+import { orderViews, useViewsEnabled } from "../views/hooks";
+import type { CardView } from "../views/types";
 import { clock, MAX_VOICE_SECONDS, NO_MIC_HINT, canRecord, useVoiceRecorder, type Recorded } from "../useVoiceRecorder";
 import { Icon } from "./Icon";
 import { NexusMark } from "./NexusMark";
@@ -19,13 +23,23 @@ import { PHONE_QUERY, useMediaQuery } from "./overlay/breakpoints";
 import { Overlay } from "./overlay/Overlay";
 import { Button, ButtonLink, Chip, ChipGroup } from "./ui";
 
+// The cards under a line are fetched when first needed: they bring their charts and figures with them.
+const ViewCards = lazyNamed(() => import("../views/ViewCard"), "ViewCards");
+
 type Message = {
   from: "user" | "bot";
   text: string;
   buttons: Reply["buttons"];
   telegram?: boolean;
   at?: string;
+  /** The views shown with this line (ADR 0005). From the history they carry only kind, params and focus. */
+  views?: CardView[];
+  /** The line came from the history: its cards load as they are scrolled to. */
+  stored?: boolean;
 };
+
+/** How the page behind the chat is told to open a card's page. */
+export type OpenView = (path: string, how: { phone: boolean; scroll: number }) => void;
 
 function fromHistory(history: ChatHistory): Message[] {
   return history.lines.map((line) => ({
@@ -34,6 +48,8 @@ function fromHistory(history: ChatHistory): Message[] {
     buttons: [],
     telegram: line.channel === "telegram",
     at: line.at,
+    views: line.views?.map((v) => ({ kind: v.kind, params: v.params, focus: v.focus })),
+    stored: true,
   }));
 }
 
@@ -55,15 +71,24 @@ function voiceFailure(error: unknown): string {
 /** What to try when the chat is empty. */
 const SUGGESTIONS = [
   "How's my dining budget?",
-  "Plan Saturday in Kyoto",
-  "I spent 12.50 on lunch at Kopi Corner",
   "What moved in my portfolio today?",
+  "I spent 12.50 on lunch at Kopi Corner",
 ];
 
 // After this long, the typing bubble also says it's still going.
 const STILL_WORKING_MS = 10_000;
 
 type Button = { label: string; data: string };
+
+/** The in-app path and query of a link to this web app (same origin), else null: those open in the app, not a new window. */
+export function inAppPath(url: string): string | null {
+  try {
+    const u = new URL(url, window.location.origin);
+    return u.origin === window.location.origin ? `${u.pathname}${u.search}${u.hash}` : null;
+  } catch {
+    return null;
+  }
+}
 const isSource = (b: Button) => b.data.startsWith("src:");
 
 /** The pages a web answer came from (`src:<https url>`): small link chips under the reply,
@@ -113,7 +138,7 @@ function finish(steps: Progress[], label: string): Progress[] {
 function Steps({ steps }: { steps: Progress[] }) {
   return (
     <div className="msg msg-bot steps" role="status" aria-label="What Nexus is doing">
-      <NexusMark size={28} className="msg-avatar" />
+      <NexusMark size={28} className="msg-avatar" state="thinking" />
       <ul className="steps-list">
         {steps.map((step, i) => (
           <li key={i} className={step.done ? "step-done" : "step-running"}>
@@ -145,7 +170,7 @@ function Typing({ note }: { note?: string }) {
       role="status"
       aria-label="Nexus is typing"
     >
-      <NexusMark size={28} className="msg-avatar" />
+      <NexusMark size={28} className="msg-avatar" state="thinking" />
       <span className="typing-dots" aria-hidden="true">
         <span />
         <span />
@@ -172,17 +197,32 @@ const WHEN = new Intl.DateTimeFormat(undefined, {
  * aren't part of it), with older messages a tap away. */
 export function ChatDrawer({
   ask,
+  prefill,
+  prefillKey,
   demo,
+  stage,
+  restoreScroll,
+  onOpenView,
   onClose,
   onChanged,
 }: {
   ask?: string; // a question asked on Home, sent as soon as the chat opens
+  prefill?: string; // text put in the message box without sending, cursor at the end
+  prefillKey?: number; // bumped when re-prefilling while the drawer is already open
   demo?: Demo | null; // in the public demo: how many messages are left
+  stage?: boolean; // the Stage is switched on for this person (`me.stage_enabled`): the header offers it
+  restoreScroll?: number; // coming back from a card's page: the list scrolls to where it was
+  onOpenView?: OpenView; // a card's Open; without it the chat navigates itself
   onClose: () => void;
   onChanged: () => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [draft, setDraft] = useState("");
+  // The views of the turn running now, as they arrive (before its replies).
+  const [shown, setShown] = useState<CardView[]>([]);
+  const viewsOn = useViewsEnabled();
+  const list = useRef<HTMLDivElement>(null);
+  const restoring = useRef(restoreScroll !== undefined);
+  const [draft, setDraft] = useState(prefill ?? "");
   const [busy, setBusy] = useState(false);
   // What the running turn has done so far, Stop was pressed on it, and its stream broke (so its reply
   // is being waited for in the history).
@@ -204,6 +244,7 @@ export function ChatDrawer({
   const end = useRef<HTMLDivElement>(null);
   // Full screen on a phone (the CSS's 480px breakpoint): the grab bar and header drag the chat down to close.
   const phone = useMediaQuery(PHONE_QUERY);
+  const navigate = useNavigate();
   const handle = useRef<HTMLDivElement>(null);
   // Whether the list is scrolled to the newest message, so it can stay there when the keyboard resizes it.
   const atEnd = useRef(true);
@@ -213,9 +254,15 @@ export function ChatDrawer({
   // Effects use braces so nothing is returned: React would call a returned value as a
   // cleanup, and newer browsers return a promise from scrollIntoView().
   useEffect(() => {
-    if (stick.current) end.current?.scrollIntoView?.({ block: "end" });
+    if (stick.current && !restoring.current) end.current?.scrollIntoView?.({ block: "end" });
     stick.current = true;
   }, [messages]);
+  // Back from a card's page: once the history is in, the list goes back to where it was.
+  useEffect(() => {
+    if (!loaded || !restoring.current) return;
+    restoring.current = false;
+    if (list.current) list.current.scrollTop = restoreScroll ?? 0;
+  }, [loaded, restoreScroll]);
   useEffect(() => {
     if (busy) end.current?.scrollIntoView?.({ block: "end" });
   }, [busy]);
@@ -246,6 +293,7 @@ export function ChatDrawer({
               from: "bot",
               text: pending.text,
               buttons: pending.buttons,
+              stored: true,
             });
         }
         setMore(history.more);
@@ -274,14 +322,19 @@ export function ChatDrawer({
   }
   async function run(call: Promise<Reply[]>, failed?: (e: unknown) => void) {
     setBusy(true);
+    setShown([]);
+    const streamed: CardView[] = [];
+    streaming.current = streamed;
     try {
       const replies = await call;
       setMessages((m) => [
         ...m,
-        ...replies.map((r) => ({
+        ...replies.map((r, i) => ({
           from: "bot" as const,
           text: r.text,
           buttons: r.buttons,
+          // The server puts a turn's views on its last reply; ones seen on the stream stand in if it sent none.
+          views: r.views?.length ? r.views : i === replies.length - 1 && streamed.length ? streamed : undefined,
         })),
       ]);
       onChanged();
@@ -293,16 +346,25 @@ export function ChatDrawer({
       const text = e instanceof Error ? e.message : "Something went wrong";
       setMessages((m) => [
         ...m,
-        { from: "bot", text: `Sorry: ${text}`, buttons: [] },
+        // Views the turn already showed are kept: what Prime found is still true even if the reply broke.
+        { from: "bot", text: `Sorry: ${text}`, buttons: [], views: streamed.length ? streamed : undefined },
       ]);
     } finally {
       setBusy(false);
+      setShown([]);
       setSteps([]);
       setStopping(false);
       setRecovering(false);
     }
   }
 
+  // The views the running turn has shown, kept for the replies. They are drawn with the reply, so the line and
+  // its card arrive together; `shown` only tells the header that the turn has begun to answer.
+  const streaming = useRef<CardView[]>([]);
+  const onView = (view: CardView) => {
+    streaming.current.push(view);
+    setShown((now) => [...now, view]);
+  };
   const onStep = (step: ChatStep) =>
     setSteps((now) => (step.state === "running" ? [...now, { label: step.label, done: false }] : finish(now, step.label)));
 
@@ -323,7 +385,7 @@ export function ChatDrawer({
    * could not start (so nothing was sent twice). */
   async function turn(text: string): Promise<Reply[]> {
     try {
-      return await streamChat(text, onStep);
+      return await streamChat(text, onStep, onView);
     } catch (e) {
       if (e instanceof StreamNotStarted) return api<Reply[]>("/chat", { method: "POST", body: { message: text } });
       if (e instanceof StreamInterrupted) return recover(text, e.startedAt);
@@ -390,6 +452,27 @@ export function ChatDrawer({
     }
   }, [ask]);
 
+  // Prefill puts starter text in the box without sending, with the cursor at the end.
+  // A message already being typed is kept: the starter text goes in only over an empty box or an
+  // earlier starter left as it was.
+  const cursorToEnd = useRef(Boolean(prefill));
+  const lastPrefill = useRef(prefill ?? "");
+  useEffect(() => {
+    if (prefill === undefined) return;
+    cursorToEnd.current = true;
+    setDraft((typed) => (typed.trim() === "" || typed === lastPrefill.current ? prefill : typed));
+    lastPrefill.current = prefill;
+  }, [prefill, prefillKey]);
+  useEffect(() => {
+    if (!cursorToEnd.current) return;
+    cursorToEnd.current = false;
+    const el = input.current;
+    if (el) {
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  }, [draft, prefill, prefillKey]);
+
   function send(event: FormEvent) {
     event.preventDefault();
     const text = draft.trim();
@@ -407,6 +490,16 @@ export function ChatDrawer({
     void run(api<Reply[]>("/chat/press", { method: "POST", body: { data } }));
   }
 
+  /** A card's Open: the page behind the chat goes to the card's page. On a phone the chat closes (the page
+   * offers a way back); on a wide screen it stays. */
+  function openView(path: string) {
+    if (onOpenView) onOpenView(path, { phone, scroll: list.current?.scrollTop ?? 0 });
+    else {
+      navigate(path);
+      if (phone) onClose();
+    }
+  }
+
   // In the body, not in the page: the page's pull-to-refresh listens on (and slides) everything inside
   // it, and a drag in the chat must neither refresh the page nor move the chat.
   return (
@@ -414,11 +507,26 @@ export function ChatDrawer({
       <div ref={handle} className="overlay-handle">
       <span className="overlay-grab" aria-hidden="true" />
       <header>
-        <h2 id="chat-title">Chat</h2>
+        <NexusMark size={24} state={voice.recording ? "listening" : busy && shown.length === 0 ? "thinking" : "idle"} />
+        <h2 id="chat-title">Prime</h2>
         {demo && (
           <span className="caption" role="status">
             {messagesLeft(demo.messages_left)}
           </span>
+        )}
+        {stage && (
+          <ButtonLink
+            variant="text"
+            size="sm"
+            href="/unreleased/stage"
+            onClick={(e) => {
+              e.preventDefault();
+              navigate("/unreleased/stage");
+              if (phone) onClose();
+            }}
+          >
+            Stage
+          </ButtonLink>
         )}
         <Button
           variant="text"
@@ -430,6 +538,7 @@ export function ChatDrawer({
       </header>
       </div>
       <div
+        ref={list}
         className="messages"
         aria-live="polite"
         onScroll={(e) => {
@@ -446,25 +555,10 @@ export function ChatDrawer({
             Earlier messages
           </Button>
         )}
-        {messages.length === 0 && (
-          <p className="muted">
-            Just ask Nexus. Try "coffee 5.50", "split dinner 90 with Ann and Ben" or "what did I
-            spend on food?"
-          </p>
-        )}
-        {messages.length === 0 && loaded && !busy && (
-          <ChipGroup aria-label="Suggestions">
-            {SUGGESTIONS.map((suggestion) => (
-              <Chip key={suggestion} onClick={() => say(suggestion)}>
-                {suggestion}
-              </Chip>
-            ))}
-          </ChipGroup>
-        )}
         {messages.map((m, i) => (
+          <Fragment key={i}>
           <div
-            key={i}
-            className={`msg msg-${m.from}`}
+            className={`msg msg-${m.from}${m.stored ? "" : " msg-rise"}`}
             title={m.at ? WHEN.format(new Date(m.at)) : undefined}
           >
             {m.from === "bot" && <NexusMark size={28} className="msg-avatar" />}
@@ -478,13 +572,19 @@ export function ChatDrawer({
                     b.data.startsWith("url:") ? (
                       <ButtonLink
                         variant="primary"
+                        size="sm"
                         key={b.data}
                         href={b.data.slice(4)}
-                        target="_blank"
+                        target={inAppPath(b.data.slice(4)) === null ? "_blank" : undefined}
                         rel="noopener noreferrer"
                         onClick={(e) => {
                           e.preventDefault();
-                          openExternal(b.data.slice(4));
+                          const path = inAppPath(b.data.slice(4));
+                          if (path === null) openExternal(b.data.slice(4));
+                          else {
+                            navigate(path);
+                            if (phone) onClose();
+                          }
                         }}
                       >
                         {b.label}
@@ -492,6 +592,7 @@ export function ChatDrawer({
                     ) : (
                       <Button
                         key={b.data}
+                        size="sm"
                         disabled={busy}
                         onClick={() => press(i, b.data, b.label)}
                       >
@@ -505,11 +606,32 @@ export function ChatDrawer({
               </>
             )}
           </div>
+          {viewsOn && m.from === "bot" && m.views && m.views.length > 0 && (
+            <Suspense fallback={null}>
+              <ViewCards views={orderViews(m.views)} lazy={m.stored} rise={!m.stored} onOpen={openView} onChanged={onChanged} />
+            </Suspense>
+          )}
+          </Fragment>
         ))}
+        {messages.length === 0 && loaded && !busy && (
+          // An empty chat is Prime, waiting: its mark breathing in the middle, with no words to read.
+          <div className="chat-hush" aria-hidden="true">
+            <NexusMark size={56} state={voice.recording ? "listening" : "idle"} />
+          </div>
+        )}
         {busy && (recovering ? <Typing note={STILL_WORKING_NOTE} /> : steps.length > 0 ? <Steps steps={steps} /> : <Typing />)}
         <div ref={end} />
       </div>
       <form onSubmit={send}>
+        {messages.length === 0 && loaded && !busy && !voice.recording && (
+          <ChipGroup aria-label="Suggestions" className="chat-suggest">
+            {SUGGESTIONS.map((suggestion) => (
+              <Chip key={suggestion} onClick={() => say(suggestion)}>
+                {suggestion}
+              </Chip>
+            ))}
+          </ChipGroup>
+        )}
         {voice.recording && (
           <div className="chat-line chat-rec" role="status">
             <span className="chat-rec-dot" aria-hidden="true" />
@@ -545,8 +667,13 @@ export function ChatDrawer({
             <Button variant="text" className="chat-cancel" aria-label="Cancel recording" onClick={voice.cancel}>
               <Icon name="x" />
             </Button>
-            <Button variant="primary" className="chat-action" ref={stopButton} aria-label="Stop and send" onClick={voice.stop}>
-              <Icon name="stop" />
+            <Button variant="primary" className="chat-mic" ref={stopButton} aria-label="Stop" onClick={voice.stop}>
+              <span className="wave" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
             </Button>
           </>
         ) : busy ? (
@@ -560,8 +687,8 @@ export function ChatDrawer({
         ) : (
           <Button
             variant="primary"
-            className={`chat-action${micAvailable ? "" : " chat-mic-off"}`}
-            aria-label="Record a voice note"
+            className="chat-mic"
+            aria-label="Talk to Prime"
             aria-disabled={busy || !micAvailable ? true : undefined}
             onClick={startVoice}
           >

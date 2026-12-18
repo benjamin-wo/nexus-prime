@@ -107,6 +107,12 @@ users = Table(
     # until first used in chat. True: shown. False: switched off, never turned on by itself.
     Column("show_invest", Boolean),
     Column("show_travel", Boolean),
+    # Health (migration 0075): the same, and when they agreed to Nexus keeping their health
+    # data (null: not agreed, or withdrawn).
+    Column("show_health", Boolean),
+    Column("health_consent_at", TZ),
+    # The unit they log weights in, 'kg' or 'lb' (migration 0079); null: no choice, so kg.
+    Column("weight_unit", Text),
     # Their address, lower-case, when they signed up with email (migration 0073); else null.
     Column("email", Text),
     ForeignKeyConstraint(
@@ -690,8 +696,7 @@ voice_settings = Table(
     CheckConstraint("note IS NULL OR char_length(note) BETWEEN 1 AND 200", name="note_length"),
 )
 
-# Every message Nexus meant to send on Telegram, kept for 30 days: sent, held for quiet
-# hours or the next digest, told in a digest, or dropped (no chat to tell). See
+# Telegram messages kept 30 days (sent, held, digested, dropped); see
 # nexus.domain.notifications (migration 0053).
 notifications = Table(
     "notifications",
@@ -725,15 +730,15 @@ memories = Table(
     Column("happened_on", Date),
     Column("created_at", TZ, nullable=False),
     Column("updated_at", TZ, nullable=False),
+    Column("subjects", JSONB(none_as_null=True)),
     ForeignKeyConstraint(["user_id"], ["users.id"]),
     CheckConstraint("kind IN ('fact', 'preference', 'episode')", name="kind"),
     CheckConstraint("length(text) BETWEEN 1 AND 300", name="text_length"),
     Index("ix_memories_user_id_updated_at", "user_id", "updated_at"),
 )
 
-# The chat as the user saw it, on the web or Telegram: their messages and Nexus's
-# replies, so the web chat can show the conversation again. Notifications aren't
-# kept here. The newest CHAT_KEEP per user are kept.
+# The chat as the user saw it (web or Telegram, no notifications), kept to show again: the
+# newest CHAT_KEEP lines per user. views: a Nexus reply's [{kind, params, focus}], no figures.
 chat_log = Table(
     "chat_log",
     metadata,
@@ -744,6 +749,7 @@ chat_log = Table(
     Column("text", Text, nullable=False),
     Column("channel", Text),
     Column("created_at", TZ, nullable=False),
+    Column("views", JSONB(none_as_null=True)),
     ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
     CheckConstraint("role IN ('user', 'nexus')", name="role"),
     CheckConstraint("length(text) BETWEEN 1 AND 4000", name="text_length"),
@@ -1603,6 +1609,305 @@ demo_starts = Table(
 )
 
 
+# The shared exercise catalogue (free-exercise-db): the same for every user, so no user_id
+# and no row-level security. Loaded from catalogue.json at startup, not by migrations.
+exercises = Table(
+    "exercises",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("category", Text, nullable=False),
+    Column("level", Text, nullable=False),
+    Column("equipment", Text),
+    Column("force", Text),
+    Column("mechanic", Text),
+    Column("primary_muscles", ARRAY(Text), nullable=False),
+    Column("secondary_muscles", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+    Column("instructions", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+    Column("images", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+)
+
+# The shared food database (USDA FoodData Central, later SG FoodID): the same for every user,
+# so no user_id and no row-level security. Loaded from ``infra/foods/*.json`` at startup.
+# Nutrients are per 100 g; ``portions`` is a JSON list of {label, grams}.
+foods = Table(
+    "foods",
+    metadata,
+    Column("id", Text, primary_key=True),
+    Column("source", Text, nullable=False),
+    Column("name", Text, nullable=False),
+    Column("aliases", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+    Column("kcal_100g", Numeric(7, 2), nullable=False),
+    Column("protein_g_100g", Numeric(6, 2), nullable=False),
+    Column("carbs_g_100g", Numeric(6, 2), nullable=False),
+    Column("fat_g_100g", Numeric(6, 2), nullable=False),
+    Column("fibre_g_100g", Numeric(6, 2)),
+    Column("portions", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    CheckConstraint("source IN ('usda', 'sgfoodid', 'custom')", name="source"),
+    CheckConstraint("jsonb_typeof(portions) = 'array'", name="portions_array"),
+    CheckConstraint(
+        "kcal_100g >= 0 AND protein_g_100g >= 0 AND carbs_g_100g >= 0 AND fat_g_100g >= 0 "
+        "AND (fibre_g_100g IS NULL OR fibre_g_100g >= 0)",
+        name="not_negative",
+    ),
+)
+
+# Health -> Gym (migration 0075). A routine's slots are JSONB: they are only ever read and
+# written with it. The plan names routines by id inside its JSONB, so deleting a routine
+# takes it out of the plan in the same transaction (``application.gym``).
+routines = Table(
+    "routines",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("name", Text, nullable=False),
+    Column("slots", JSONB, nullable=False),
+    Column("created_at", TZ, nullable=False),
+    Column("updated_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    UniqueConstraint("id", "user_id"),
+    CheckConstraint("jsonb_typeof(slots) = 'array'", name="slots_array"),
+    Index("ix_routines_user_id_created_at", "user_id", "created_at"),
+)
+
+# One per user: weekly maps a weekday ("0" is Monday) to a routine id, rotation is a list.
+training_plans = Table(
+    "training_plans",
+    metadata,
+    _user_fk(),
+    Column("kind", Text, nullable=False),
+    Column("weekly", JSONB, nullable=False, server_default=text("'{}'::jsonb")),
+    Column("rotation", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("updated_at", TZ, nullable=False),
+    PrimaryKeyConstraint("user_id"),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    CheckConstraint("kind IN ('weekly', 'rotation')", name="kind"),
+)
+
+# The Gym coach's inputs, one row per user (see migration 0081).
+training_profiles = Table(
+    "training_profiles",
+    metadata,
+    _user_fk(),
+    Column("days_per_week", Integer),
+    Column("session_minutes", Integer),
+    Column("equipment", JSONB),
+    Column("experience", Text),
+    Column("focus", Text),
+    Column("updated_at", TZ, nullable=False),
+    Column("place", Text),
+    PrimaryKeyConstraint("user_id"),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    CheckConstraint("place IS NULL OR place IN ('gym', 'home')", name="place"),
+    CheckConstraint("days_per_week BETWEEN 1 AND 7", name="days_per_week"),
+    CheckConstraint("session_minutes BETWEEN 10 AND 240", name="session_minutes"),
+    CheckConstraint("experience IN ('beginner', 'intermediate', 'advanced')", name="experience"),
+    CheckConstraint("focus IN ('strength', 'hypertrophy', 'general')", name="focus"),
+)
+
+workouts = Table(
+    "workouts",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("routine_id", UUID(as_uuid=True)),
+    Column("started_at", TZ, nullable=False),
+    Column("finished_at", TZ),
+    Column("note", Text),
+    Column("planned_slots", JSONB),  # the suggestion it started from (migration 0083)
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    ForeignKeyConstraint(
+        ["routine_id", "user_id"],
+        ["routines.id", "routines.user_id"],
+        ondelete="SET NULL (routine_id)",
+    ),
+    UniqueConstraint("id", "user_id"),
+    CheckConstraint("finished_at IS NULL OR finished_at >= started_at", name="finish_after_start"),
+    Index("ix_workouts_user_id_started_at", "user_id", "started_at"),
+)
+
+# A workout the agent suggested, kept for its Start button; reads ignore one over a day old
+# (migration 0083).
+workout_suggestions = Table(
+    "workout_suggestions",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("focus", Text, nullable=False),
+    Column("slots", JSONB, nullable=False),
+    Column("minutes", Integer, nullable=False),
+    Column("created_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    Index("ix_workout_suggestions_user_id_created_at", "user_id", "created_at"),
+)
+
+# What a profile was before Prime changed it, for the reply's Undo button; rows older than 30
+# minutes are ignored (migration 0084). ``previous`` NULL: there was no profile.
+profile_undo = Table(
+    "profile_undo",
+    metadata,
+    Column("token", Text, primary_key=True),
+    _user_fk(),
+    Column("previous", JSONB),
+    Column("created_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    Index("ix_profile_undo_user_id_created_at", "user_id", "created_at"),
+)
+
+# A weight is stored with its unit, to two places; ``rpe`` is 1 to 10 in steps of 0.5.
+workout_sets = Table(
+    "workout_sets",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("workout_id", UUID(as_uuid=True), nullable=False),
+    Column("exercise_id", Text, nullable=False),
+    Column("position", Integer, nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("reps", Integer),
+    Column("weight", Numeric(7, 2)),
+    Column("unit", Text, nullable=False),
+    Column("seconds", Integer),
+    Column("rpe", Numeric(3, 1)),
+    Column("done_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    ForeignKeyConstraint(
+        ["workout_id", "user_id"],
+        ["workouts.id", "workouts.user_id"],
+        ondelete="CASCADE",
+    ),
+    ForeignKeyConstraint(["exercise_id"], ["exercises.id"]),
+    CheckConstraint("kind IN ('warmup', 'working')", name="kind"),
+    CheckConstraint("unit IN ('kg', 'lb')", name="unit"),
+    CheckConstraint("reps IS NOT NULL OR seconds IS NOT NULL", name="reps_or_seconds"),
+    CheckConstraint("reps IS NULL OR reps > 0", name="reps_positive"),
+    CheckConstraint("seconds IS NULL OR seconds > 0", name="seconds_positive"),
+    CheckConstraint("weight IS NULL OR weight >= 0", name="weight_not_negative"),
+    CheckConstraint(
+        "rpe IS NULL OR (rpe BETWEEN 1 AND 10 AND rpe * 2 = round(rpe * 2))", name="rpe"
+    ),
+    Index("ix_workout_sets_user_id_exercise_id_done_at", "user_id", "exercise_id", "done_at"),
+    Index("ix_workout_sets_workout_id_position", "workout_id", "position"),
+)
+
+
+# Health foundation (migration 0076). A sample's value is stored as entered, with its unit.
+# Imported samples are unique per (user, source, source name, external id); typed and chat
+# entries have no external id, so they are unique per (user, kind, start) instead: a second
+# entry for the same moment replaces the first.
+health_samples = Table(
+    "health_samples",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("kind", Text, nullable=False),
+    Column("value", Numeric(12, 3), nullable=False),
+    Column("unit", Text, nullable=False),
+    Column("start_at", TZ, nullable=False),
+    Column("end_at", TZ, nullable=False),
+    Column("source", Text, nullable=False),
+    Column("source_name", Text),
+    Column("external_id", Text),
+    Column("created_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    CheckConstraint(
+        "kind IN ('weight', 'body_fat', 'steps', 'active_energy', 'resting_heart_rate', "
+        "'hrv', 'sleep', 'workout')",
+        name="kind",
+    ),
+    CheckConstraint(
+        "unit IN ('kg', 'lb', 'percent', 'count', 'kcal', 'bpm', 'ms', 'min')", name="unit"
+    ),
+    CheckConstraint(
+        "source IN ('manual', 'chat', 'health_connect', 'healthkit', 'oauth')", name="source"
+    ),
+    CheckConstraint("value >= 0", name="value_not_negative"),
+    CheckConstraint("end_at >= start_at", name="end_after_start"),
+    CheckConstraint("(source = 'oauth') = (source_name IS NOT NULL)", name="source_name"),
+    Index("ix_health_samples_user_id_kind_start_at", "user_id", "kind", "start_at"),
+    Index(
+        "uq_health_samples_user_id_source_external_id",
+        "user_id",
+        "source",
+        text("coalesce(source_name, '')"),
+        "external_id",
+        unique=True,
+        postgresql_where=text("external_id IS NOT NULL"),
+    ),
+    Index(
+        "uq_health_samples_manual_user_id_kind_start_at",
+        "user_id",
+        "kind",
+        "start_at",
+        unique=True,
+        postgresql_where=text("source IN ('manual', 'chat') AND external_id IS NULL"),
+    ),
+)
+
+# One per user. ``sex_for_equations`` is used only for energy equations.
+health_profiles = Table(
+    "health_profiles",
+    metadata,
+    _user_fk(),
+    Column("sex_for_equations", Text, nullable=False),
+    Column("birth_year", Integer),
+    Column("height_cm", Numeric(4, 1)),
+    Column("activity_level", Text),
+    Column("goal", Text, nullable=False),
+    Column("target_rate_pct_per_week", Numeric(4, 2)),
+    Column("numbers_free", Boolean, nullable=False, server_default=text("false")),
+    Column("ed_history", Boolean, nullable=False, server_default=text("false")),
+    Column("unit_system", Text, nullable=False),
+    Column("updated_at", TZ, nullable=False),
+    PrimaryKeyConstraint("user_id"),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    CheckConstraint("sex_for_equations IN ('female', 'male', 'unspecified')", name="sex"),
+    CheckConstraint(
+        "activity_level IS NULL OR activity_level IN "
+        "('sedentary', 'light', 'moderate', 'active', 'very_active')",
+        name="activity_level",
+    ),
+    CheckConstraint("goal IN ('lose', 'maintain', 'gain', 'performance')", name="goal"),
+    CheckConstraint("unit_system IN ('metric', 'imperial')", name="unit_system"),
+)
+
+# Separate, withdrawable consents beside ``users.health_consent_at`` (the master one). A row
+# is kept when withdrawn, so the user can see when they agreed and when they took it back.
+health_consents = Table(
+    "health_consents",
+    metadata,
+    _user_fk(),
+    Column("scope", Text, nullable=False),
+    Column("granted_at", TZ, nullable=False),
+    Column("withdrawn_at", TZ),
+    PrimaryKeyConstraint("user_id", "scope"),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    CheckConstraint(
+        "scope IN ('ai_processing', 'source:health_connect', 'source:healthkit', "
+        "'source:oauth', 'model_improvement')",
+        name="scope",
+    ),
+    CheckConstraint("withdrawn_at IS NULL OR withdrawn_at >= granted_at", name="withdrawn_after"),
+)
+
+# Health safety (migration 0077). When a safety signal first fired: the kind and the time, never
+# any text, so the app can offer a soft check-in once.
+health_safety_events = Table(
+    "health_safety_events",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("kind", Text, nullable=False),
+    Column("created_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    CheckConstraint(
+        "kind IN ('intake_below_floor', 'rapid_loss', 'many_weigh_ins', 'compensating_language')",
+        name="kind",
+    ),
+    Index("ix_health_safety_events_user_id_kind_created_at", "user_id", "kind", "created_at"),
+)
+
+
 def not_demo(user_id: ColumnElement[Any]) -> ColumnElement[bool]:
     """For the sweeps that message people or reach outside services on a schedule: true when
     the row's user is not a public-demo account, which they skip."""
@@ -1616,4 +1921,116 @@ def not_demo(user_id: ColumnElement[Any]) -> ColumnElement[bool]:
 # Tables LangGraph's Postgres checkpointer creates for itself (migration 0003).
 CHECKPOINT_TABLES = frozenset(
     {"checkpoints", "checkpoint_blobs", "checkpoint_writes", "checkpoint_migrations"}
+)
+
+
+# Food logging (migration 0078). An entry is one eating occasion; its items each keep a
+# snapshot of the nutrients computed when they were logged, so a later update of the shared
+# ``foods`` table never rewrites what the user ate.
+meal_entries = Table(
+    "meal_entries",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("meal", Text, nullable=False),
+    Column("eaten_at", TZ, nullable=False),
+    Column("source", Text, nullable=False),
+    Column("note", Text),
+    Column("created_at", TZ, nullable=False),
+    Column("updated_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    UniqueConstraint("id", "user_id"),
+    CheckConstraint("meal IN ('breakfast', 'lunch', 'dinner', 'snack')", name="meal"),
+    CheckConstraint("source IN ('chat', 'voice', 'manual', 'photo')", name="source"),
+    Index("ix_meal_entries_user_id_eaten_at", "user_id", "eaten_at"),
+)
+
+meal_items = Table(
+    "meal_items",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("entry_id", UUID(as_uuid=True), nullable=False),
+    Column("position", Integer, nullable=False),
+    Column("food_id", Text),  # null for an AI estimate or the user's own dish (source_detail)
+    Column("source_detail", Text, nullable=False, server_default=text("'db'")),
+    Column("grams", Numeric(8, 2), nullable=False),
+    Column("portion_label", Text, nullable=False),
+    Column("display_name", Text),
+    Column("estimate_kind", Text, nullable=False),
+    Column("cooking", Text),
+    Column("extra_uncertainty", Numeric(4, 2), nullable=False, server_default=text("0")),
+    Column("note", Text),
+    Column("kcal", Numeric(9, 3), nullable=False),
+    Column("protein_g", Numeric(9, 3), nullable=False),
+    Column("carbs_g", Numeric(9, 3), nullable=False),
+    Column("fat_g", Numeric(9, 3), nullable=False),
+    Column("fibre_g", Numeric(9, 3)),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    ForeignKeyConstraint(
+        ["entry_id", "user_id"],
+        ["meal_entries.id", "meal_entries.user_id"],
+        ondelete="CASCADE",
+    ),
+    ForeignKeyConstraint(["food_id"], ["foods.id"]),
+    CheckConstraint(
+        "estimate_kind IN ('weighed', 'portion', 'estimated', 'ai_estimate')",
+        name="estimate_kind",
+    ),
+    CheckConstraint("source_detail IN ('db', 'ai_estimate', 'user')", name="source_detail"),
+    CheckConstraint(
+        "food_id IS NOT NULL OR source_detail IN ('ai_estimate', 'user')", name="food_or_estimate"
+    ),
+    CheckConstraint(
+        "cooking IS NULL OR cooking IN ('fried', 'stir-fried', 'curry/gravy')", name="cooking"
+    ),
+    CheckConstraint("grams > 0", name="grams_positive"),
+    CheckConstraint("extra_uncertainty >= 0", name="extra_uncertainty_not_negative"),
+    CheckConstraint(
+        "kcal >= 0 AND protein_g >= 0 AND carbs_g >= 0 AND fat_g >= 0 "
+        "AND (fibre_g IS NULL OR fibre_g >= 0)",
+        name="not_negative",
+    ),
+    Index("ix_meal_items_entry_id_position", "entry_id", "position"),
+)
+
+
+# A dish the user corrected (migration 0086): what it is made of per 100 g and how much they
+# usually have. One per normalised name per user. The portion differs every time they eat, so
+# the next meal of it is this composition scaled by that meal's weight.
+user_foods = Table(
+    "user_foods",
+    metadata,
+    _uuid_pk(),
+    _user_fk(),
+    Column("name", Text, nullable=False),
+    Column("aliases", ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")),
+    Column("kcal_100g", Numeric(9, 3), nullable=False),
+    Column("protein_g_100g", Numeric(9, 3), nullable=False),
+    Column("carbs_g_100g", Numeric(9, 3), nullable=False),
+    Column("fat_g_100g", Numeric(9, 3), nullable=False),
+    Column("usual_grams", Numeric(8, 2), nullable=False),
+    Column("created_at", TZ, nullable=False),
+    Column("updated_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    UniqueConstraint("user_id", "name"),
+    CheckConstraint(
+        "kcal_100g > 0 AND protein_g_100g >= 0 AND carbs_g_100g >= 0 AND fat_g_100g >= 0",
+        name="not_negative",
+    ),
+    CheckConstraint("usual_grams > 0", name="usual_grams_positive"),
+)
+
+# A meal item and the user's dish as they were before ``correct_food`` changed them, for the
+# reply's Undo button; rows older than 30 minutes are ignored (migration 0086). ``snapshot``
+# is JSON the application writes and reads (see ``application.user_foods``).
+food_fix_undo = Table(
+    "food_fix_undo",
+    metadata,
+    Column("token", Text, primary_key=True),
+    _user_fk(),
+    Column("snapshot", JSONB, nullable=False),
+    Column("created_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"]),
+    Index("ix_food_fix_undo_user_id_created_at", "user_id", "created_at"),
 )

@@ -221,6 +221,7 @@ export function BillsSection({ me }: { me: Me }) {
     // A done scheduled move logs a move, which changes what's left to spend.
     void client.invalidateQueries({ queryKey: ["budgets"] });
     void client.invalidateQueries({ queryKey: ["summary"] });
+    void client.invalidateQueries({ queryKey: ["wallets", "spend"] });
   }
 
   async function add(event: FormEvent) {

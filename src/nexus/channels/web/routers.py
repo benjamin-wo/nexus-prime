@@ -12,6 +12,10 @@ from nexus.channels.web import (
     chat_api,
     data_api,
     email_api,
+    health_api,
+    health_body_api,
+    health_energy_api,
+    health_food_api,
     home_api,
     imports_api,
     investments_api,
@@ -21,7 +25,9 @@ from nexus.channels.web import (
     plan_api,
     settings_api,
     travel_api,
+    views_api,
 )
+from nexus.unreleased.stage import api as stage_api
 
 ROUTERS: tuple[APIRouter, ...] = (
     auth_api.router,
@@ -36,7 +42,13 @@ ROUTERS: tuple[APIRouter, ...] = (
     data_api.router,
     email_api.router,
     investments_api.router,
+    health_api.router,
+    health_body_api.router,
+    health_energy_api.router,
+    health_food_api.router,
     travel_api.router,
     travel_api.shared_router,
     ops_api.router,
+    views_api.router,
+    stage_api.router,
 )

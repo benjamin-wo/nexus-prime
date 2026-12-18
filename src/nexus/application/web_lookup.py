@@ -99,11 +99,13 @@ class WebLookup:
         model: BaseChatModel,
         *,
         clock: Callable[[], datetime] = utcnow,
+        limiter: RateLimiter | None = None,
     ) -> None:
         self._web = web
         self._model = model
         self._clock = clock
-        self._limiter = RateLimiter(clock=clock)
+        # Shared with reading pages (see ``web_pages``): both count as web lookups.
+        self._limiter = limiter or RateLimiter(clock=clock)
 
     async def ask(
         self,
@@ -150,13 +152,19 @@ class WebLookup:
             if s.id in texts
         )
         now = f"Now: {self._clock():%Y-%m-%d %H:%M} UTC. {_RECENT}\n\n" if recent else ""
-        reply = await self._model.ainvoke(
-            [
-                SystemMessage(_RULES),
-                HumanMessage(f"{_FORM}\n\n{now}Question: {question}\n\n<web>\n{quoted}\n</web>"),
-            ]
-        )
-        return _text(reply.content)
+        return await write(self._model, question, quoted, now)
+
+
+async def write(model: BaseChatModel, question: str, quoted: str, note: str = "") -> str:
+    """The answer a model with no tools writes from quoted pages: it sees the rules, the
+    question and the pages, and nothing else (nothing of the user's)."""
+    reply = await model.ainvoke(
+        [
+            SystemMessage(_RULES),
+            HumanMessage(f"{_FORM}\n\n{note}Question: {question}\n\n<web>\n{quoted}\n</web>"),
+        ]
+    )
+    return _text(reply.content)
 
 
 def checked(written: str, sources: list[Source], texts: dict[int, str]) -> tuple[str, set[int]]:

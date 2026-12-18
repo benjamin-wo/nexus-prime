@@ -125,7 +125,8 @@ describe("the Money overview for a past month", () => {
     expect(document.querySelector(".overview-headline")?.textContent).toMatch(/^SGD.2,140\.00 spent in October$/);
     expect(screen.queryByRole("link", { name: "Set a budget" })).toBeNull();
     expect(asked).toEqual(["?start=2026-10-01&end=2026-10-31"]);
-    expect(within(screen.getByRole("region", { name: "Spent" })).getByText(/2,140\.00/)).toBeInTheDocument();
+    // Said once: the headline has the figure, so there is no Spent tile repeating it.
+    expect(screen.queryByRole("region", { name: "Spent" })).toBeNull();
     expect(await within(screen.getByRole("region", { name: "Received" })).findByText(/5,200\.00/)).toBeInTheDocument();
     expect(await within(screen.getByRole("region", { name: "Saved" })).findByText(/19% of income/)).toBeInTheDocument();
     const went = screen.getByRole("region", { name: "Where it went" });

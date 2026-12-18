@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import Response
 from sqlalchemy import ColumnElement, Table, Text, func, insert, or_, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from nexus.agent.graph import thread_id
@@ -287,6 +288,7 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
             user_id=user,
             kind="fact",
             text=f"likes tea {tag}",
+            subjects=[{"name": f"Tea {tag}", "kind": "habit"}],
             created_at=now,
             updated_at=now,
         )
@@ -338,6 +340,182 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
             user_id=user,
             positions=[],
             status="waiting",
+            created_at=now,
+        )
+        # Gym: a routine, a plan, a workout and a set (the exercise is shared, so made once).
+        await db.execute(
+            pg_insert(t["exercises"])
+            .values(
+                id="Made_Up_Press",
+                name="Made Up Press",
+                category="strength",
+                level="beginner",
+                primary_muscles=["chest"],
+            )
+            .on_conflict_do_nothing()
+        )
+        routine, workout = uid(), uid()
+        await add(
+            t["routines"],
+            id=routine,
+            user_id=user,
+            name=f"Push {tag}",
+            slots=[{"exercise_id": "Made_Up_Press", "sets": 3, "reps": 8}],
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["training_plans"],
+            user_id=user,
+            kind="weekly",
+            weekly={"0": str(routine)},
+            rotation=[],
+            updated_at=now,
+        )
+        await add(
+            t["workouts"],
+            id=workout,
+            user_id=user,
+            routine_id=routine,
+            started_at=now,
+            note=f"felt good {tag}",
+        )
+        await add(
+            t["workout_sets"],
+            id=uid(),
+            user_id=user,
+            workout_id=workout,
+            exercise_id="Made_Up_Press",
+            position=1,
+            kind="working",
+            reps=8,
+            weight=Decimal("60.00"),
+            unit="kg",
+            done_at=now,
+        )
+        # Health foundation: a sample, the profile and a consent scope.
+        await add(
+            t["health_samples"],
+            id=uid(),
+            user_id=user,
+            kind="weight",
+            value=Decimal("80.500"),
+            unit="kg",
+            start_at=now,
+            end_at=now,
+            source="manual",
+            created_at=now,
+        )
+        await add(
+            t["training_profiles"],
+            user_id=user,
+            days_per_week=3,
+            session_minutes=60,
+            equipment=["barbell"],
+            experience="beginner",
+            focus="general",
+            updated_at=now,
+        )
+        await add(
+            t["workout_suggestions"],
+            id=uid(),
+            user_id=user,
+            focus="back",
+            slots=[{"exercise_id": "Pullups", "sets": 3, "reps": 6, "rest_seconds": 90}],
+            minutes=45,
+            created_at=now,
+        )
+        await add(
+            t["health_profiles"],
+            user_id=user,
+            sex_for_equations="unspecified",
+            birth_year=1990,
+            height_cm=Decimal("175.0"),
+            goal="maintain",
+            numbers_free=False,
+            ed_history=False,
+            unit_system="metric",
+            updated_at=now,
+        )
+        await add(
+            t["profile_undo"],
+            token=uid().hex,
+            user_id=user,
+            previous=None,
+            created_at=now,
+        )
+        await add(
+            t["health_consents"],
+            user_id=user,
+            scope="ai_processing",
+            granted_at=now,
+        )
+        # Food: a shared food (made once), then a meal with one item that names it.
+        await db.execute(
+            pg_insert(t["foods"])
+            .values(
+                id="custom:made-up-food",
+                source="custom",
+                name="Made Up Food",
+                kcal_100g=Decimal("100"),
+                protein_g_100g=Decimal("10"),
+                carbs_g_100g=Decimal("10"),
+                fat_g_100g=Decimal("1"),
+            )
+            .on_conflict_do_nothing()
+        )
+        meal = uid()
+        await add(
+            t["meal_entries"],
+            id=meal,
+            user_id=user,
+            meal="lunch",
+            eaten_at=now,
+            source="chat",
+            note=f"ate at the desk {tag}",
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["meal_items"],
+            id=uid(),
+            user_id=user,
+            entry_id=meal,
+            position=0,
+            food_id="custom:made-up-food",
+            grams=Decimal("150"),
+            portion_label=f"1 bowl {tag}",
+            estimate_kind="portion",
+            kcal=Decimal("150"),
+            protein_g=Decimal("15"),
+            carbs_g=Decimal("15"),
+            fat_g=Decimal("1.5"),
+        )
+        await add(
+            t["user_foods"],
+            id=uid(),
+            user_id=user,
+            name=f"my dish {tag}",
+            kcal_100g=Decimal("170"),
+            protein_g_100g=Decimal("8"),
+            carbs_g_100g=Decimal("22"),
+            fat_g_100g=Decimal("5"),
+            usual_grams=Decimal("350"),
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["food_fix_undo"],
+            token=uid().hex,
+            user_id=user,
+            snapshot={"dish": None},
+            created_at=now,
+        )
+        await add(
+            t["health_safety_events"],
+            id=uid(),
+            user_id=user,
+            kind="many_weigh_ins",
             created_at=now,
         )
         await add(
@@ -565,6 +743,35 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
         )
         await add(t["trip_reminders"], user_id=user, key=f"passport:{tag}", sent_at=now)
         await add(t["serp_searches"], user_id=user, day=date(2026, 11, 10), searches=3)
+        await add(
+            t["stage_screens"],
+            id=f"screen-{tag}",
+            user_id=user,
+            template="visual_moodboard",
+            title=f"Kyoto {tag}",
+            glasses_chip="Kyoto areas",
+            crumb="Moodboard",
+            payload={"layout": "2x2", "items": []},
+            is_active=True,
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["stage_events"],
+            user_id=user,
+            screen_id=f"screen-{tag}",
+            event="opened",
+            dwell_ms=900,
+            created_at=now,
+        )
+        await add(
+            t["user_features"],
+            user_id=user,
+            feature="stage",
+            enabled=True,
+            set_by="seed",
+            set_at=now,
+        )
         # The other person: a member of this trip who changed it, and the invite they used.
         invite = uid()
         await add(

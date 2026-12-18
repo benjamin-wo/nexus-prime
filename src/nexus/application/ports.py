@@ -18,15 +18,13 @@ from nexus.domain.access import Invite, Session
 from nexus.domain.alerts import AlertKind, MarketAlert
 from nexus.domain.bookings import Booking, BookingDraft
 from nexus.domain.chat import ChatLine
+from nexus.domain.coach import TrainingProfile, WorkoutSuggestion
 from nexus.domain.departments import Run, Usage
 from nexus.domain.destination_photos import DestinationPhoto
-from nexus.domain.email import (
-    EmailConnection,
-    ExpenseDraft,
-    FetchedEmail,
-    InboundEmail,
-    Screening,
-)
+from nexus.domain.email import EmailConnection, ExpenseDraft, FetchedEmail, InboundEmail, Screening
+from nexus.domain.gym import Equipment, Exercise, Level, Muscle
+from nexus.domain.gym_training import Routine, SetEntry, TrainingPlan, WeightUnit, Workout
+from nexus.domain.health import ConsentScope, HealthProfile, Sample, SampleKind
 from nexus.domain.identity import Identity, Provider
 from nexus.domain.investments import (
     Dividend,
@@ -55,10 +53,11 @@ from nexus.domain.ledger import (
     ZoneSource,
 )
 from nexus.domain.market import Bar, Quote
-from nexus.domain.memory import Memory, MemoryKind
+from nexus.domain.memory import Memory, MemoryKind, Subject
 from nexus.domain.money import Money
 from nexus.domain.news import EarningsDate, NewsItem
 from nexus.domain.notifications import Notification, NotificationSettings, Status
+from nexus.domain.nutrition import Food, MealEntry, UserFood
 from nexus.domain.packing import PackItem
 from nexus.domain.planning import Bill, BillOccurrence, Budget, SalarySchedule
 from nexus.domain.plans import Followed, SavedPlan
@@ -71,7 +70,7 @@ from nexus.domain.split_habits import SplitHabit
 from nexus.domain.statements import SavedMapping, StatementImport
 from nexus.domain.trip_access import Activity, DigestState, TripAccess, TripInvite, TripMember
 from nexus.domain.trip_changes import TripChange
-from nexus.domain.trips import Share, Trip
+from nexus.domain.trips import Share, Stop, Trip
 from nexus.domain.voice import VoiceSettings
 
 
@@ -180,7 +179,12 @@ class LedgerRepository(Protocol):
         ...
 
     async def set_menu(
-        self, user_id: UserId, *, invest: bool | None = None, travel: bool | None = None
+        self,
+        user_id: UserId,
+        *,
+        invest: bool | None = None,
+        travel: bool | None = None,
+        health: bool | None = None,
     ) -> None:
         """The user's own choice of which sections show in the menu; a section left None is
         not changed. A False sticks: nothing turns it on by itself afterwards."""
@@ -688,10 +692,7 @@ class ReceiptStore(Protocol):
     """Private object storage for receipt files."""
 
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
-    async def get(self, key: str) -> bytes:
-        """The file's bytes. Raises if the key is missing."""
-        ...
-
+    async def get(self, key: str) -> bytes: ...  # raises if the key is missing
     async def delete(self, key: str) -> None: ...
     def download_url(self, key: str, *, filename: str, expires: timedelta) -> str:
         """A link that works for ``expires``, for someone already authorised."""
@@ -713,8 +714,7 @@ class SpeechError(Exception):
 
 
 class SpeechToText(Protocol):
-    """Turns a voice note into text. ``audio_format`` is ogg, webm, m4a, aac or mp3.
-    ``names`` are people the user talks about, to help spell them."""
+    """Voice note to text (ogg, webm, m4a, aac or mp3); ``names`` help spell people."""
 
     async def transcribe(
         self, audio: bytes, audio_format: str, names: Sequence[str] = ()
@@ -722,38 +722,41 @@ class SpeechToText(Protocol):
 
 
 class MemoryRepository(Protocol):
-    """What Nexus remembers. Every call is scoped to one user."""
+    """What Nexus remembers, each call for one user. ``if_text``: only while the memory says
+    that. ``set_subjects`` saves subjects (by id, with the text they were sorted from) only
+    while unsorted and unchanged, and touches nothing else."""
 
     async def list_memories(
         self, user_id: UserId, kinds: tuple[MemoryKind, ...] | None = None, limit: int = 500
-    ) -> list[Memory]:
-        """Newest first."""
-        ...
-
+    ) -> list[Memory]: ...  # newest first
     async def search_memories(
         self, user_id: UserId, text: str, kinds: tuple[MemoryKind, ...], limit: int
     ) -> list[Memory]: ...
     async def insert_memory(self, memory: Memory) -> None: ...
     async def update_memory(
-        self, user_id: UserId, memory_id: UUID, text: str, at: datetime
+        self,
+        user_id: UserId,
+        memory_id: UUID,
+        text: str,
+        at: datetime,
+        subjects: tuple[Subject, ...] | None = None,
+        if_text: str | None = None,
     ) -> bool: ...
-    async def delete_memory(self, user_id: UserId, memory_id: UUID) -> bool: ...
+    async def set_subjects(
+        self, user_id: UserId, updates: dict[UUID, tuple[str, tuple[Subject, ...]]]
+    ) -> int: ...
+    async def delete_memory(
+        self, user_id: UserId, memory_id: UUID, if_text: str | None = None
+    ) -> bool: ...
     async def prune_memories(self, user_id: UserId, keep: int) -> int: ...
-    async def add_chat(self, lines: list[ChatLine], keep: int) -> None:
-        """Add lines to the user's chat, keeping their newest ``keep``."""
-        ...
-
-    async def chat(self, user_id: UserId, limit: int, before: int | None = None) -> list[ChatLine]:
-        """The newest ``limit`` lines (with ids below ``before``), oldest first."""
-        ...
-
-    async def get_voice(self, user_id: UserId, *, for_update: bool = False) -> VoiceSettings:
-        """How the user wants Nexus to talk, or the default voice if they never chose."""
-        ...
-
-    async def save_voice(self, user_id: UserId, settings: VoiceSettings, now: datetime) -> None:
-        """Insert or replace the user's voice."""
-        ...
+    async def add_chat(self, lines: list[ChatLine], keep: int) -> None: ...  # keeps newest keep
+    async def chat(
+        self, user_id: UserId, limit: int, before: int | None = None
+    ) -> list[ChatLine]: ...  # oldest first
+    async def get_voice(self, user_id: UserId, *, for_update: bool = False) -> VoiceSettings: ...
+    async def save_voice(  # inserts or replaces
+        self, user_id: UserId, settings: VoiceSettings, now: datetime
+    ) -> None: ...
 
 
 class StatementRepository(Protocol):
@@ -870,6 +873,9 @@ class TripRepository(Protocol):
     async def trips_needing_photos(
         self, since: date, tried_before: datetime, *, limit: int
     ) -> list[Trip]: ...
+    async def trips_needing_stop_places(self, cutoff: date, *, limit: int) -> list[Trip]: ...
+    async def lock_stops(self, trip_id: UUID) -> tuple[Stop, ...] | None: ...
+    async def save_stops(self, trip_id: UUID, stops: tuple[Stop, ...]) -> None: ...
     async def set_trip_photo(self, trip_id: UUID, photo_id: UUID | None, at: datetime) -> None: ...
     async def clear_trip_photo(self, user_id: UserId, trip_id: UUID) -> None: ...
     async def set_photo_choice(
@@ -986,6 +992,282 @@ class TripRepository(Protocol):
     ) -> list[Activity]:
         """What anyone but the owner changed after ``after`` up to ``until`` (both
         optional), oldest first."""
+        ...
+
+
+class GymRepository(Protocol):
+    """Gym: the exercise catalogue (shared by every user) and one user's training data."""
+
+    async def get_exercise(self, exercise_id: str) -> Exercise | None: ...
+    async def find_exercises(
+        self,
+        *,
+        text: str | None = None,
+        muscle: Muscle | None = None,
+        equipment: Equipment | None = None,
+        level: Level | None = None,
+    ) -> list[Exercise]:
+        """Everything passing the filters, unranked; the name contains every word of ``text``."""
+        ...
+
+    async def upsert_exercises(self, catalogue: list[Exercise]) -> int:
+        """Insert new and update changed exercises, never delete; returns rows written."""
+        ...
+
+    async def get_exercises(self, ids: Sequence[str]) -> dict[str, Exercise]:
+        """The known ones among ``ids``, in one query; unknown ids are left out."""
+        ...
+
+    # Everything below is one user's: every query filters on ``user_id``.
+
+    async def health_consent(self, user_id: UserId) -> datetime | None:
+        """When they agreed to Nexus keeping their health data; None if not (or withdrawn)."""
+        ...
+
+    async def set_health_consent(self, user_id: UserId, at: datetime | None) -> None: ...
+
+    async def weight_unit(self, user_id: UserId) -> WeightUnit | None:
+        """The unit they chose to log weights in; None if they haven't."""
+        ...
+
+    async def set_weight_unit(self, user_id: UserId, unit: WeightUnit) -> None: ...
+    async def add_routine(self, routine: Routine) -> None: ...
+    async def update_routine(self, routine: Routine) -> bool: ...
+    async def get_routine(self, user_id: UserId, routine_id: UUID) -> Routine | None: ...
+    async def list_routines(self, user_id: UserId) -> list[Routine]: ...
+    async def routine_ids(self, user_id: UserId, ids: Sequence[UUID]) -> set[UUID]:
+        """Which of ``ids`` are this user's routines."""
+        ...
+
+    async def delete_routine(self, user_id: UserId, routine_id: UUID) -> bool:
+        """Workouts that followed it stay, with no routine."""
+        ...
+
+    async def get_plan(self, user_id: UserId) -> TrainingPlan | None: ...
+    async def save_plan(self, plan: TrainingPlan, at: datetime) -> None:
+        """Insert or replace the user's one plan."""
+        ...
+
+    async def add_workout(self, workout: Workout) -> None: ...
+    async def get_workout(self, user_id: UserId, workout_id: UUID) -> Workout | None: ...
+    async def update_workout(self, workout: Workout) -> bool:
+        """Change its end and note."""
+        ...
+
+    async def delete_workout(self, user_id: UserId, workout_id: UUID) -> bool:
+        """Its sets go with it."""
+        ...
+
+    async def open_workout(self, user_id: UserId) -> Workout | None:
+        """The newest workout not yet finished."""
+        ...
+
+    async def last_routine_workout(self, user_id: UserId) -> Workout | None:
+        """The newest workout that followed a routine."""
+        ...
+
+    async def list_workouts(
+        self, user_id: UserId, *, start: datetime | None = None, end: datetime | None = None
+    ) -> list[Workout]:
+        """Those that started in ``[start, end)``, newest first."""
+        ...
+
+    async def add_set(self, user_id: UserId, entry: SetEntry) -> None: ...
+    async def get_set(self, user_id: UserId, set_id: UUID) -> SetEntry | None: ...
+    async def update_set(self, user_id: UserId, entry: SetEntry) -> bool:
+        """Change everything but its id, workout and position."""
+        ...
+
+    async def delete_set(self, user_id: UserId, set_id: UUID) -> bool: ...
+    async def sets_of_workouts(
+        self, user_id: UserId, workout_ids: Sequence[UUID]
+    ) -> dict[UUID, list[SetEntry]]:
+        """Each workout's sets in the order logged (an empty list for one with none)."""
+        ...
+
+    async def next_position(self, user_id: UserId, workout_id: UUID) -> int: ...
+    async def last_set(self, user_id: UserId, workout_id: UUID) -> SetEntry | None:
+        """The set with the highest position."""
+        ...
+
+    async def sets_of_exercises(
+        self,
+        user_id: UserId,
+        exercise_ids: Sequence[str],
+        *,
+        before: datetime | None = None,
+        exclude_workout: UUID | None = None,
+    ) -> list[SetEntry]:
+        """Oldest first; ``before`` keeps those done earlier than it."""
+        ...
+
+    async def sets_between(self, user_id: UserId, start: datetime, end: datetime) -> list[SetEntry]:
+        """Sets done in ``[start, end)``, oldest first."""
+        ...
+
+    async def get_training_profile(self, user_id: UserId) -> TrainingProfile | None: ...
+    async def save_training_profile(
+        self, user_id: UserId, profile: TrainingProfile, at: datetime
+    ) -> None:
+        """Insert or replace the user's coach inputs."""
+        ...
+
+    async def add_workout_suggestion(self, suggestion: WorkoutSuggestion) -> None: ...
+    async def get_workout_suggestion(
+        self, user_id: UserId, suggestion_id: UUID, *, since: datetime
+    ) -> WorkoutSuggestion | None:
+        """The user's suggestion, unless it was made before ``since``."""
+        ...
+
+
+class FoodRepository(Protocol):
+    """Food logging: the shared food database and one user's meals. Every meal query filters
+    on ``user_id``."""
+
+    async def get_food(self, food_id: str) -> Food | None: ...
+    async def get_foods(self, ids: Sequence[str]) -> dict[str, Food]: ...
+    async def find_foods(self, text: str, *, limit: int) -> list[Food]:
+        """Foods whose name or an alias contains every word of ``text``, unranked, at most
+        ``limit`` of them (the shortest names first). The caller ranks them."""
+        ...
+
+    async def upsert_foods(self, foods: Sequence[Food]) -> int:
+        """Insert new and update changed foods, never delete; returns rows written."""
+        ...
+
+    async def add_meal(self, entry: MealEntry) -> None: ...
+    async def replace_meal(self, entry: MealEntry) -> bool:
+        """Overwrite the entry's fields and replace all its items."""
+        ...
+
+    async def delete_meal(self, user_id: UserId, meal_id: UUID) -> bool: ...
+    async def get_meal(self, user_id: UserId, meal_id: UUID) -> MealEntry | None: ...
+    async def latest_meal_since(self, user_id: UserId, since: datetime) -> MealEntry | None:
+        """The meal the user logged (``created_at``) most recently, if at or after ``since``."""
+        ...
+
+    async def list_meals(
+        self, user_id: UserId, *, start: datetime, end: datetime, limit: int
+    ) -> list[MealEntry]:
+        """Meals eaten in ``[start, end)``, oldest first."""
+        ...
+
+    async def find_user_food(self, user_id: UserId, key: str) -> UserFood | None:
+        """The user's own dish named ``key`` (a ``dish_key``) or having it as an alias."""
+        ...
+
+    async def get_user_food(self, user_id: UserId, dish_id: UUID) -> UserFood | None: ...
+    async def list_user_foods(self, user_id: UserId) -> list[UserFood]: ...
+    async def save_user_food(self, dish: UserFood) -> None:
+        """Insert the dish, or replace the user's dish of the same name."""
+        ...
+
+    async def delete_user_food(self, user_id: UserId, dish_id: UUID) -> bool: ...
+    async def delete_user_food_named(self, user_id: UserId, key: str) -> None: ...
+    async def add_food_fix_undo(
+        self,
+        user_id: UserId,
+        token: str,
+        snapshot: dict[str, Any],
+        at: datetime,
+        *,
+        since: datetime,
+    ) -> None:
+        """Keep what a correction changed under ``token``, for an Undo button. Also clears this
+        user's entries made before ``since``."""
+        ...
+
+    async def take_food_fix_undo(
+        self, user_id: UserId, token: str, *, since: datetime
+    ) -> dict[str, Any] | None:
+        """Use up an entry made at or after ``since``; None when it is unknown, used or old."""
+        ...
+
+
+class HealthRepository(Protocol):
+    """Health foundation: one user's samples, profile and consent scopes. Every query filters
+    on ``user_id``. The master consent (``users.health_consent_at``) is on ``GymRepository``."""
+
+    async def active_scopes(self, user_id: UserId) -> frozenset[ConsentScope]:
+        """The scopes granted and not withdrawn."""
+        ...
+
+    async def scope_states(
+        self, user_id: UserId
+    ) -> dict[ConsentScope, tuple[datetime, datetime | None]]:
+        """Each scope ever granted: when, and when withdrawn (None while active)."""
+        ...
+
+    async def grant_scope(self, user_id: UserId, scope: ConsentScope, at: datetime) -> None:
+        """Grant it, or grant it again after withdrawing (a scope already active is kept)."""
+        ...
+
+    async def withdraw_scope(self, user_id: UserId, scope: ConsentScope, at: datetime) -> None:
+        """Mark it withdrawn; nothing happens for a scope that isn't active."""
+        ...
+
+    async def get_sample(self, user_id: UserId, sample_id: UUID) -> Sample | None: ...
+    async def find_manual(
+        self, user_id: UserId, kind: SampleKind, start_at: datetime
+    ) -> Sample | None:
+        """The typed or chat entry of this kind at exactly this start."""
+        ...
+
+    async def add_sample(self, sample: Sample) -> None: ...
+    async def upsert_imported(self, sample: Sample) -> Sample:
+        """Insert, or update the value, unit and times of the sample with the same user, source
+        and external id; returns what is stored (keeping the first id and created_at)."""
+        ...
+
+    async def update_sample(self, sample: Sample) -> bool:
+        """Change value, unit and times."""
+        ...
+
+    async def delete_sample(self, user_id: UserId, sample_id: UUID) -> bool: ...
+    async def list_samples(
+        self,
+        user_id: UserId,
+        *,
+        kind: SampleKind | None,
+        start: datetime,
+        end: datetime,
+        limit: int,
+    ) -> list[Sample]:
+        """Those starting in ``[start, end)``, newest first."""
+        ...
+
+    async def latest_sample(
+        self, user_id: UserId, kind: SampleKind, *, until: datetime
+    ) -> Sample | None:
+        """The one with the latest start at or before ``until``."""
+        ...
+
+    async def get_profile(self, user_id: UserId) -> HealthProfile | None: ...
+    async def save_profile(self, profile: HealthProfile) -> None:
+        """Insert or replace the user's one profile."""
+        ...
+
+    async def delete_profile(self, user_id: UserId) -> None: ...
+    async def add_profile_undo(
+        self, user_id: UserId, token: str, previous: HealthProfile | None, at: datetime
+    ) -> None:
+        """Keep the profile as it was (None: there was none) under ``token``, for an Undo
+        button. Also clears this user's entries past the 30 minutes they last."""
+        ...
+
+    async def take_profile_undo(
+        self, user_id: UserId, token: str, *, now: datetime
+    ) -> tuple[bool, HealthProfile | None]:
+        """Use up an entry under 30 minutes old: (True, the profile it was, None for none), or
+        (False, None) when it is unknown, used or too old."""
+        ...
+
+    async def last_safety_event(self, user_id: UserId, kind: str) -> datetime | None:
+        """When a signal of this kind was last recorded."""
+        ...
+
+    async def add_safety_event(self, user_id: UserId, kind: str, at: datetime) -> None:
+        """Record that a signal fired (kind and time only)."""
         ...
 
 
@@ -1230,6 +1512,12 @@ class UnitOfWork(Protocol):
     def statements(self) -> StatementRepository: ...
     @property
     def runs(self) -> RunRepository: ...
+    @property
+    def gym(self) -> GymRepository: ...
+    @property
+    def health(self) -> HealthRepository: ...
+    @property
+    def food(self) -> FoodRepository: ...
     @property
     def investments(self) -> InvestmentRepository: ...
     @property
