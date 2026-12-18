@@ -9,10 +9,16 @@ chain to another table that is. If this fails after you added a table, add it to
 ``nexus.infra.db.user_data``, children before the tables they reference).
 """
 
+import json
 import re
+import zipfile
+from datetime import UTC, datetime
+from typing import Any, cast
+from uuid import UUID
 
 from sqlalchemy import Table
 
+from nexus.application.export import build_export
 from nexus.application.user_data import (
     AREAS,
     NOT_EXPORTED,
@@ -20,6 +26,7 @@ from nexus.application.user_data import (
     exported_tables,
     owned_tables,
 )
+from nexus.domain.ledger import Role, User, UserId
 from nexus.infra.db.tables import CHECKPOINT_TABLES, metadata
 from nexus.infra.db.user_data import (
     CHECKPOINT_THREAD_TABLES,
@@ -152,3 +159,122 @@ def test_secrets_never_leave() -> None:
 
 def test_the_chat_checkpoints_are_removed_with_the_user() -> None:
     assert set(CHECKPOINT_THREAD_TABLES) == CHECKPOINT_TABLES - {"checkpoint_migrations"}
+
+
+async def test_stage_export_area_includes_only_users_screens_and_events() -> None:
+    stage_area = next(a for a in AREAS if a.file == "stage.json")
+    assert stage_area.tables == ("stage_screens", "stage_events")
+    assert "stage_screens" not in NOT_EXPORTED
+    assert "stage_events" not in NOT_EXPORTED
+    assert ERASE_ORDER.index("stage_events") < ERASE_ORDER.index("stage_screens")
+
+    me = UserId(UUID("11111111-1111-1111-1111-111111111111"))
+    other = UserId(UUID("22222222-2222-2222-2222-222222222222"))
+    now = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
+
+    by_table: dict[str, list[dict[str, Any]]] = {
+        "stage_screens": [
+            {
+                "id": "scr_mine",
+                "user_id": me,
+                "template": "visual_moodboard",
+                "title": "Kyoto in March",
+                "glasses_chip": "4 areas",
+                "crumb": "Moodboard",
+                "anchors": [],
+                "payload": {"layout": "2x2", "items": []},
+                "is_active": True,
+                "pinned": True,
+                "created_at": now,
+                "updated_at": now,
+            },
+            {
+                "id": "scr_other",
+                "user_id": other,
+                "template": "deep_dive_reader",
+                "title": "Someone else's screen",
+                "glasses_chip": "Other",
+                "crumb": "Other",
+                "anchors": [],
+                "payload": {},
+                "is_active": False,
+                "pinned": False,
+                "created_at": now,
+                "updated_at": now,
+            },
+        ],
+        "stage_events": [
+            {
+                "id": 7,
+                "user_id": me,
+                "screen_id": "scr_mine",
+                "event": "glanced",
+                "dwell_ms": 420,
+                "created_at": now,
+            },
+            {
+                "id": 8,
+                "user_id": other,
+                "screen_id": "scr_other",
+                "event": "opened",
+                "dwell_ms": None,
+                "created_at": now,
+            },
+        ],
+    }
+
+    class FakeUserData:
+        async def rows(self, user_id: UserId, table: str) -> list[dict[str, Any]]:
+            assert user_id == me
+            return list(by_table.get(table, []))
+
+    class FakeUow:
+        user_data = FakeUserData()
+
+        async def __aenter__(self) -> "FakeUow":
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+    user = User(
+        id=me,
+        telegram_user_id=101,
+        telegram_chat_id=None,
+        timezone="UTC",
+        home_currency="SGD",
+        role=Role.MEMBER,
+        created_at=now,
+    )
+    archive = await build_export(lambda: cast(Any, FakeUow()), None, user, ledger_csv="", now=now)
+    try:
+        with zipfile.ZipFile(archive, "r") as zf:
+            assert "stage.json" in zf.namelist()
+            assert "stage.json" in zf.read("README.txt").decode()
+            exported = json.loads(zf.read("stage.json"))
+    finally:
+        archive.close()
+
+    assert exported == {
+        "stage_screens": [
+            {
+                "screen_id": "scr_mine",
+                "template": "visual_moodboard",
+                "kind": "travel.areas",
+                "title": "Kyoto in March",
+                "crumb": "Moodboard",
+                "pinned": True,
+                "created_at": now.isoformat(),
+                "payload": {"layout": "2x2", "items": []},
+            }
+        ],
+        "stage_events": [
+            {
+                "id": 7,
+                "screen_id": "scr_mine",
+                "kind": "glanced",
+                "dwell_ms": 420,
+                "created_at": now.isoformat(),
+            }
+        ],
+    }

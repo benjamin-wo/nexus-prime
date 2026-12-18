@@ -14,7 +14,7 @@ const TITLES: Record<Session, string> = {
   previous: "Last session",
 };
 
-/** What the "Why did it move?" button says when it fails: a minute's wait for the rate limit, the
+/** What the "Why?" button says when it fails: a minute's wait for the rate limit, the
  * server's own short reason when the stock isn't one the user follows or the feature isn't set up,
  * else a plain line. */
 export function whyError(error: unknown): string {
@@ -53,6 +53,23 @@ function MoverRow({ mover }: { mover: Mover }) {
         </Link>
         <span className={`mover-percent ${direction(mover.day_percent)}`}>{formatPercent(mover.day_percent)}</span>
         <span className="mover-price caption">USD {mover.price}</span>
+        {state.status !== "answered" && (
+          <Button
+            variant="text"
+            size="sm"
+            className="mover-ask"
+            disabled={state.status === "asking"}
+            onClick={() => void ask()}
+          >
+            {state.status === "asking" ? (
+              "Reading…"
+            ) : (
+              <>
+                Why?<span className="sr-only"> did {mover.symbol} move</span>
+              </>
+            )}
+          </Button>
+        )}
       </div>
       {mover.headline && (
         <p className="mover-headline">
@@ -65,33 +82,16 @@ function MoverRow({ mover }: { mover: Mover }) {
           )}
         </p>
       )}
-      {state.status === "answered" ? (
+      {state.status === "answered" && (
         <div className="mover-why" role="status">
           <p>{state.text}</p>
           <span className="caption">From today's headlines</span>
         </div>
-      ) : (
-        <div className="mover-ask">
-          <Button
-            variant="text"
-            size="sm"
-            disabled={state.status === "asking"}
-            onClick={() => void ask()}
-          >
-            {state.status === "asking" ? (
-              "Reading the headlines…"
-            ) : (
-              <>
-                Why did it move?<span className="sr-only"> {mover.symbol}</span>
-              </>
-            )}
-          </Button>
-          {state.status === "failed" && (
-            <span className="caption error-text" role="alert">
-              {state.message}
-            </span>
-          )}
-        </div>
+      )}
+      {state.status === "failed" && (
+        <span className="caption error-text" role="alert">
+          {state.message}
+        </span>
       )}
     </li>
   );

@@ -10,6 +10,11 @@ budget first (``application.serp_budget``) and makes none once the budget is use
 SerpApi takes its key only as a query parameter, so request URLs are never logged (httpx
 logs at WARNING) and errors name only the exception type. Each search links to the Google
 page with the live prices; nothing is booked.
+
+SerpApi answers a search that found nothing with HTTP 200 and an ``error`` ("Google Flights
+Calendar hasn't returned any results for this query."). That is not a failure: the chat's
+price lookups read it as an empty answer; the Travel researcher still treats it as a search
+that failed.
 """
 
 import logging
@@ -85,6 +90,16 @@ def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def is_no_results(error: Any) -> bool:
+    """Whether SerpApi's ``error`` only says the search found nothing ("... hasn't returned
+    any results for this query", "Empty results for ..."), as against a real failure (a bad
+    key, an allowance used up)."""
+    if not isinstance(error, str):
+        return False
+    text = error.replace("\u2019", "'").strip().lower()
+    return "hasn't returned any results" in text or text.startswith("empty results")
+
+
 def _page(data: dict[str, Any], name: str) -> str | None:
     """A page SerpApi says the search is on, if it is a public https address."""
     return safe_url(_dict(data.get("search_metadata")).get(name))
@@ -99,7 +114,12 @@ class SerpApiClient:
         self._key = api_key
         self._budget = budget
 
-    async def get(self, params: dict[str, str], spend: Spend) -> dict[str, Any]:
+    async def get(
+        self, params: dict[str, str], spend: Spend, *, empty_ok: bool = False
+    ) -> dict[str, Any]:
+        """The answer as a dict. A search that found nothing raises ``WebSearchError``,
+        unless ``empty_ok``: then it is an empty answer (``{}``), which the parsers read as
+        no results. Any other error always raises."""
         await self._budget.reserve(spend)
         try:
             response = await self._http.get(
@@ -113,8 +133,14 @@ class SerpApiClient:
             data = response.json()
         except ValueError as exc:
             raise WebSearchError("unexpected response") from exc
-        if not isinstance(data, dict) or data.get("error"):
-            raise WebSearchError("no results")
+        if not isinstance(data, dict):
+            raise WebSearchError("unexpected response")
+        error = data.get("error")
+        if error:
+            if empty_ok and is_no_results(error):
+                return {}
+            # SerpApi's own words are left out: they can quote the request.
+            raise WebSearchError("no results" if is_no_results(error) else "search refused")
         return data
 
 
@@ -455,18 +481,18 @@ class SerpApiPrices:
         self._now = now
 
     async def flights(self, q: FlightQuery, spend: Spend) -> FlightFares:
-        data = await self._client.get(flights_params(q), spend)
+        data = await self._client.get(flights_params(q), spend, empty_ok=True)
         return parse_flights(data, q, self._now())
 
     async def calendar(self, q: CalendarQuery, spend: Spend) -> FareCalendar:
-        data = await self._client.get(calendar_params(q), spend)
+        data = await self._client.get(calendar_params(q), spend, empty_ok=True)
         return parse_calendar(data, q, self._now())
 
     async def products(self, q: ProductQuery, spend: Spend) -> ProductPrices:
-        data = await self._client.get(shopping_params(q), spend)
+        data = await self._client.get(shopping_params(q), spend, empty_ok=True)
         return parse_shopping(data, q, self._now())
 
     async def status(self, q: StatusQuery, spend: Spend) -> FlightStatus:
-        data = await self._client.get(status_params(q), spend)
+        data = await self._client.get(status_params(q), spend, empty_ok=True)
         today = spend.day or self._now().date()
         return parse_status(data, q, today, self._now())

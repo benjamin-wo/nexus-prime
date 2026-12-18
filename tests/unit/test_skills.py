@@ -13,6 +13,30 @@ def test_bundled_skills_load_and_name_real_tools() -> None:
     library.validate_tools(set(tools))
     assert "- expenses:" in library.index()
     assert "## Splitting" in library.body("expenses")
+    gym = library.tools()["gym"]
+    assert {"log_sets", "finish_workout", "undo_last_set", "last_time"} <= set(gym)
+    assert "Finance expense" in library.body("gym") and "qualified professional" in library.body(
+        "gym"
+    )
+    assert set(library.tools()["nutrition"]) == {
+        "log_food",
+        "correct_food",
+        "undo_last_meal",
+        "food_today",
+        "energy_estimate",
+        "log_weight",
+        "update_health_profile",
+    }
+    nutrition = library.body("nutrition")
+    assert (
+        "Finance" in nutrition
+        and "log_expense" in nutrition
+        and "est_kcal" in nutrition
+        and "undo_last_meal" in nutrition
+    )
+    assert "update_health_profile" in nutrition and "log_weight" in nutrition
+    assert {"log_weight", "update_health_profile"} <= set(gym)
+    assert "Jarvis" not in nutrition and "Jarvis" not in library.body("gym")
     with pytest.raises(NotFound):
         library.body("nope")
 

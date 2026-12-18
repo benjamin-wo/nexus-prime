@@ -7,7 +7,7 @@ and prices change. Nothing here books or buys anything.
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -26,6 +26,10 @@ MAX_DAYS_AHEAD = 330
 # The calendar is asked for a window this long at most.
 MAX_CALENDAR_DAYS = 62
 MAX_TRIP_DAYS = 60
+# A return trip is priced as this long when the user gives no length and doesn't say one way.
+DEFAULT_TRIP_DAYS = 14
+# When Google's calendar has no days, this many dates across the window are priced instead.
+SAMPLE_DATES = 3
 FARES_SHOWN = 3
 OFFERS_SHOWN = 5
 CALENDAR_SHOWN = 5
@@ -123,6 +127,20 @@ class FareCalendar:
 
 
 @dataclass(frozen=True, slots=True)
+class SampledFares:
+    """A window priced on a few dates, when Google's calendar had none for it. Not the
+    cheapest day: only the dates that were looked at."""
+
+    query: CalendarQuery  # the window, and the trip length used
+    fares: list[FlightFares]  # the dates that had flights, in date order
+    trip_days: int | None  # the return trip's length used; None: one way
+    assumed: bool  # the length was not the user's: a return of DEFAULT_TRIP_DAYS
+    cut_short: bool  # the allowance ran out before every date was priced
+    failed: int  # dates whose lookup failed
+    checked_at: datetime  # the oldest of the fares' check times (now when there are none)
+
+
+@dataclass(frozen=True, slots=True)
 class ProductOffer:
     title: str
     price: Decimal
@@ -206,6 +224,20 @@ def cheapest_options(options: list[FlightOption]) -> list[FlightOption]:
 def cheapest_days(calendar: FareCalendar) -> list[FareDay]:
     """The days with the lowest prices, cheapest first (earlier first among equals)."""
     return sorted(calendar.days, key=lambda d: (d.price, d.outbound))[:CALENDAR_SHOWN]
+
+
+def sample_dates(start: date, end: date, count: int = SAMPLE_DATES) -> list[date]:
+    """Dates spread across a window, each in the middle of its share of it: for 1 to 31 May
+    the 5th, 16th and 26th. A window of ``count`` days or fewer gives every day."""
+    length = (end - start).days + 1
+    if length <= 0:
+        return []
+    if length <= count:
+        return [start + timedelta(days=n) for n in range(length)]
+    offsets = {
+        min(max(((2 * i + 1) * length - count) // (2 * count), 0), length - 1) for i in range(count)
+    }
+    return [start + timedelta(days=n) for n in sorted(offsets)]
 
 
 _CURRENCY_SYMBOLS: tuple[tuple[str, str], ...] = (

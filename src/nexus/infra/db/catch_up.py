@@ -57,6 +57,8 @@ SOURCE_URL_ENV = "CATCH_UP_SOURCE_URL"
 # Tables this never touches, with the reason. Everything else in `public` is merged.
 EXCLUDED_TABLES: dict[str, str] = {
     "alembic_version": "schema bookkeeping, owned by Alembic on each side",
+    "stage_screens": "unreleased Stage demo (migration 0087): throwaway demo screens",
+    "stage_events": "unreleased Stage demo (migration 0087): throwaway demo telemetry",
     "checkpoints": "LangGraph checkpoint (migration 0003): chat-thread scratch state",
     "checkpoint_blobs": "LangGraph checkpoint (migration 0003): chat-thread scratch state",
     "checkpoint_writes": "LangGraph checkpoint (migration 0003): chat-thread scratch state",
@@ -81,6 +83,7 @@ EXCLUDED_TABLES: dict[str, str] = {
     "web_sessions": "login sessions: the new server issues its own, never revive old ones",
     "login_links": "one-time login links: never revive old ones",
     "exercises": "the shared exercise catalogue, reloaded from catalogue.json at startup",
+    "foods": "the shared food database, reloaded from infra/foods/*.json at startup",
 }
 
 # The timestamp columns that say "this row was written or changed", per merged table. A row's
@@ -134,14 +137,23 @@ CHANGE_COLUMNS: dict[str, tuple[str, ...]] = {
     "trip_paid_by_others": ("created_at", "settled_at"),
     "trip_reminders": ("sent_at",),
     "trip_shares": ("created_at",),
+    "user_features": ("set_at",),
     "user_identities": ("created_at",),
     "routines": ("created_at", "updated_at"),
     "training_plans": ("updated_at",),
+    "training_profiles": ("updated_at",),
     "workouts": ("started_at", "finished_at"),
+    "workout_suggestions": ("created_at",),
     "workout_sets": ("done_at",),
     "health_samples": ("created_at",),
     "health_profiles": ("updated_at",),
+    "profile_undo": ("created_at",),
     "health_consents": ("granted_at", "withdrawn_at"),
+    "health_safety_events": ("created_at",),
+    "meal_entries": ("created_at", "updated_at"),
+    "meal_items": (),
+    "user_foods": ("created_at", "updated_at"),
+    "food_fix_undo": ("created_at",),
     "trips": ("created_at", "updated_at", "photo_tried_at", "activity_digest_at"),
     "users": ("created_at", "web_access_granted_at", "setup_dismissed_at", "timezone_set_at"),
     "voice_settings": ("updated_at",),

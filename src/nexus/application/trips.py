@@ -18,7 +18,7 @@ from enum import StrEnum
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from nexus.application import cashflow, fx
+from nexus.application import cashflow, fx, stop_places
 from nexus.application.destination_photos import queue_photo
 from nexus.application.fx import RateSource
 from nexus.application.ports import UnitOfWork
@@ -117,9 +117,7 @@ def _build(
         updated_at=now,
         notes=clean_notes(draft.notes),
         # Labels on days the trip no longer has are dropped.
-        day_labels={
-            d: label for d, label in (day_labels or {}).items() if draft.start <= d <= draft.end
-        },
+        day_labels={d: v for d, v in (day_labels or {}).items() if draft.start <= d <= draft.end},
     )
 
 
@@ -202,8 +200,9 @@ async def set_stops(
         current = await uow.trips.get_trip(user.id, trip_id)
         if current is None:
             raise NotFound("no trip with that id")
-        trip = replace(current, stops=clean_stops(current, stops), updated_at=now)
+        trip = replace(current, stops=clean_stops(current, stops, current.stops), updated_at=now)
         await uow.trips.update_trip(trip, user.home_currency)
+        await stop_places.queue_stop_places(uow, now, trip.stops)
         await uow.commit()
     return trip
 

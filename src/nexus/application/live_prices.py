@@ -11,8 +11,12 @@ Where a lookup is made, the allowance is counted before the search (so the month
 the user's ten a day hold under any number of searches at once) and a used-up allowance
 raises ``SearchesPaused``: no search is made, and the chat tool tells the model when
 live prices are back.
+
+When Google's calendar has no prices for a window, ``sample_fares`` prices a few dates across
+it with the ordinary flights lookup instead (each kept and counted like any other).
 """
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -24,9 +28,11 @@ from typing import Any, Protocol
 from pydantic import TypeAdapter, ValidationError
 
 from nexus.application.ports import UnitOfWork
-from nexus.application.serp_budget import Spend
+from nexus.application.serp_budget import SearchesPaused, Spend
+from nexus.application.web_search import WebSearchError
 from nexus.domain.ledger import UserId
 from nexus.domain.live_prices import (
+    MAX_DAYS_AHEAD,
     CalendarQuery,
     FareCalendar,
     FlightFares,
@@ -34,7 +40,9 @@ from nexus.domain.live_prices import (
     FlightStatus,
     ProductPrices,
     ProductQuery,
+    SampledFares,
     StatusQuery,
+    sample_dates,
 )
 
 log = logging.getLogger(__name__)
@@ -142,3 +150,66 @@ class LivePrices:
         found = await self._source.status(q, Spend(user, today))
         await self._keep("status", q, found, FlightStatus, KEEP_STATUS_FOR)
         return found
+
+
+async def sample_fares(
+    prices: PriceLooker,
+    user: UserId,
+    window: CalendarQuery,
+    today: date,
+    now: datetime,
+    *,
+    assumed: bool = False,
+) -> SampledFares:
+    """Price a few dates across a window with the flights lookup (so the six-hour keep and
+    the allowance apply to each): at most ``SAMPLE_DATES`` searches, on top of the calendar's
+    own. A date whose return would be beyond what Google sells is skipped, without a search.
+
+    One that fails is passed over. If the allowance runs out partway the dates already
+    priced are returned, marked cut short; if it ran out before any was, ``SearchesPaused``
+    is raised for the tool to say so. If every lookup failed, so is the last error."""
+    horizon = today + timedelta(days=MAX_DAYS_AHEAD)
+    queries: list[FlightQuery] = []
+    for day in sample_dates(window.start, window.end):
+        back = day + timedelta(days=window.trip_days) if window.trip_days else None
+        if back is not None and back > horizon:
+            continue
+        queries.append(
+            FlightQuery(
+                window.origin,
+                window.destination,
+                day,
+                back,
+                window.adults,
+                window.cabin,
+                window.currency,
+            )
+        )
+    done = await asyncio.gather(
+        *(prices.flights(user, q, today) for q in queries), return_exceptions=True
+    )
+    found: list[FlightFares] = []
+    paused: SearchesPaused | None = None
+    errors: list[WebSearchError] = []
+    for outcome in done:
+        if isinstance(outcome, SearchesPaused):
+            paused = paused or outcome
+        elif isinstance(outcome, WebSearchError):
+            errors.append(outcome)
+        elif isinstance(outcome, BaseException):
+            raise outcome
+        elif outcome.options:
+            found.append(outcome)
+    if not found and paused is not None:
+        raise paused
+    if not found and queries and len(errors) == len(queries):
+        raise errors[-1]
+    return SampledFares(
+        query=window,
+        fares=found,
+        trip_days=window.trip_days,
+        assumed=assumed,
+        cut_short=paused is not None,
+        failed=len(errors),
+        checked_at=min((f.checked_at for f in found), default=now),
+    )

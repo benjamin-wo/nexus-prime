@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nexus.agent.receipts import ReceiptDraft
 from nexus.agent.service import UNDO, Button, Reply
+from nexus.application import email as email_cases
 from nexus.application import salary as salary_cases
 from nexus.application import voice as voice_cases
 from nexus.application.ports import LedgerQuery
@@ -28,16 +30,19 @@ from nexus.main import Overrides, create_app
 from nexus.settings import Settings
 from tests.fakes import (
     NOW,
+    FakeMailbox,
     FakeRates,
     FakeReceipts,
     FakeTelegram,
     ScriptedModel,
     call,
+    fake_email,
     models,
     say,
     scripted,
 )
 from tests.integration.conftest import UowFactory
+from tests.integration.test_email import connect, sweep
 
 pytestmark = pytest.mark.integration
 
@@ -290,6 +295,96 @@ async def test_other_buttons_stay_and_a_pressed_one_cancels_the_expiry(
     assert (OWNER, message_id) in bot.telegram.cleared
     # The one still queued is the first message's; the pressed message's is gone.
     assert [j.dedupe_key for j in await undo_jobs(engine)] == [job.dedupe_key]
+
+
+async def receipt_questions(bot: Bot, uow: UowFactory, count: int = 1) -> list[str]:
+    """Receipts from email waiting for the owner's answer: their ids."""
+    await bot.post(bot.text("/start"))
+    owner = await find_telegram_user(uow(), OWNER)
+    assert owner is not None
+    mailbox = FakeMailbox(
+        {
+            f"m{n}": fake_email(f"m{n}", "Receipt", f"Merchant: Shop {n}\nTotal: {n}.50")
+            for n in range(1, count + 1)
+        }
+    )
+    connection = await connect(uow, owner, mailbox)
+    await sweep(uow, owner, mailbox, connection, at=NOW + timedelta(minutes=1))
+    overview = await email_cases.overview(uow(), owner.id, now=NOW)
+    bot.telegram.sent.clear()
+    return [str(e.id) for e in sorted(overview.emails, key=lambda e: e.provider_message_id)]
+
+
+def answer(bot: Bot, data: str, text: str, message_id: int = 77) -> dict[str, Any]:
+    """A press on a receipt question, whose words Telegram sends along."""
+    update = bot.press(data, message_id=message_id)
+    update["callback_query"]["message"]["text"] = text
+    return update
+
+
+async def test_logging_a_receipt_turns_its_question_into_the_result(
+    bot: Bot, uow: UowFactory, engine: AsyncEngine
+) -> None:
+    [first] = await receipt_questions(bot, uow)
+    await bot.post(answer(bot, f"email:log:{first}", "📧 From your email. Log it?"))
+    [(chat_id, message_id, text, buttons)] = bot.telegram.texts
+    assert (chat_id, message_id) == (OWNER, 77)
+    assert text.startswith("✅ ") and "1.50" in text and "Shop 1" in text
+    assert buttons == [[UNDO]]
+    assert bot.telegram.sent == [] and bot.telegram.deleted == []
+    # Undo comes off this message after a few minutes, as it does off a new one.
+    [job] = await undo_jobs(engine)
+    assert (job.payload["message_id"], job.payload["keep"]) == (77, [])
+
+    # A second tap says so in a message of its own: the result keeps its words and its Undo.
+    await bot.post(answer(bot, f"email:log:{first}", "📧 From your email. Log it?"))
+    assert [s.text for s in bot.telegram.sent] == ["That email is already logged."]
+    assert len(bot.telegram.texts) == 1
+
+
+async def test_a_question_without_emoji_gets_none_in_its_result(bot: Bot, uow: UowFactory) -> None:
+    [first] = await receipt_questions(bot, uow)
+    await bot.post(answer(bot, f"email:log:{first}", "Email: 1.50 SGD. Log it?"))
+    assert "✅" not in bot.telegram.texts[0][2]
+
+
+async def test_skipping_a_receipt_takes_its_question_away(bot: Bot, uow: UowFactory) -> None:
+    first, second = await receipt_questions(bot, uow, 2)
+    await bot.post(answer(bot, f"email:skip:{first}", "📧 Log it?", message_id=81))
+    assert bot.telegram.deleted == [(OWNER, 81)]
+    assert bot.telegram.sent == [] and bot.telegram.texts == []
+
+    # Telegram won't delete one over 48 hours old: it says it was skipped instead.
+    bot.telegram.too_old_to_delete = True
+    await bot.post(answer(bot, f"email:skip:{second}", "📧 Log it?", message_id=82))
+    assert bot.telegram.texts == [(OWNER, 82, "Skipped. Nothing was logged.", [])]
+    assert bot.telegram.sent == []
+
+
+async def test_an_answer_telegram_wont_put_in_place_is_sent(bot: Bot, uow: UowFactory) -> None:
+    first, second = await receipt_questions(bot, uow, 2)
+    bot.telegram.stale_presses = True
+    await bot.post(answer(bot, f"email:log:{first}", "📧 Log it?"))
+    await bot.post(answer(bot, f"email:skip:{second}", "📧 Log it?"))
+    logged, skipped = bot.telegram.sent
+    assert "Shop 1" in logged.text and logged.buttons == [[UNDO]]
+    assert (skipped.text, skipped.buttons) == ("Skipped. Nothing was logged.", None)
+
+
+async def test_a_reply_with_views_gets_one_open_in_nexus_link_button_and_no_card(
+    bot: Bot,
+) -> None:
+    from nexus.agent.views import ViewKind, ViewRef
+
+    seen = ViewRef(ViewKind.BUDGETS, "finance.budgets", {"month": "2026-09"}, True, "Budgets", {})
+    settings = bot.runtime.settings.model_copy(update={"web_origin": "https://nexus.test"})
+    runtime = replace(bot.runtime, settings=settings)  # the same bot, the web origin known
+    await webhook._send(runtime, OWNER, [Reply("Your budgets.", views=(seen,))])
+    sent = bot.telegram.sent[-1]
+    assert sent.text == "Your budgets."  # the text stands alone
+    assert sent.buttons == [[Button("Open in Nexus", "url:https://nexus.test/accounting/budgets")]]
+    await webhook._send(runtime, OWNER, [Reply("Hi.")])
+    assert bot.telegram.sent[-1].buttons is None
 
 
 async def test_typing_is_shown_again_until_the_reply_and_never_stops_it(

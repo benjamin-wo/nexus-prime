@@ -14,6 +14,7 @@ from nexus.domain.live_prices import (
     FlightOption,
     FlightStatus,
     ProductPrices,
+    SampledFares,
     StatusLeg,
     cheapest_days,
     duration,
@@ -127,7 +128,15 @@ def fares_text(f: FlightFares, tz: tzinfo) -> str:
     return "\n".join(lines)
 
 
-def calendar_text(c: FareCalendar, tz: tzinfo) -> str:
+def _assumed(days: int | None) -> str:
+    return (
+        f"The user gave no trip length and didn't say one way, so these are {days}-day return "
+        f"trips: say plainly that you assumed a {days}-day return, and offer one way or "
+        "another length."
+    )
+
+
+def calendar_text(c: FareCalendar, tz: tzinfo, *, assumed: bool = False) -> str:
     q = c.query
     trip = f"return trips of {q.trip_days} days" if q.trip_days else "one way"
     head = (
@@ -153,7 +162,86 @@ def calendar_text(c: FareCalendar, tz: tzinfo) -> str:
         "These are the calendar's estimates, and the fare on the day can differ: for the "
         "options on one day, call flight_prices for that date."
     )
+    if assumed:
+        lines.append(_assumed(q.trip_days))
     lines.append(_CLOSING.format(checked=when_checked(c.checked_at, tz), source="Google Flights"))
+    return "\n".join(lines)
+
+
+def _sample_line(f: FlightFares) -> str:
+    q = f.query
+    when = _day(q.outbound) + (f", back {_day(q.back)}" if q.back else "")
+    if not f.options:
+        return f"- {when}: no flights shown"
+    cheapest = f.options[0]
+    line = (
+        f"- {when}: cheapest {money(cheapest.price, q.currency)}, {cheapest.airline}, "
+        f"{_stops(cheapest)}, {duration(cheapest.minutes)}"
+    )
+    nonstop = next((o for o in f.options if o.stops == 0), None)
+    if nonstop is not None and nonstop is not cheapest:
+        line += (
+            f"; cheapest nonstop {money(nonstop.price, q.currency)}, {nonstop.airline}, "
+            f"{duration(nonstop.minutes)}"
+        )
+    return line
+
+
+def sampled_text(s: SampledFares, tz: tzinfo) -> str:
+    """A window priced on a few dates because Google's calendar had no prices for it."""
+    q = s.query
+    trip = f"return trips of {s.trip_days} days" if s.trip_days else "one way"
+    head = (
+        f"Fares from Google Flights on sample dates, {q.origin} to {q.destination}, leaving "
+        f"{_day(q.start)} to {_day(q.end)}, {trip}, {_CABIN[q.cabin]}, {_adults(q.adults)}; "
+        f"prices in {q.currency}, checked {when_checked(s.checked_at, tz)}. Google's cheapest-days "
+        "calendar had no prices for this window, so a few dates in it were priced one by one:"
+    )
+    lines = [head]
+    notes: list[str] = []
+    if s.cut_short:
+        notes.append(
+            "The lookup allowance ran out before every date was priced: say so, and that "
+            "there are fewer dates than planned."
+        )
+    if s.failed:
+        notes.append(f"{s.failed} date(s) couldn't be looked up just now; say so.")
+    if not s.fares:
+        lines.append(
+            "Google Flights showed no flights on the dates tried. Say so plainly, and suggest "
+            "other dates, a different trip length or nearby airports; don't guess a fare."
+        )
+        lines.extend(notes)
+        return "\n".join(lines)
+    lines.extend(_sample_line(f) for f in s.fares)
+    prices = [f.options[0].price for f in s.fares]
+    if len(prices) > 1:
+        lines.append(
+            f"Across these dates the cheapest fare runs from {money(min(prices), q.currency)} "
+            f"to {money(max(prices), q.currency)}."
+        )
+    lows = [f.insight.typical_low for f in s.fares if f.insight and f.insight.typical_low]
+    highs = [f.insight.typical_high for f in s.fares if f.insight and f.insight.typical_high]
+    if lows and highs:
+        lines.append(
+            f"Google says typical prices for this route run {money(min(lows), q.currency)} "
+            f"to {money(max(highs), q.currency)}."
+        )
+    if s.trip_days:
+        lines.append(
+            "Airlines and durations are for the outbound flight; each price is for the whole "
+            "return trip."
+        )
+    count = len(s.fares)
+    lines.append(
+        f"These are {count} sample date{'s' if count > 1 else ''} across the window, NOT the "
+        "cheapest day in it: another day can be cheaper or dearer. Never call one of them the "
+        "cheapest day or month. To price another date, call flight_prices for it."
+    )
+    if s.assumed:
+        lines.append(_assumed(s.trip_days))
+    lines.extend(notes)
+    lines.append(_CLOSING.format(checked=when_checked(s.checked_at, tz), source="Google Flights"))
     return "\n".join(lines)
 
 

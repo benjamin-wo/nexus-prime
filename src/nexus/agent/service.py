@@ -4,11 +4,11 @@ import asyncio
 import functools
 import logging
 import time as clock
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -17,15 +17,18 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
-from nexus.agent import kernel, progress
+from nexus.agent import kernel, meal_photo, progress
+from nexus.agent.card_privacy import _hidden, _hidden_caption, _hidden_look
+from nexus.agent.entry_undo import entry_logged, needs_shared_undo
 from nexus.agent.graph import (
     BUTTONS,
     IMAGE,
+    MEAL,
     MENU_ADDED,
     RECEIPT,
     REF,
     SENT_AT,
-    WROTE,
+    own_words,
     strip_ids,
     thread_id,
 )
@@ -38,20 +41,29 @@ from nexus.agent.image_look import (
     ImageLook,
     ImageLooker,
     Route,
+    meal_caption,
     route,
 )
-from nexus.agent.ops_timing import TurnTimer
-from nexus.agent.progress import StepSink
+from nexus.agent.links import app_link
+from nexus.agent.meal_reader import MealReader
+from nexus.agent.ops_timing import SLOW_TURN_SECONDS, TurnTimer, record_turn
+from nexus.agent.progress import StepSink, ViewSink
 from nexus.agent.receipts import ReceiptDraft, ReceiptReader, ReceiptTextReader, caption_date
-from nexus.agent.tools import UowFactory
+from nexus.agent.tools import HEALTH_OFF, UowFactory
 from nexus.agent.trip_reader import TripReader, drafts
+from nexus.agent.views import ViewRef
 from nexus.application import bills as bill_cases
 from nexus.application import bookings as booking_cases
 from nexus.application import category_rules as rule_cases
-from nexus.application import costs, found_cards, ops
+from nexus.application import coach as coach_cases
+from nexus.application import costs, food_entry, found_cards, health_menu
 from nexus.application import departments as department_cases
 from nexus.application import email as email_cases
+from nexus.application import gym as gym_cases
+from nexus.application import health as health_cases
+from nexus.application import health_consent as health_consent_cases
 from nexus.application import investments as investment_cases
+from nexus.application import nutrition as nutrition_cases
 from nexus.application import plans as plan_cases
 from nexus.application import receipts as receipt_cases
 from nexus.application import salary as salary_cases
@@ -62,6 +74,7 @@ from nexus.application import transactions as tx_cases
 from nexus.application import travel_research as research_cases
 from nexus.application import trip_access as access_cases
 from nexus.application import undo as undo_cases
+from nexus.application import user_foods as user_foods_cases
 from nexus.application import voice as voice_cases
 from nexus.application.acting import as_actor
 from nexus.application.categories import list_categories
@@ -72,22 +85,20 @@ from nexus.application.people import known_people
 from nexus.application.ports import ReceiptStore, SpeechError, SpeechToText
 from nexus.application.users import get_user
 from nexus.domain.chat import CHAT_KEEP, ChatLine, Speaker, channel_of, clip
+from nexus.domain.coach import workout_title
 from nexus.domain.departments import RunStatus
-from nexus.domain.errors import DuplicateSource, InvalidInput, NexusError, NotFound
+from nexus.domain.errors import Conflict, DuplicateSource, InvalidInput, NexusError, NotFound
 from nexus.domain.investments import Position, clean_quantity, clean_symbol
 from nexus.domain.ledger import Direction, MenuSection, Transaction, UserId
 from nexus.domain.money import Money
 from nexus.domain.phrases import Phrase, phrase
 from nexus.domain.places import quoted
-from nexus.domain.private import hide_card_numbers
 from nexus.domain.source_links import merge as merge_sources
 from nexus.domain.transcript import HEARD_MARK, heard_line, tidy_transcript
 from nexus.infra.llm.factory import text_of
 from nexus.infra.pdf.text import PasswordNeeded, pdf_lines
 
 log = logging.getLogger(__name__)
-# A turn slower than this is logged as a warning, with what it did (never what was said).
-SLOW_TURN_SECONDS = 15.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +121,11 @@ class Picture:
 class Reply:
     text: str
     buttons: list[list[Button]] = field(default_factory=list)
+    # The views the turn put on screen (ADR 0005), on the last reply of the turn; empty
+    # unless views are switched on.
+    views: tuple[ViewRef, ...] = ()
+    # Set when a press answered its question: Telegram puts this over it, or takes it away.
+    answered: Literal["replace", "remove"] | None = None
 
 
 UNDO = Button("Undo", "act:undo")
@@ -180,30 +196,6 @@ def in_voice[F: Callable[..., Awaitable[Any]]](method: F) -> F:
     return cast(F, wrapper)
 
 
-def _hidden(text: str) -> tuple[str, bool]:
-    """What the user sent with any card number cut down to its last four, and whether one
-    was. Every way words reach the agent (typed, spoken, a caption, text read from an image
-    or PDF) passes through here before they are shown to a model or kept anywhere."""
-    hidden = hide_card_numbers(text)
-    return hidden, hidden != text
-
-
-def _hidden_caption(caption: str | None) -> tuple[str | None, bool]:
-    if not caption:
-        return caption, False
-    return _hidden(caption)
-
-
-def _hidden_look(look: ImageLook | None) -> ImageLook | None:
-    """The look at an image with any card number in what it read cut down to its last
-    four; the very same look when there is none."""
-    if look is None:
-        return None
-    text, hid_text = _hidden(look.text)
-    summary, hid_summary = _hidden(look.summary)
-    return replace(look, summary=summary, text=text) if hid_text or hid_summary else look
-
-
 def _noted(replies: list[Reply], hid: bool) -> list[Reply]:
     """``replies`` with the card note ending the last one, once, when a card number was
     hidden. The rest of the reply, and its buttons, are as they were."""
@@ -222,6 +214,11 @@ MENU_NOTES = {
     MenuSection.TRAVEL: "I've added Travel to your menu.",
     MenuSection.HEALTH: "I've added Health to your menu.",
 }
+
+
+def _with_views(replies: list[Reply], shown: tuple[ViewRef, ...]) -> list[Reply]:
+    """``replies`` with the turn's views on the last one."""
+    return [*replies[:-1], replace(replies[-1], views=shown)] if shown else replies
 
 
 def _menu_added(new: list[BaseMessage]) -> list[str]:
@@ -255,29 +252,6 @@ def _log_turn(seconds: float, new: list[BaseMessage], timer: TurnTimer) -> None:
         timer.tools_ms / 1000,
         len(replies),
         ", ".join(tools) or "none",
-    )
-
-
-def _record_turn(
-    seconds: float, new: list[BaseMessage], timer: TurnTimer, error: str | None = None
-) -> None:
-    """The turn as an ops event: its time split into the model's and the rest (tools,
-    database, prompt building), the tools by name, and whether the fallback answered."""
-    tools = Counter(call["name"] for m in new if isinstance(m, AIMessage) for call in m.tool_calls)
-    ms = seconds * 1000
-    ops.emit(
-        "turn",
-        ops.current_channel() or "chat",
-        ok=error is None,
-        ms=ms,
-        error=error,
-        model_calls=len(timer.calls),
-        model_ms=timer.model_ms,
-        other_ms=max(0, int(ms) - timer.model_ms),
-        model_errors=timer.failures or None,
-        fallback=timer.fell_back or None,
-        tools=dict(tools) or None,
-        slow=seconds >= SLOW_TURN_SECONDS or None,
     )
 
 
@@ -339,8 +313,17 @@ class AgentService:
         speech: SpeechToText | None = None,
         receipt_text: ReceiptTextReader | None = None,
         demo: DemoGate | None = None,
+        meals: MealReader | None = None,
+        origin: str | None = None,
+        views: bool = False,
     ) -> None:
         self._graph = graph
+        # Views (ADR 0005): each turn keeps the views it shows, with its reply.
+        self._views = views
+        # The web app's origin, for buttons that open a page; None: no such buttons.
+        self.origin = origin
+        # Reads meal photos into foods and portions; None: a meal photo is read as before.
+        self._meals = meals
         # Public-demo accounts' allowances and spend cap; None: not counted (tests, evals).
         self._demo = demo
         # Turns voice notes into text; None: voice notes aren't set up.
@@ -389,11 +372,15 @@ class AgentService:
         return None
 
     async def _run(
-        self, actor: UserId, payload: Any, on_step: StepSink | None = None
+        self,
+        actor: UserId,
+        payload: Any,
+        on_step: StepSink | None = None,
+        on_view: ViewSink | None = None,
     ) -> list[Reply]:
         # A turn is chat unless a voice note, photo or PDF started it.
         with costs.scope("chat", user=actor, keep=True):
-            return await self._run_turn(actor, payload, on_step)
+            return await self._run_turn(actor, payload, on_step, on_view)
 
     def request_stop(self, actor: UserId) -> None:
         """Ask for the user's running turn to end at its next step. A model call already
@@ -405,7 +392,11 @@ class AgentService:
         self._stops.add(actor)
 
     async def _run_turn(
-        self, actor: UserId, payload: Any, on_step: StepSink | None = None
+        self,
+        actor: UserId,
+        payload: Any,
+        on_step: StepSink | None = None,
+        on_view: ViewSink | None = None,
     ) -> list[Reply]:
         await voice_cases.load(self._uow(), actor)  # in the user's turn, so not before the lock
         config = self._config(actor)
@@ -415,27 +406,28 @@ class AgentService:
         timer = TurnTimer(self._primary_model)
         self._stops.discard(actor)  # a Stop from before this turn started isn't for it
         try:
-            with progress.watching(on_step, lambda: actor in self._stops):
+            with progress.watching(
+                on_step, lambda: actor in self._stops, views=self._views, on_view=on_view
+            ):
                 await self._graph.ainvoke(payload, {**config, "callbacks": [timer]})
+                shown = tuple(await progress.finish_views())
         except Exception as exc:
-            _record_turn(clock.monotonic() - started, [], timer, error=type(exc).__name__)
+            record_turn(clock.monotonic() - started, [], timer, error=type(exc).__name__)
             raise
         state = await self._graph.aget_state(config)
         new: list[BaseMessage] = [
             m for m in state.values.get("messages", []) if m.id is None or m.id not in seen
         ]
         _log_turn(clock.monotonic() - started, new, timer)
-        _record_turn(clock.monotonic() - started, new, timer)
+        record_turn(clock.monotonic() - started, new, timer)
         pending = await self._pending(actor)
         notes = _menu_added(new)
         if pending is not None:
             pid, summary = pending
             buttons = [[Button("Confirm", f"hitl:{pid}:y"), Button("Cancel", f"hitl:{pid}:n")]]
-            return [Reply(_with_notes(summary, notes), buttons)]
+            return _with_views([Reply(_with_notes(summary, notes), buttons)], shown)
         self._condense_soon(actor)
-        wrote = any(
-            isinstance(m, AIMessage | ToolMessage) and m.additional_kwargs.get(WROTE) for m in new
-        )
+        wrote = needs_shared_undo(new, shown)
         final = next(
             (m for m in reversed(new) if isinstance(m, AIMessage) and not m.tool_calls), None
         )
@@ -451,7 +443,8 @@ class AgentService:
                 for row in m.additional_kwargs.get(BUTTONS) or []
             )
         ]
-        return [Reply(_with_notes(text or "Done.", notes), extra + ([[UNDO]] if wrote else []))]
+        reply = Reply(_with_notes(text or "Done.", notes), extra + ([[UNDO]] if wrote else []))
+        return _with_views([reply], shown)
 
     def _condense_soon(self, actor: UserId) -> None:
         """After a turn, condense the user's thread in the background: the summary is a
@@ -512,7 +505,14 @@ class AgentService:
             channel = channel_of(ref) if ref else None
             lines = [ChatLine(actor, Speaker.USER, clip(said), channel, now)] if said else []
             lines += [
-                ChatLine(actor, Speaker.NEXUS, clip(voice_cases.sent(r.text)), channel, now)
+                ChatLine(
+                    actor,
+                    Speaker.NEXUS,
+                    clip(voice_cases.sent(r.text)),
+                    channel,
+                    now,
+                    views=[v.stored() for v in r.views] or None,
+                )
                 for r in replies
                 if r.text.strip()
             ]
@@ -537,21 +537,34 @@ class AgentService:
     @in_voice
     @costs.as_feature("chat")
     async def handle_text(
-        self, actor: UserId, text: str, ref: str, on_step: StepSink | None = None
+        self,
+        actor: UserId,
+        text: str,
+        ref: str,
+        on_step: StepSink | None = None,
+        on_view: ViewSink | None = None,
     ) -> list[Reply]:
         """``on_step``, if given, is told as each tool starts and finishes (a short label,
-        see ``progress``); the replies are the same with or without it."""
+        see ``progress``); ``on_view`` is told of each view the turn shows once it ends. The
+        replies are the same with or without them."""
         text, hid = _hidden(text)
         refusal = await self._demo_refusal(actor, Use.MESSAGE)
         replies = (
-            [Reply(refusal)] if refusal else await self._handle_text(actor, text, ref, on_step)
+            [Reply(refusal)]
+            if refusal
+            else await self._handle_text(actor, text, ref, on_step, on_view)
         )
         replies = _noted(replies, hid)
         await self._keep(actor, text, replies, ref)
         return replies
 
     async def _handle_text(
-        self, actor: UserId, text: str, ref: str, on_step: StepSink | None = None
+        self,
+        actor: UserId,
+        text: str,
+        ref: str,
+        on_step: StepSink | None = None,
+        on_view: ViewSink | None = None,
     ) -> list[Reply]:
         if self._over_limit(actor):
             return [Reply(SLOW_DOWN)]
@@ -563,7 +576,7 @@ class AgentService:
             message = HumanMessage(
                 content=text, additional_kwargs={REF: ref, SENT_AT: self._sent()}
             )
-            replies = await self._run(actor, {"messages": [message]}, on_step)
+            replies = await self._run(actor, {"messages": [message]}, on_step, on_view)
             await self._remember(actor, ref)
             return replies
 
@@ -620,7 +633,7 @@ class AgentService:
             replies = await self._handle_text(actor, transcript, ref)
             said = f"{HEARD_MARK} {transcript}"
             first = replies[0].buttons if replies else []
-            changed = any(UNDO in row for row in first)
+            changed = any(UNDO in row for row in first) or entry_logged(replies)
             asks = any(b.data.startswith("hitl:") for row in first for b in row)
             if replies and (changed or asks):
                 # The turn changed something, or is about to once confirmed: show what was
@@ -638,14 +651,7 @@ class AgentService:
             return
         try:
             state = await self._graph.aget_state(self._config(actor))
-            said = [
-                # Text read from an image is data, not the user's words: only the caption.
-                str(m.additional_kwargs[IMAGE])
-                if IMAGE in m.additional_kwargs
-                else text_of(m.content)
-                for m in state.values.get("messages", [])
-                if isinstance(m, HumanMessage) and RECEIPT not in m.additional_kwargs
-            ]
+            said = own_words(state.values.get("messages", []))
             await self._after_turn(actor, [t for t in said if t][-RECENT_MESSAGES:], ref)
         except Exception:
             log.exception("after-turn hook failed")
@@ -687,11 +693,19 @@ class AgentService:
             and self._receipts is None
             and self._holdings is None
             and self._trips is None
+            and self._meals is None
         ):
             return [Reply("Reading photos isn't set up yet. Tell me what it says instead.")]
         if self._over_limit(actor):
             return [Reply(SLOW_DOWN)]
-        seen = await asyncio.gather(*(self._look(p, caption) for p in pictures))
+        # A caption that says it's a meal needs no first look: the photo goes to the meal
+        # reader (only with the user's AI consent), not to another model first.
+        by_caption = self._meals is not None and meal_caption(caption)
+        seen = (
+            [None] * len(pictures)
+            if by_caption
+            else await asyncio.gather(*(self._look(p, caption) for p in pictures))
+        )
         looks = [_hidden_look(look) for look in seen]
         hid = any(a is not b for a, b in zip(looks, seen, strict=True))
         replies: list[Reply] = []
@@ -700,7 +714,12 @@ class AgentService:
         unread = 0
         for picture, look in zip(pictures, looks, strict=True):
             done = await self._read_as(
-                actor, route(look, caption), picture, look, caption, no_total
+                actor,
+                route(look, caption, meals=self._meals is not None),
+                picture,
+                look,
+                caption,
+                no_total,
             )
             if done is not None:
                 replies += done
@@ -752,9 +771,45 @@ class AgentService:
             if holding is not None:
                 return [holding]
             return None if look is not None else [_NO_POSITIONS]
+        if where is Route.MEAL and self._meals is not None:
+            return await self._meal_photo(actor, picture, caption)
         if where is Route.RECEIPT and self._receipts is not None:
             return await self._receipt_photo(actor, picture, look, caption, no_total)
         return None
+
+    async def _meal_photo(
+        self, actor: UserId, picture: Picture, caption: str | None
+    ) -> list[Reply] | None:
+        """A meal photo: read into foods and portions (never nutrients), then asked about
+        and confirmed in the graph. The photo only goes to the model with the master health
+        consent and AI processing both on; without them nothing is sent and nothing read.
+        None when the photo isn't a meal after all (the chat agent answers). The photo is
+        not stored."""
+        meals = self._meals
+        if meals is None:  # pragma: no cover - routed only when set up
+            return None
+        if not await food_entry.ai_may_read(self._uow(), actor):
+            return [Reply(food_entry.AI_OFF.removeprefix("Error: "))]
+        try:
+            user = await get_user(self._uow(), actor)
+            today = self._clock().astimezone(ZoneInfo(user.timezone)).date()
+            draft = await meals.read(picture.data, picture.mime_type, caption, today=today)
+        except Exception:
+            log.exception("meal photo reading failed")
+            return [Reply("I couldn't read that photo right now. Tell me what you ate instead.")]
+        if not draft.is_meal or not draft.items:
+            return None
+        async with self._locks[actor]:
+            await self._decline_pending(actor)
+            message = HumanMessage(
+                content="[meal photo]" + (f" {caption}" if caption else ""),
+                additional_kwargs={
+                    MEAL: meal_photo.pending_from(draft, caption),
+                    REF: picture.ref,
+                    SENT_AT: self._sent(),
+                },
+            )
+            return await self._run(actor, {"messages": [message]})
 
     @as_actor
     @in_voice
@@ -1116,6 +1171,22 @@ class AgentService:
             replies = await self.resolve(actor, confirmation_id, choice == "y")
             await self._keep(actor, "Confirm" if choice == "y" else "Cancel", replies, None)
             return replies
+        if data.startswith("meal:undo:"):
+            replies = [await self._meal_undo(actor, data.removeprefix("meal:undo:"))]
+            await self._keep(actor, "Undo", replies, None)
+            return replies
+        if data.startswith("food:fix-undo:"):
+            replies = [await self._food_fix_undo(actor, data.removeprefix("food:fix-undo:"))]
+            await self._keep(actor, "Undo", replies, None)
+            return replies
+        if data.startswith("weight:undo:"):
+            replies = [await self._weight_undo(actor, data.removeprefix("weight:undo:"))]
+            await self._keep(actor, "Undo", replies, None)
+            return replies
+        if data.startswith("profile:undo:"):
+            replies = [await self._profile_undo(actor, data.removeprefix("profile:undo:"))]
+            await self._keep(actor, "Undo", replies, None)
+            return replies
         if data == "act:undo":
             replies = await self.quick_action(actor, "undo")
             await self._keep(actor, "Undo", replies, None)
@@ -1140,16 +1211,98 @@ class AgentService:
         if data.startswith("hold:"):
             _, action, draft_id = [*data.split(":"), "", ""][:3]
             return [await self._holdings_button(actor, action, draft_id)]
+        if data == health_menu.HEALTH_ON_DATA:
+            return [await self._health_on(actor)]
         if data.startswith("run:cancel:"):
             return [await self._cancel_run(actor, data.removeprefix("run:cancel:"))]
         if data.startswith("plan:mute:"):
             return [await self._mute_plan(actor, data.removeprefix("plan:mute:"))]
+        if data.startswith("workout:"):
+            _, action, suggestion_id = [*data.split(":"), "", ""][:3]
+            return await self._workout_button(actor, action, suggestion_id)
         if data.startswith("trip:research:"):
             return [await self._research_trip(actor, data.removeprefix("trip:research:"))]
         if data.startswith("trip:book:"):
             booking_id, _, trip_id = data.removeprefix("trip:book:").partition(":")
             return [await self._booking_trip(actor, booking_id, trip_id)]
         return [Reply("I don't know that button.")]
+
+    async def _meal_undo(self, actor: UserId, meal_id: str) -> Reply:
+        """Remove the one meal a meal's Undo button names, and nothing else."""
+        try:
+            found = UUID(meal_id)
+        except ValueError:
+            return Reply("I don't know that button.")
+        try:
+            await nutrition_cases.delete_meal(self._uow(), actor, found)
+        except NotFound:
+            return Reply("That meal is already gone.")
+        return Reply("Removed.")
+
+    async def _food_fix_undo(self, actor: UserId, token: str) -> Reply:
+        """Put a food back as it was before the correction the button names, and forget the
+        dish it taught Nexus (or put the old one back)."""
+        if await user_foods_cases.undo_correction(self._uow(), actor, token, now=self._clock()):
+            return Reply("Put it back as it was.")
+        return Reply("That's too old to undo here. You can change your meal in Health.")
+
+    async def _weight_undo(self, actor: UserId, sample_id: str) -> Reply:
+        """Remove the one weigh-in a weight's Undo button names, and nothing else."""
+        try:
+            found = UUID(sample_id)
+        except ValueError:
+            return Reply("I don't know that button.")
+        try:
+            await health_cases.delete_sample(self._uow(), actor, found, now=self._clock())
+        except NotFound:
+            return Reply("That weigh-in is already gone.")
+        return Reply("Removed.")
+
+    async def _profile_undo(self, actor: UserId, token: str) -> Reply:
+        """Put the profile back as it was before the change the button names."""
+        if await health_cases.undo_profile(self._uow(), actor, token, now=self._clock()):
+            return Reply("Put your profile back.")
+        return Reply("That's too old to undo here. You can change your profile in Health.")
+
+    async def _workout_button(self, actor: UserId, action: str, suggestion_id: str) -> list[Reply]:
+        """Start / Shuffle on a suggested workout (see ``suggest_workout``)."""
+        try:
+            found = UUID(suggestion_id)
+        except ValueError:
+            return [Reply("I don't know that button.")]
+        if action not in ("start", "shuffle"):
+            return [Reply("I don't know that button.")]
+        now = self._clock()
+        if await gym_cases.consent(self._uow(), actor) is None:
+            return [Reply(HEALTH_OFF.removeprefix("Error: "))]
+        try:
+            suggested = await coach_cases.suggestion(self._uow(), actor, found, now=now)
+        except NotFound:
+            return [Reply("That workout has expired. Ask me for a new one.")]
+        if action == "shuffle":
+            return await self.handle_text(
+                actor, f"Give me a different {suggested.focus} workout", f"shuffle:{suggestion_id}"
+            )
+        link = app_link(self.origin, "/health/gym")
+        buttons = [[Button("Open workout", link)]] if link else []
+        try:
+            await gym_cases.start_workout(
+                self._uow(), actor, planned_slots=suggested.slots, now=now
+            )
+        except Conflict:
+            return [
+                Reply(
+                    "You already have a workout open. Finish it first, then start this one.",
+                    buttons,
+                )
+            ]
+        title = workout_title(suggested.focus).lower()
+        return [Reply(f"Started your {title}.", buttons)]
+
+    async def _health_on(self, actor: UserId) -> Reply:
+        """The Turn on Health button: the master consent and ai_processing in one tap."""
+        await health_consent_cases.turn_on(self._uow(), actor, now=self._clock())
+        return Reply("Health is on. Send me a food photo or ask for a workout.")
 
     async def _research_trip(self, actor: UserId, run_id: str) -> Reply:
         """Make it a trip, on the message with a trip's research."""
@@ -1270,10 +1423,8 @@ class AgentService:
         return Reply("I don't know that button.")
 
     async def _email_button(self, actor: UserId, action: str, email_id: str) -> Reply:
-        """Log it / Skip on a receipt found in the user's email; for money received,
-        also Yes, paid back / Just income; for one that looks like a payment already
-        recorded, Same one / It's another; for one that names a wallet, Move / Expense
-        (Income)."""
+        """Log it / Skip on a receipt found in the user's email, or the answers to the
+        other questions about one (see ``email.question``)."""
         try:
             found = UUID(email_id)
         except ValueError:
@@ -1286,17 +1437,14 @@ class AgentService:
                     self._uow, user, found, now=self._clock(), repayment=repayment[action]
                 )
                 if tx.direction is Direction.IN:
-                    return Reply(await self._money_in(actor, tx), [[UNDO]])
+                    return Reply(await self._money_in(actor, tx), [[UNDO]], answered="replace")
                 where = f" at {tx.counterparty}" if tx.counterparty else ""
-                return Reply(
-                    phrase(
-                        Phrase.LOGGED_EXPENSE, voice_cases.current(), amount=tx.amount, where=where
-                    ),
-                    [[UNDO]],
-                )
+                voice = voice_cases.current()
+                text = phrase(Phrase.LOGGED_EXPENSE, voice, amount=tx.amount, where=where)
+                return Reply(text, [[UNDO]], answered="replace")
             if action == "skip":
                 await email_cases.skip_email(self._uow(), actor, found)
-                return Reply(phrase(Phrase.SKIPPED, voice_cases.current()))
+                return Reply(phrase(Phrase.SKIPPED, voice_cases.current()), answered="remove")
             if action == "move":
                 moved = await email_cases.move_email(self._uow, user, found, now=self._clock())
                 tx = moved.transaction
@@ -1305,15 +1453,18 @@ class AgentService:
                     f"Logged a transfer of {tx.amount} {side} {moved.wallet.name}. It isn't "
                     "counted as spending or income.",
                     [[UNDO]],
+                    answered="replace",
                 )
             if action == "same":
                 kept = await email_cases.same_payment(self._uow, user, found, now=self._clock())
                 if kept is None:
                     return Reply(
-                        "Got it, one payment. Answer the other email to log it, and only once."
+                        "Got it, one payment. Answer the other email to log it, and only once.",
+                        answered="replace",
                     )
                 where = f" as {kept.counterparty}" if kept.counterparty else ""
-                return Reply(f"Got it, one payment: kept {kept.amount}{where}. Nothing added.")
+                text = f"Got it, one payment: kept {kept.amount}{where}. Nothing added."
+                return Reply(text, answered="replace")
         except DuplicateSource:
             return Reply("That email was already logged.")
         except NexusError as exc:

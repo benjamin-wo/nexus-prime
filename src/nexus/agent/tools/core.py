@@ -17,6 +17,7 @@ from nexus.application.places import Places
 from nexus.application.ports import UnitOfWork
 from nexus.application.routes import Routes
 from nexus.application.web_lookup import WebLooker
+from nexus.application.web_pages import PageReading
 from nexus.application.whereabouts import ZoneFinder
 from nexus.domain.errors import InvalidInput
 from nexus.domain.ledger import (
@@ -46,6 +47,12 @@ class ToolContext:
     ideas: IdeaFinder | None = None
     # Looking things up on the web; None when not set up.
     lookup: WebLooker | None = None
+    # Reading web pages the user sent or a search found; None when not set up.
+    pages: PageReading | None = None
+    # The web addresses (normal form) in what the user typed lately: the only ones, with a
+    # search's sources, that read_page may open. Their own words only, never text read from
+    # an image, a PDF or a forwarded voice note. Empty outside a chat turn.
+    typed_urls: frozenset[str] = frozenset()
     # Live fares, product prices and flight status (SerpApi); None when not set up.
     prices: PriceLooker | None = None
     # Finds the time zone of a place by name, for set_timezone; None when not set up.
@@ -53,6 +60,11 @@ class ToolContext:
     # Shared by everything the tools change in one chat turn, so Undo reverses it together.
     # None outside a turn: each change then stands alone.
     batch: UUID | None = None
+    # The web app's origin, for buttons that open a page; None: no such buttons.
+    origin: str | None = None
+    # What the user said lately (their last few messages), for a tool that must not act on
+    # pain or injury. Empty outside a chat turn.
+    message: str = ""
 
     @property
     def tz(self) -> ZoneInfo:
@@ -77,6 +89,12 @@ class ToolResult:
     buttons: list[list[tuple[str, str]]] | None = None
     # For an expected failure (run_tool): its coarse class, like "NotFound". Never the message.
     error: str | None = None
+    # True when the write has its own Undo among ``buttons``, so the turn needs no shared
+    # Undo for it (which would reverse money or trips instead).
+    own_undo: bool = False
+    # The id of the one thing the call made (a logged transaction), for the view it opens
+    # (see ``agent.view_data.surface``). Never shown to the model or the user.
+    subject: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -191,17 +191,26 @@ def tight(hop: Hop, minutes: int) -> bool:
     return 0 <= gap < minutes
 
 
-def directions_url(hop: Hop, mode: Mode) -> str:
-    """Google Maps directions between the two places, which opens the Maps app on a
-    phone."""
+def maps_directions_url(
+    origin_id: str, origin_name: str, destination_id: str, destination_name: str, mode: Mode
+) -> str:
+    """Google Maps directions between two places by their Google place ids and names,
+    which opens the Maps app on a phone."""
     query = urlencode(
         {
             "api": "1",
-            "origin": hop.start.title,
-            "origin_place_id": hop.start.place_id,
-            "destination": hop.end.title,
-            "destination_place_id": hop.end.place_id,
+            "origin": origin_name,
+            "origin_place_id": origin_id,
+            "destination": destination_name,
+            "destination_place_id": destination_id,
             "travelmode": _MAPS_MODE[mode],
         }
     )
     return f"https://www.google.com/maps/dir/?{query}"
+
+
+def directions_url(hop: Hop, mode: Mode) -> str:
+    """Google Maps directions between a hop's two places."""
+    return maps_directions_url(
+        hop.start.place_id, hop.start.title, hop.end.place_id, hop.end.title, mode
+    )

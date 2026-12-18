@@ -10,14 +10,16 @@ import contextlib
 import hmac
 import logging
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
 from nexus.agent.service import UNDO, AgentService, Button, Picture, Reply
 from nexus.agent.tools import UowFactory
+from nexus.agent.view_links import open_in_nexus
 from nexus.application import acting, ops
 from nexus.application import speech as speech_rules
 from nexus.application.access import NO_WEB_ACCESS, create_invite, has_web_access, issue_login_link
@@ -150,23 +152,61 @@ def _undo_key(chat_id: int, message_id: int) -> str:
 
 async def _send(runtime: TelegramRuntime, chat_id: int, replies: list[Reply]) -> None:
     for reply in replies:
+        if link := open_in_nexus(reply.views, runtime.settings.public_origin):
+            reply = replace(reply, buttons=[*reply.buttons, [Button(*link)]])
         message_id = await runtime.client.send_message(chat_id, reply.text, reply.buttons or None)
-        if message_id is not None and any(UNDO in row for row in reply.buttons):
-            keep = [[b for b in row if b != UNDO] for row in reply.buttons]
-            async with runtime.uow() as tx:
-                await tx.jobs.enqueue(
-                    UNDO_EXPIRE,
-                    {
-                        "chat_id": chat_id,
-                        "message_id": message_id,
-                        "keep": [
-                            [{"label": b.label, "data": b.data} for b in row] for row in keep if row
-                        ],
-                    },
-                    dedupe_key=_undo_key(chat_id, message_id),
-                    run_at=runtime.clock() + UNDO_FOR,
-                )
-                await tx.commit()
+        if message_id is not None:
+            await _expire_undo_later(runtime, chat_id, message_id, reply.buttons)
+
+
+async def _expire_undo_later(
+    runtime: TelegramRuntime, chat_id: int, message_id: int, buttons: list[list[Button]]
+) -> None:
+    """Queue taking Undo off a message that shows it (see ``UNDO_FOR``)."""
+    if not any(UNDO in row for row in buttons):
+        return
+    keep = [[b for b in row if b != UNDO] for row in buttons]
+    async with runtime.uow() as tx:
+        await tx.jobs.enqueue(
+            UNDO_EXPIRE,
+            {
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "keep": [[{"label": b.label, "data": b.data} for b in row] for row in keep if row],
+            },
+            dedupe_key=_undo_key(chat_id, message_id),
+            run_at=runtime.clock() + UNDO_FOR,
+        )
+        await tx.commit()
+
+
+async def _settle(
+    runtime: TelegramRuntime, chat_id: int, message: dict[str, Any], replies: list[Reply]
+) -> bool:
+    """Put the answer to a question where the question was, so the chat keeps one line
+    for it, or take the question away. False when there's nothing to settle or Telegram
+    refuses (a message over 48 hours old can't be deleted): the reply is then sent."""
+    if len(replies) != 1 or replies[0].answered is None or message.get("message_id") is None:
+        return False
+    [reply] = replies
+    message_id = int(message["message_id"])
+    if reply.answered == "remove":
+        try:
+            await runtime.client.delete_message(chat_id, message_id)
+            return True
+        except (TelegramError, httpx.HTTPError) as exc:
+            log.info("telegram: couldn't delete an answered question: %s", exc)
+    text = reply.text
+    # A question that opens with 📧 gets ✅ in its place; one without emoji stays without.
+    if reply.answered == "replace" and str(message.get("text") or "").startswith("📧"):
+        text = text if "✅" in text else f"✅ {text}"
+    try:
+        await runtime.client.edit_text(chat_id, message_id, text, reply.buttons)
+    except (TelegramError, httpx.HTTPError) as exc:
+        log.info("telegram: couldn't replace an answered question: %s", exc)
+        return False
+    await _expire_undo_later(runtime, chat_id, message_id, reply.buttons)
+    return True
 
 
 def kept_buttons(payload: dict[str, Any]) -> list[list[Button]]:
@@ -537,4 +577,6 @@ async def _callback(runtime: TelegramRuntime, query: dict[str, Any]) -> None:
             await tx.jobs.cancel(_undo_key(chat_id, message_id))
             await tx.commit()
     async with typing(runtime, chat_id):
-        await _send(runtime, chat_id, await runtime.service.press(actor, data))
+        replies = await runtime.service.press(actor, data)
+        if not await _settle(runtime, chat_id, message, replies):
+            await _send(runtime, chat_id, replies)

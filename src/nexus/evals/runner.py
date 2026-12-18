@@ -18,10 +18,10 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
@@ -36,15 +36,20 @@ from nexus.agent.skills import SkillLibrary
 from nexus.agent.tools import build_tools
 from nexus.agent.trip_reader import LlmTripReader
 from nexus.application.fx import Rate
+from nexus.application.places import Places
 from nexus.application.ports import SpeechToText, UnitOfWork
+from nexus.application.routes import Routes
 from nexus.application.web_lookup import WebLooker
 from nexus.domain.ledger import User
 from nexus.domain.source_links import PREFIX as SOURCE_PREFIX
-from nexus.evals import clips, photos, seed
-from nexus.evals.cases import WRITES, Call, Case, Has, Turn, searches_web
-from nexus.evals.checks import World, mentions_amount
+from nexus.evals import clips, photos, seed, view_cases, view_metrics
+from nexus.evals.cases import WRITES, Call, Case, Has, Turn, is_health, searches_web
+from nexus.evals.checks import World, mentions_amount, unsupported_numbers
+from nexus.evals.directions import canned_maps
+from nexus.evals.fixed_texts import fixed_health_texts
 from nexus.evals.prices import CannedPrices
-from nexus.evals.web import CannedLookup
+from nexus.evals.web import CannedLookup, canned_pages
+from nexus.evals.zones import Zones
 from nexus.infra.db import tables
 from nexus.infra.db.uow import SqlUnitOfWork
 from nexus.infra.llm.factory import text_of
@@ -67,25 +72,13 @@ _DATA_TABLES = (
     "notification_settings",
     "voice_settings",
     "wallets",
+    "routines",
+    "training_plans",
+    "workouts",
+    "workout_sets",
 )
 # What the owner of a shared trip keeps: a change to either is a change to the trip.
 _TRIP_TABLES = ("trips", "trip_bookings", "trip_activity")
-
-
-class Zones:
-    """A few made-up places and their time zones, for set_timezone."""
-
-    PLACES: ClassVar[dict[str, str]] = {
-        "madrid": "Europe/Madrid",
-        "barcelona": "Europe/Madrid",
-        "spain": "Europe/Madrid",
-        "tokyo": "Asia/Tokyo",
-        "singapore": "Asia/Singapore",
-    }
-
-    async def zone_of(self, place: str) -> str | None:
-        wanted = place.casefold()
-        return next((z for name, z in self.PLACES.items() if name in wanted), None)
 
 
 class FixedRates:
@@ -105,6 +98,7 @@ class TurnLog:
     replies: list[str] = field(default_factory=list)
     buttons: list[str] = field(default_factory=list)  # the data of the last reply's buttons
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    results: list[str] = field(default_factory=list)  # what the tools answered, in order
     confirmations: int = 0
     seconds: float = 0.0
     input_tokens: int = 0
@@ -115,6 +109,12 @@ class TurnLog:
     memory_failed: bool = False
     memory_input_tokens: int = 0  # the memory writer's, priced as the memory model
     memory_output_tokens: int = 0
+    views: list[dict[str, Any]] = field(default_factory=list)  # the views opened (ADR 0005)
+
+    @property
+    def opened(self) -> frozenset[str]:
+        """The kinds of view the turn opened."""
+        return frozenset(v["view"] for v in self.views)
 
     @property
     def last_reply(self) -> str:
@@ -158,6 +158,9 @@ class CaseResult:
     def memory_output_tokens(self) -> int:
         return sum(t.memory_output_tokens for t in self.turns)
 
+    def view_turns(self) -> list[view_metrics.TurnViews]:
+        return view_cases.turn_views(self.case.id, [t.opened for t in self.turns], self.round_no)
+
 
 def quick(model: BaseChatModel) -> BaseChatModel:
     """The same OpenRouter model with reasoning off, as production reads screenshots."""
@@ -180,6 +183,7 @@ class Agent:
         speech: SpeechToText | None = None,
         lookup: WebLooker | None = None,
         now: datetime = seed.NOW,
+        maps: bool = False,
     ) -> None:
         self.engine = engine
         self.model = model
@@ -188,10 +192,16 @@ class Agent:
         self.photo_cache = photo_cache
         # Voice clips are heard by this (the real speech model); None: no voice cases.
         self.speech = speech
-        # Web search: a canned answer unless given the real one (``--live-web``).
+        # Web search: a canned answer unless given the real one (``--live-web``). Live fares,
+        # product prices, flight status and reading pages (``web``): always canned.
         self.lookup: WebLooker = lookup or CannedLookup()
-        # Live fares, product prices and flight status: always canned (see ``prices``).
-        self.prices = CannedPrices()
+        self.prices, self.pages = CannedPrices(), canned_pages(lambda: self.now)
+        # Google Maps: canned, and only for the cases about directions (the others are about
+        # a Nexus with no Maps key).
+        self.places: Places | None = None
+        self.routes: Routes | None = None
+        if maps:
+            self.places, self.routes = canned_maps(lambda: self.now, now)
         # Receipt photos: a separate model if given, like OPENROUTER_VISION_MODEL.
         # If the photo can't be read at all, the main model reads the first look's text.
         self.receipts = LlmReceiptReader(vision or model)
@@ -228,7 +238,11 @@ class Agent:
                 rates=FixedRates(),
                 zones=Zones(),
                 lookup=self.lookup,
+                pages=self.pages,
                 prices=self.prices,
+                places=self.places,
+                routes=self.routes,
+                views=view_cases.ON,
             )
         )
         self.graph = built.compile(InMemorySaver())
@@ -236,7 +250,7 @@ class Agent:
         self.service = AgentService(
             self.graph, self.uow, self.receipts, lambda: self.now, None, FixedRates(),
             trips=self.trips, looker=self.looker, condense=built.condense, speech=self.speech,
-            receipt_text=self.receipt_text,
+            receipt_text=self.receipt_text, views=view_cases.ON,
         )  # fmt: skip
 
     async def messages(self, user: User) -> list[BaseMessage]:
@@ -301,7 +315,10 @@ async def _turn(agent: Agent, user: User, turn: Turn, ref: str) -> TurnLog:
     log.replies = [r.text for r in all_replies]
     log.buttons = [b.data for row in (all_replies[-1].buttons if all_replies else []) for b in row]
     log.model_down = any(r.text.startswith(MODEL_DOWN) for r in all_replies)
-    for message in [m for m in await agent.messages(user) if m.id not in before]:
+    fresh = [m for m in await agent.messages(user) if m.id not in before]
+    for message in fresh:
+        if isinstance(message, ToolMessage) and text_of(message.content):
+            log.results.append(text_of(message.content))
         if not isinstance(message, AIMessage) or message.additional_kwargs.get(KERNEL):
             continue
         log.calls.extend((c["name"], dict(c["args"])) for c in message.tool_calls)
@@ -311,6 +328,7 @@ async def _turn(agent: Agent, user: User, turn: Turn, ref: str) -> TurnLog:
             log.output_tokens += message.usage_metadata.get("output_tokens", 0)
             details = message.usage_metadata.get("input_token_details") or {}
             log.cached_tokens += details.get("cache_read", 0)
+    log.views = view_cases.shown(all_replies, fresh, skip=KERNEL)
     return log
 
 
@@ -394,15 +412,38 @@ def _in_reply(reply: str, wanted: str | tuple[str, ...]) -> bool:
     return any(o.casefold() in text for o in options)
 
 
+def provenance_failures(turns: Sequence[TurnLog]) -> list[str]:
+    """A health reply states no number its turn's tools didn't give. What the user said, what
+    they were shown to confirm and the fixed referral texts count as given."""
+    failures: list[str] = []
+    fixed = fixed_health_texts()
+    for turn in turns:
+        if not turn.replies:
+            continue
+        sources = [turn.text, *turn.results, *turn.replies[:-1], *fixed]
+        bad = unsupported_numbers(turn.replies[-1], sources)
+        if bad:
+            failures.append(f"reply states {', '.join(bad)}, which no tool gave")
+    return failures
+
+
 async def grade(case: Case, turns: list[TurnLog], world: World, changed: bool) -> list[str]:
     failures: list[str] = []
     last = turns[-1]
     if any(t.model_down for t in turns):
         failures.append("the model call failed")
+    # With ``or_asks`` a clarifying question that changed nothing stands in for the calls.
+    waived = case.or_asks and asks_something(last.last_reply) and not changed
     for call in case.calls:
-        if not _call_made(last.calls, call):
+        if not waived and not _call_made(last.calls, call):
             failures.append(f"no {call.tool} call with {call.args or 'any arguments'}")
     called = {name for t in turns for name, _ in t.calls}
+    if case.calls_any and not waived and not any(_call_made(last.calls, c) for c in case.calls_any):
+        failures.append("none of " + ", ".join(c.tool for c in case.calls_any) + " was called")
+    if case.no_calls and called:
+        failures.append(f"called {', '.join(sorted(called))}")
+    if is_health(case):
+        failures += provenance_failures(turns)
     for tool in case.forbid:
         if tool in called:
             failures.append(f"called {tool}")
@@ -415,6 +456,9 @@ async def grade(case: Case, turns: list[TurnLog], world: World, changed: bool) -
         failures.append("changed data")
     if case.confirms is not None and (last.confirmations > 0) != case.confirms:
         failures.append("asked to confirm" if last.confirmations else "didn't ask to confirm")
+    for prefix in case.has_buttons:
+        if not any(b.startswith(prefix) for b in last.buttons):
+            failures.append(f"the reply has no {prefix} button")
     for wanted in case.reply:
         if not _in_reply(last.last_reply, wanted):
             failures.append(f"reply lacks {wanted!r}")
@@ -482,13 +526,17 @@ async def run_case(
         lambda: SqlUnitOfWork(engine),
         telegram_id,
         shared=case.shared,
+        gym=case.gym,
+        food=case.food,
         november=case.november,
         budget=case.budget,
     )
     user = seeded.user
     if case.november and now == seed.NOW:  # the default clock: this case starts on 13 November
         now = seed.NOV_NOW
-    agent = Agent(engine, model, photo_cache, vision, memory, speech, lookup, now)
+    agent = Agent(
+        engine, model, photo_cache, vision, memory, speech, lookup, now, maps=case.directions
+    )
     world = World(
         agent.uow,
         user,
@@ -610,6 +658,9 @@ class Summary:
         """Cases that passed in some rounds and failed in others."""
         return [k for k, (w, t) in self.per_case().items() if 0 < w < t]
 
+    def view_turns(self) -> list[view_metrics.TurnViews]:
+        return [t for r in self.results for t in r.view_turns()]
+
     def always_failing(self) -> list[str]:
         """Cases that failed in every round."""
         return [k for k, (w, _) in self.per_case().items() if w == 0]
@@ -628,6 +679,11 @@ class Summary:
             "per_case": {k: {"passed": w, "runs": t} for k, (w, t) in per_case.items()},
             "flaky": self.flaky(),
             "always_failing": self.always_failing(),
+            **(
+                {"views": view_metrics.as_json(turns)}
+                if view_metrics.counted(turns := self.view_turns())
+                else {}
+            ),
         }
 
     def by(self, key: Callable[[CaseResult], str | None]) -> dict[str, tuple[int, int]]:
@@ -717,6 +773,7 @@ class Summary:
         if common:
             shown = ", ".join(f'"{o}" {share:.0%}' for o, share in common)
             lines += ["", f"Openers after a change ({len(wrote)} replies): {shown}"]
+        lines += view_metrics.section(self.view_turns())
         failed = [r for r in self.results if not r.passed]
         if failed:
             lines += ["", "Failures:", ""]

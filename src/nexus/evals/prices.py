@@ -3,7 +3,8 @@ tools work offline, for free and the same every time (there is no live version: 
 searches come from a small monthly allowance, and the evals must never spend it).
 
 Made-up figures for made-up offers, on a domain reserved for examples. Nothing is counted,
-and every lookup is remembered so a case can see what was asked."""
+and every lookup is remembered so a case can see what was asked. Like Google for some routes,
+the calendar has no days for San Francisco, so the chat prices a few dates instead."""
 
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -27,6 +28,7 @@ from nexus.domain.live_prices import (
 from nexus.evals import seed
 
 DOMAIN = "example.com"
+NO_CALENDAR = "SFO"  # a destination the canned calendar has no prices for
 FARES_URL = f"https://flights.{DOMAIN}/nexus-evals/search"
 SHOP_URL = f"https://shop.{DOMAIN}/nexus-evals"
 STATUS_URL = f"https://tracker.{DOMAIN}/nexus-evals/flight"
@@ -79,6 +81,8 @@ class CannedPrices:
 
     async def calendar(self, user: UserId, q: CalendarQuery, today: date) -> FareCalendar:
         self.asked.append(q)
+        if NO_CALENDAR in q.destination:
+            return FareCalendar(q, [], self._now)
         days: list[FareDay] = []
         day = q.start
         while day <= q.end:

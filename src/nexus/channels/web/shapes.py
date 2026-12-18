@@ -1,12 +1,13 @@
 """Shapes the web API answers with, and the small helpers that build them."""
 
+from collections.abc import Iterable
 from collections.abc import Mapping as MappingType
 from datetime import date, datetime, time
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from nexus.agent.service import Reply
 from nexus.application import demo as demo_cases
@@ -23,6 +24,7 @@ from nexus.domain.ledger import (
     Wallet,
 )
 from nexus.domain.money import Money
+from nexus.domain.trips import Stop
 
 
 class Model(BaseModel):
@@ -35,6 +37,18 @@ class Model(BaseModel):
 class MoneyOut(Model):
     amount: str
     currency: str
+
+
+class StopOut(Model):
+    name: str
+    start: date  # the stop's first day
+    end: date  # and last; the next stop may start the same day (the travel day)
+    lat: float | None = None  # where it is (Wikipedia, CC0), once looked up; else null
+    lon: float | None = None
+
+
+def stops_out(stops: Iterable[Stop]) -> list[StopOut]:
+    return [StopOut(name=s.name, start=s.start, end=s.end, lat=s.lat, lon=s.lon) for s in stops]
 
 
 def money(value: Money) -> MoneyOut:
@@ -282,6 +296,9 @@ class MeOut(Model):
     joined_trip: UUID | None = None
     # Set for a public-demo account: when it ends and how many chat messages it has left.
     demo: DemoInfoOut | None = None
+    # The Stage (ADR 0007) is on for this user: the global flag and their own switch. The
+    # client draws the way in only when true.
+    stage_enabled: bool = False
 
 
 def me_out(
@@ -289,8 +306,10 @@ def me_out(
     csrf: str,
     joined_trip: UUID | None = None,
     demo: demo_cases.DemoUsage | None = None,
+    stage_enabled: bool = False,
 ) -> MeOut:
     return MeOut(
+        stage_enabled=stage_enabled,
         user=UserOut(
             telegram_user_id=user.telegram_user_id,
             role=user.role.value,
@@ -321,9 +340,21 @@ class ButtonOut(Model):
     data: str
 
 
+class ReplyViewOut(Model):
+    """A view shown with a reply (ADR 0005): what ``view.show`` carries."""
+
+    view_id: str
+    kind: str
+    params: dict[str, Any]
+    focus: bool
+    caption: str
+    summary: dict[str, Any] | None
+
+
 class ReplyOut(Model):
     text: str
     buttons: list[list[ButtonOut]]
+    views: list[ReplyViewOut] = Field(default_factory=list)  # empty unless views are switched on
 
 
 def replies_out(replies: list[Reply]) -> list[ReplyOut]:
@@ -331,6 +362,7 @@ def replies_out(replies: list[Reply]) -> list[ReplyOut]:
         ReplyOut(
             text=r.text,
             buttons=[[ButtonOut(label=b.label, data=b.data) for b in row] for row in r.buttons],
+            views=[ReplyViewOut(**v.event()) for v in r.views],
         )
         for r in replies
     ]

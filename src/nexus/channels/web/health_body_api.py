@@ -9,11 +9,23 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from nexus.application import coach as coach_cases
 from nexus.application import health as health_cases
 from nexus.application import health_consent as consent_cases
+from nexus.application import health_safety as safety_cases
 from nexus.channels.web.health_api import _uuid, _weight
 from nexus.channels.web.security import Auth, Runtime
+from nexus.domain.coach import (
+    MAX_DAYS,
+    MAX_SESSION_MINUTES,
+    MIN_DAYS,
+    MIN_SESSION_MINUTES,
+    Experience,
+    Focus,
+    TrainingProfile,
+)
 from nexus.domain.errors import InvalidInput, NotFound
+from nexus.domain.gym import Equipment
 from nexus.domain.health import (
     WELLNESS_STATEMENT,
     ActivityLevel,
@@ -28,6 +40,7 @@ from nexus.domain.health import (
     UnitSystem,
     provider_disclosure,
 )
+from nexus.domain.health_safety import Gate
 
 router = APIRouter(prefix="/api/health")
 
@@ -171,6 +184,26 @@ class ProfileIn(Model):
     numbers_free: bool | None = None  # follows ed_history when left out
     ed_history: bool = False
     unit_system: UnitSystem = UnitSystem.METRIC
+    # Explicitly confirm a loss goal despite an eating-disorder history. Never stored.
+    confirm_ed_override: bool = False
+
+
+class GateOut(Model):
+    name: str
+    allowed: bool
+    reason: str  # a reason code, not prose
+
+
+class SignpostOut(Model):
+    name: str
+    contact: str
+    note: str
+
+
+class SafetyOut(Model):
+    gates: list[GateOut]
+    suspended: bool  # calorie-target features are off
+    signposts: list[SignpostOut]
 
 
 class ProfileOut(Model):
@@ -184,9 +217,21 @@ class ProfileOut(Model):
     ed_history: bool
     unit_system: UnitSystem
     updated_at: datetime
+    safety: SafetyOut
 
 
-def _profile(p: HealthProfile) -> ProfileOut:
+def _safety(state: safety_cases.SafetyState, gate: Gate | None = None) -> SafetyOut:
+    gate = gate or state.weight_loss_gate
+    return SafetyOut(
+        gates=[GateOut(name="weight_loss", allowed=gate.allowed, reason=gate.reason.value)],
+        suspended=state.suspended,
+        signposts=[
+            SignpostOut(name=s.name, contact=s.contact, note=s.note) for s in state.signposts
+        ],
+    )
+
+
+def _profile(p: HealthProfile, safety: SafetyOut) -> ProfileOut:
     return ProfileOut(
         sex_for_equations=p.sex_for_equations,
         birth_year=p.birth_year,
@@ -200,19 +245,24 @@ def _profile(p: HealthProfile) -> ProfileOut:
         ed_history=p.ed_history,
         unit_system=p.unit_system,
         updated_at=p.updated_at,
+        safety=safety,
     )
 
 
 @router.get("/profile")
 async def get_profile(auth: Auth, web: Runtime) -> ProfileOut | None:
     found = await health_cases.profile(web.uow(), auth.user.id, now=web.clock())
-    return _profile(found) if found else None
+    if found is None:
+        return None
+    state = await safety_cases.assess(web.uow(), auth.user.id, now=web.clock())
+    return _profile(found, _safety(state))
 
 
 @router.put("/profile")
 async def save_profile(body: ProfileIn, auth: Auth, web: Runtime) -> ProfileOut:
-    """Replace the profile. Only input errors are refused here."""
-    saved = await health_cases.save_profile(
+    """Replace the profile. Only input errors are refused here. A loss goal the safety gates
+    block is stored as "maintain", and ``safety.gates`` says why."""
+    saved = await health_cases.save_profile_checked(
         web.uow(),
         auth.user.id,
         sex_for_equations=body.sex_for_equations,
@@ -224,9 +274,51 @@ async def save_profile(body: ProfileIn, auth: Auth, web: Runtime) -> ProfileOut:
         numbers_free=body.numbers_free,
         ed_history=body.ed_history,
         unit_system=body.unit_system,
+        confirm_ed_override=body.confirm_ed_override,
         now=web.clock(),
     )
-    return _profile(saved)
+    state = await safety_cases.assess(web.uow(), auth.user.id, now=web.clock())
+    return _profile(saved.profile, _safety(state, saved.gate))
+
+
+# --- the Gym coach's inputs -----------------------------------------------------------------
+
+
+class TrainingIn(Model):
+    days_per_week: int = Field(ge=MIN_DAYS, le=MAX_DAYS)
+    session_minutes: int = Field(ge=MIN_SESSION_MINUTES, le=MAX_SESSION_MINUTES)
+    equipment: list[Equipment] = Field(max_length=len(Equipment))  # body weight needs no entry
+    experience: Experience
+    focus: Focus
+
+
+@router.get("/profile/training")
+async def get_training(auth: Auth, web: Runtime) -> TrainingIn | None:
+    """What the Gym coach plans around, or null until it is set."""
+    found = await coach_cases.training_profile(web.uow(), auth.user.id)
+    if found is None or found.missing():  # a partly filled one (from a workout) isn't set yet
+        return None
+    return TrainingIn(**{k: v for k, v in found.as_dict().items() if k != "place"})
+
+
+@router.put("/profile/training")
+async def save_training(body: TrainingIn, auth: Auth, web: Runtime) -> TrainingIn:
+    """Replace the coach inputs (needs the Health consent, like every health write)."""
+    before = await coach_cases.training_profile(web.uow(), auth.user.id)
+    saved = await coach_cases.save_training_profile(
+        web.uow(),
+        auth.user.id,
+        TrainingProfile(
+            body.days_per_week,
+            body.session_minutes,
+            tuple(body.equipment),
+            body.experience,
+            body.focus,
+            place=before.place if before else None,  # where the user trains is kept
+        ),
+        now=web.clock(),
+    )
+    return TrainingIn(**{k: v for k, v in saved.as_dict().items() if k != "place"})
 
 
 # --- consents -------------------------------------------------------------------------------
@@ -259,7 +351,10 @@ def _scope(s: consent_cases.ScopeState) -> ScopeOut:
 
 @router.get("/consents")
 async def get_consents(auth: Auth, web: Runtime) -> ConsentsOut:
-    state = await consent_cases.overview(web.uow(), auth.user.id)
+    return _consents_out(await consent_cases.overview(web.uow(), auth.user.id), web)
+
+
+def _consents_out(state: consent_cases.ConsentOverview, web: Runtime) -> ConsentsOut:
     settings = web.settings
     name, country = provider_disclosure(
         settings.llm_provider.value, settings.ai_provider_name, settings.ai_provider_country
@@ -270,6 +365,13 @@ async def get_consents(auth: Auth, web: Runtime) -> ConsentsOut:
         ai_provider=ProviderOut(name=name, country=country),
         wellness_statement=WELLNESS_STATEMENT,
     )
+
+
+@router.post("/consent/all", status_code=201)
+async def turn_on_health(auth: Auth, web: Runtime) -> ConsentsOut:
+    """One tap: the master consent and ``ai_processing``. Doing it again changes nothing."""
+    state = await consent_cases.turn_on(web.uow(), auth.user.id, now=web.clock())
+    return _consents_out(state, web)
 
 
 def _consent_scope(value: str) -> ConsentScope:

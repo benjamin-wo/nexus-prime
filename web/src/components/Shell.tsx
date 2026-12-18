@@ -1,17 +1,21 @@
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { cloneElement, type CSSProperties, type ReactElement, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 
 import type { Me } from "../api";
 import { DEPARTMENTS, departmentFor, inMenu } from "../departments";
-import { useReveal } from "../motion";
+import { useCurrentDot, useReveal } from "../motion";
 import { DemoBanner } from "./DemoBanner";
 import { pullIsSafe, withMiniApp } from "../telegram";
 import { CHROME, useScheme } from "../theme";
 import { type PullStatus, usePullToRefresh } from "../usePullToRefresh";
 import { InviteButton } from "./InviteButton";
 import { NexusMark } from "./NexusMark";
-import { Button, Tabs } from "./ui";
+import { Sheet } from "./Sheet";
+import { Button, Row, RowList, Tabs } from "./ui";
 import "./shell.css";
+
+/** Places in the phone's bottom bar, two each side of the Nexus mark (DESIGN.md §5 "The bottom bar"). */
+const BAR_SLOTS = 4;
 
 /** True while the page is being scrolled down (past its top, short of its end):
  * the floating buttons step aside then, so they never sit on what's being read,
@@ -164,6 +168,9 @@ export function Shell({
   const shell = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   useBarHeight(shell, bar);
+  // One dot per bar: under the current label in the bottom bar, beside the current item in the rail.
+  const barDot = useCurrentDot<HTMLElement>({ axis: "x", gap: 2 }, bar);
+  const railDot = useCurrentDot<HTMLElement>({ axis: "y", gap: 4 });
   useReveal(content);
   const pullable = onRefresh && PULLABLE.has(pathname) ? onRefresh : undefined;
   const pull = usePullToRefresh(viewport, pullable, pullIsSafe);
@@ -177,7 +184,7 @@ export function Shell({
       className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
       aria-label={bar ? "Today (Home)" : undefined}
     >
-      <span className="nav-label">{bar ? "Today" : "Home"}</span>
+      <span className="nav-label" data-dot-label>{bar ? "Today" : "Home"}</span>
     </NavLink>,
     ...DEPARTMENTS.filter((d) => inMenu(d, me.preferences)).map((d) => (
       <NavLink
@@ -186,14 +193,43 @@ export function Shell({
         className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}
         aria-label={bar && d.short !== d.label ? `${d.short} (${d.label})` : undefined}
       >
-        <span className="nav-label">{bar ? d.short : d.label}</span>
+        <span className="nav-label" data-dot-label>{bar ? d.short : d.label}</span>
       </NavLink>
     )),
   ];
   const barLinks = links(true);
+  // The bottom bar has four slots around the Nexus mark, two on each side, so the mark is always in the
+  // middle. With more places than that (Today and four departments), the fourth slot is More, a sheet with
+  // the rest; More carries the dot when the page is one of them.
+  const menu = DEPARTMENTS.filter((d) => inMenu(d, me.preferences));
+  const crowded = barLinks.length > BAR_SLOTS;
+  const more = crowded ? menu.slice(BAR_SLOTS - 2) : [];
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => setMoreOpen(false), [pathname]);
+  const inMore = here !== undefined && more.some((d) => d.name === here.name);
+  const barItems: ReactElement[] = crowded ? barLinks.slice(0, BAR_SLOTS - 1) : barLinks.slice(0, BAR_SLOTS);
+  if (crowded) {
+    barItems.push(
+      <button
+        key="more"
+        type="button"
+        className={`nav-link nav-more${inMore ? " active" : ""}`}
+        aria-current={inMore ? "page" : undefined}
+        aria-haspopup="dialog"
+        aria-label={`More (${more.map((d) => d.label).join(", ")})`}
+        onClick={() => setMoreOpen(true)}
+      >
+        <span className="nav-label" data-dot-label>More</span>
+      </button>,
+    );
+  }
+  // Columns 1 and 2, then the mark in 3, then 4 and 5: placed, so three places leave the last slot empty
+  // rather than pull the mark off centre.
+  const slot = (item: ReactElement, column: number) =>
+    cloneElement(item as ReactElement<{ style?: CSSProperties }>, { style: { gridColumn: column } });
   const settings = (
     <NavLink to="/settings" className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}>
-      <span className="nav-label">Settings</span>
+      <span className="nav-label" data-dot-label>Settings</span>
     </NavLink>
   );
   if (me.user.role === "guest") {
@@ -223,7 +259,7 @@ export function Shell({
   // in the rail it is a small mark before the text "Ask Nexus".
   const ask = (inBar: boolean) => (
     <button type="button" className={inBar ? "bar-nexus" : "nav-link nav-ask"} aria-label="Ask Nexus" onClick={onOpenChat}>
-      <NexusMark size={inBar ? 30 : 20} />
+      <NexusMark size={inBar ? 30 : 20} state={inBar ? "idle" : undefined} />
       {!inBar && <span className="nav-label">Ask Nexus</span>}
     </button>
   );
@@ -238,7 +274,7 @@ export function Shell({
           </p>
         </div>
       )}
-      <nav className="rail" aria-label="Main">
+      <nav className="rail" aria-label="Main" ref={railDot.host}>
         <div className="brand">
           <BrandMark />
           <span>Nexus</span>
@@ -246,6 +282,7 @@ export function Shell({
         {links(false)}
         {settings}
         {ask(false)}
+        <i ref={railDot.dot} className="current-dot" aria-hidden="true" />
         <div className="spacer" />
         {me.user.role === "owner" && !me.demo && <InviteButton />}
         <Button variant="text" onClick={onLogout}>
@@ -262,13 +299,23 @@ export function Shell({
           {children}
         </div>
       </main>
-      {/* Today, Money, the Nexus mark, then Invest and Trips when they are in the menu: equal-width text
-          labels, the current one in ink with a dot under it. Settings is on Home (top right). */}
+      {/* Two places, the Nexus mark, two places: equal-width text labels, the current one in ink with a dot
+          under it; More holds the rest when there are more than four. Settings is on Home (top right). */}
       <nav className="bottom-nav" aria-label="Main (mobile)" ref={bar}>
-        {barLinks.slice(0, Math.ceil(barLinks.length / 2))}
+        {barItems.slice(0, 2).map((item, i) => slot(item, i + 1))}
         {ask(true)}
-        {barLinks.slice(Math.ceil(barLinks.length / 2))}
+        {barItems.slice(2).map((item, i) => slot(item, i + 4))}
+        <i ref={barDot.dot} className="current-dot" aria-hidden="true" />
       </nav>
+      {moreOpen && (
+        <Sheet title="More" onClose={() => setMoreOpen(false)}>
+          <RowList aria-label="More places">
+            {more.map((d) => (
+              <Row key={d.name} to={d.path} title={d.label} />
+            ))}
+          </RowList>
+        </Sheet>
+      )}
     </div>
   );
 }

@@ -1,15 +1,26 @@
 ---
 name: trips
 description: "Trips (Travel department): trips the user is planning or on, with dates, the currency spent there, a budget in the home currency, who's going and money set aside each payday; what's been spent on a trip, what's left, and who still owes what afterwards. Nexus never books or buys anything."
-tools: [research_trip, research_to_trip, flight_prices, flight_status, find_ideas, find_places, place_info, add_to_itinerary, change_itinerary_entry, remove_from_itinerary, label_trip_day, add_trip_todo, add_trip_cover, create_trip, update_trip, delete_trip, list_trips, trip_status, add_to_trip, remove_from_trip, find_transactions, split_bill, list_ious, split_trip_costs, they_paid, settle_up]
+tools: [research_trip, research_to_trip, flight_prices, flight_status, get_directions, find_ideas, find_places, place_info, add_to_itinerary, change_itinerary_entry, remove_from_itinerary, label_trip_day, add_trip_todo, add_trip_cover, create_trip, update_trip, delete_trip, list_trips, trip_status, add_to_trip, remove_from_trip, find_transactions, split_bill, list_ious, split_trip_costs, they_paid, settle_up]
 ---
 # Trips
 
 - "how much are flights to Tokyo on 10 Jan?", "cheapest day to fly to Bali in March", "is SQ12
   on time": `flight_prices` (with `cheapest_from` and `cheapest_to` for the cheapest days) and
   `flight_status`, not `web_search`. They show live Google Flights fares as of a time, with
-  the link as a button. Nexus never books: if asked to book, say so and give the fares. If
-  they say live prices are paused until a date, tell the user and use `web_search`.
+  the link as a button. For a month with no day named ("how much to SF in May"), give
+  `cheapest_from` and `cheapest_to` for the whole of the next such month. With no trip
+  length a window is priced as a 14-day return (`one_way` only if they say one way): say you
+  assumed it. Where Google has no calendar for a route, three sample dates are priced
+  instead: say they are samples, not the cheapest day. Nexus never books: if asked to book,
+  say so and give the fares. If they say live prices are paused until a date, tell the user
+  and use `web_search`.
+- "what bus do I take from Bishan to Bedok Reservoir?", "how do I get to the airport by 8am?":
+  `get_directions` (public transport by default; `mode` walk or drive), not `web_search`. Give
+  the lines, stops and times it returns, say they're from the timetable and not live arrivals,
+  and never name a bus or train it didn't return. It asks Google Maps for both places: if it
+  says a place is unclear or not found, ask the user. "home" or "work" only when you know where
+  that is from memory; otherwise ask. It works anywhere: not only for a trip.
 - "I'm going to Tokyo 10-20 Jan, budget 3000", "plan a trip to Bali in December":
   `create_trip`. Fill in the currency spent there yourself (Japan JPY, Bali IDR,
   Bangkok THB); ask for the dates if you don't have both. Never make up a budget: leave

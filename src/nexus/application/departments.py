@@ -158,8 +158,17 @@ TRAVEL = Department(
 )
 
 
+HEALTH = Department(
+    name="health",
+    label="Health",
+    emoji="💪",
+    skills=("gym", "nutrition", "coach"),
+    blurb="Your workouts and food: log sets and meals, a plan from the coach, records and history.",
+)
+
+
 def default_registry(kinds: Sequence[RunKind] = ()) -> Departments:
-    return Departments([ACCOUNTING, INVESTMENT, TRAVEL], kinds)
+    return Departments([ACCOUNTING, INVESTMENT, TRAVEL, HEALTH], kinds)
 
 
 class Progress(Protocol):

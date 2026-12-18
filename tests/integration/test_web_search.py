@@ -191,6 +191,21 @@ async def test_past_its_share_or_failing_nothing_new_is_read(uow: UowFactory) ->
     assert await reader(uow, working, clock).read([A]) == {A: f"The article at {A}."}
 
 
+async def test_reading_pages_says_why_one_was_left_unread(uow: UowFactory) -> None:
+    clock = Clock()
+    unreadable = await reader(uow, Pages(), clock).read_pages([BLOCKED])
+    assert unreadable.pages == {} and not unreadable.no_room and not unreadable.failed
+    used_up = await reader(uow, Pages(), clock, monthly=4).read_pages([A])
+    assert used_up.pages == {} and used_up.no_room and not used_up.failed
+    down = await reader(uow, Pages(fail=True), clock).read_pages([B])
+    assert down.pages == {} and down.failed and not down.no_room
+    ok = await reader(uow, Pages(), clock).read_pages([A])
+    assert ok.pages == {A: f"The article at {A}."} and not ok.no_room
+    # A page kept from before is served without credits, even when the share is used up.
+    kept = await reader(uow, Pages(), clock, monthly=4).read_pages([A])
+    assert kept.pages == {A: f"The article at {A}."} and not kept.no_room
+
+
 async def test_news_is_kept_ten_minutes_today_an_hour_this_week_and_a_day_otherwise(
     uow: UowFactory,
 ) -> None:

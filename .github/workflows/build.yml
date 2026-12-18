@@ -76,7 +76,7 @@ jobs:
               explicitly requires it, and then flag it as sensitive.
 
             STEPS
-            1. Read the issue and comments with `gh issue view ${{ github.event.issue.number }} --comments`.
+            1. Read the issue and comments with `gh issue view ${{ github.event.issue.number }} --json title,body,labels,comments`.
                Find the latest spec comment. If the spec is missing or ambiguous,
                post one `gh issue comment` explaining what is unclear and STOP
                (no branch, no PR).
