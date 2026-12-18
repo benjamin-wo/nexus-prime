@@ -282,6 +282,19 @@
  },
  {
   "methods": [
+   "GET"
+  ],
+  "path": "/api/categories/colours",
+  "endpoint": "category_colours",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "dict",
+  "status_code": null
+ },
+ {
+  "methods": [
    "DELETE"
   ],
   "path": "/api/categories/{category_id}",
@@ -663,6 +676,19 @@
    "runtime"
   ],
   "response_model": "ConsentOut",
+  "status_code": 201
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/health/consent/all",
+  "endpoint": "turn_on_health",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "ConsentsOut",
   "status_code": 201
  },
  {
@@ -1145,6 +1171,45 @@
   ],
   "response_model": "TodayOut",
   "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
+  "path": "/api/health/user-foods",
+  "endpoint": "list_user_foods",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "list",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/health/user-foods",
+  "endpoint": "restore_user_food",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "UserFoodOut",
+  "status_code": 201
+ },
+ {
+  "methods": [
+   "DELETE"
+  ],
+  "path": "/api/health/user-foods/{dish_id}",
+  "endpoint": "delete_user_food",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": null,
+  "status_code": 204
  },
  {
   "methods": [
@@ -1769,19 +1834,6 @@
   ],
   "response_model": "list",
   "status_code": null
- },
- {
-  "methods": [
-   "DELETE"
-  ],
-  "path": "/api/memories/{memory_id}",
-  "endpoint": "forget_memory",
-  "dependencies": [
-   "authenticated",
-   "runtime"
-  ],
-  "response_model": null,
-  "status_code": 204
  },
  {
   "methods": [
@@ -3128,6 +3180,45 @@
   "methods": [
    "GET"
   ],
+  "path": "/api/unreleased/stage/recent",
+  "endpoint": "recent",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "list",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/unreleased/stage/{screen_id}/pin",
+  "endpoint": "pin",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": null,
+  "status_code": 204
+ },
+ {
+  "methods": [
+   "GET"
+  ],
+  "path": "/api/views/{kind}",
+  "endpoint": "get_view",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "Annotated",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
   "path": "/api/wallets",
   "endpoint": "wallets",
   "dependencies": [
@@ -3161,6 +3252,19 @@
    "runtime"
   ],
   "response_model": "list",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
+  "path": "/api/wallets/spend",
+  "endpoint": "all_wallets_spend",
+  "dependencies": [
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "AllCardSpendOut",
   "status_code": null
  },
  {

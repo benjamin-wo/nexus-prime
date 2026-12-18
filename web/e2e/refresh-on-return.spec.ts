@@ -18,14 +18,15 @@ async function leaveAndReturn(page: Page) {
 test("Home shows what changed elsewhere once the app is brought back", async ({ page }) => {
   const api = await fakeApi(page);
   await page.goto("/");
-  const money = page.getByRole("region", { name: "Money this month" });
-  await expect(money).toContainText("SGD 37.40");
+  // What was spent is in the headline (with no budget the money card leaves it out, said once).
+  const spent = page.getByRole("region", { name: "This month", exact: true }).locator(".home-figure");
+  await expect(spent).toContainText(/SGD.37\.40/);
 
   // An expense is edited on another device.
   api.txs.find((t) => t.id === "t2")!.amount.amount = "125.00";
   await leaveAndReturn(page);
 
-  await expect(money).toContainText("SGD 137.40");
+  await expect(spent).toContainText(/SGD.137\.40/);
 });
 
 test("the Ledger follows too", async ({ page }) => {
@@ -41,8 +42,9 @@ test("a page pulled down at the top refreshes", async ({ page, browserName }, in
   test.skip(info.project.name !== "mobile" || browserName !== "chromium", "needs a touch screen");
   const api = await fakeApi(page);
   await page.goto("/");
-  const money = page.getByRole("region", { name: "Money this month" });
-  await expect(money).toContainText("SGD 37.40");
+  // What was spent is in the headline (with no budget the money card leaves it out, said once).
+  const spent = page.getByRole("region", { name: "This month", exact: true }).locator(".home-figure");
+  await expect(spent).toContainText(/SGD.37\.40/);
   api.txs.find((t) => t.id === "t2")!.amount.amount = "125.00";
 
   const cdp = await page.context().newCDPSession(page);
@@ -53,6 +55,6 @@ test("a page pulled down at the top refreshes", async ({ page, browserName }, in
   await expect(page.locator(".ptr-spinner")).toHaveCSS("opacity", "1");
   await touch("touchEnd");
 
-  await expect(money).toContainText("SGD 137.40");
+  await expect(spent).toContainText(/SGD.137\.40/);
   await expect(page.getByText("Updated")).toBeAttached();
 });

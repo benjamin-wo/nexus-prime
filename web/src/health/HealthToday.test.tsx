@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { mockApi, renderWithProviders } from "../testing";
-import type { SetEntry, Workout } from "./api";
+import type { SetEntry, WeightUnit, Workout } from "./api";
+import { consents } from "./bodyFixtures";
 import { bench, exercises, push, setEntry, workout } from "./fixtures";
 import { HealthToday } from "./HealthToday";
 import { RestTimer } from "./RestTimer";
@@ -12,10 +13,11 @@ import { render } from "@testing-library/react";
 const consented = { consented_at: "2026-11-20T08:00:00Z" };
 
 /** A small in-memory Gym backend: one workout at a time, its sets, last time's sets and the summary. */
-function gym({ routine = null as typeof push | null, open = null as Workout | null, last = [] as SetEntry[], prior = [] as unknown[] } = {}) {
+function gym({ routine = null as typeof push | null, open = null as Workout | null, last = [] as SetEntry[], prior = [] as unknown[], unit = "kg" as WeightUnit } = {}) {
   const state = { open, sets: [] as SetEntry[], finished: false };
   const calls = mockApi({
     "GET /health/consent": () => consented,
+    "GET /health/preferences": () => ({ unit }),
     "GET /health/today": () => ({ routine, in_progress: state.finished ? null : state.open }),
     "POST /health/workouts": (body) => {
       state.open = { ...workout, routine_id: (body as { routine_id: string | null }).routine_id };
@@ -52,21 +54,27 @@ function gym({ routine = null as typeof push | null, open = null as Workout | nu
 afterEach(() => vi.restoreAllMocks());
 
 describe("Health consent", () => {
-  it("shows a plain consent screen until Turn on Health is pressed", async () => {
+  it("shows one plain consent screen and turns Health on with one tap", async () => {
     let given: string | null = null;
     const calls = mockApi({
       "GET /health/consent": () => ({ consented_at: given }),
-      "POST /health/consent": () => (given = "2026-11-24T08:00:00Z") && { consented_at: given },
+      "GET /health/consents": () => ({ ...consents, health_consented_at: given }),
+      "POST /health/consent/all": () => {
+        given = "2026-11-24T08:00:00Z";
+        return { ...consents, health_consented_at: given };
+      },
       "GET /health/today": () => ({ routine: null, in_progress: null }),
     });
     renderWithProviders(<HealthToday />);
     expect(await screen.findByText(/not medical advice/i)).toBeInTheDocument();
-    expect(screen.getByText(/workouts, food logs, body weight and other measurements, and your\s+health profile/i)).toBeInTheDocument();
+    expect(await screen.findByText(/through OpenRouter in the United States/)).toBeInTheDocument();
+    expect(screen.getByText(consents.wellness_statement)).toBeInTheDocument();
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(calls.some((c) => c.path === "/health/today")).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "Turn on Health" }));
     expect(await screen.findByRole("button", { name: "Start an empty workout" })).toBeInTheDocument();
-    expect(calls.filter((c) => c.method === "POST" && c.path === "/health/consent")).toHaveLength(1);
+    expect(calls.filter((c) => c.method === "POST" && c.path === "/health/consent/all")).toHaveLength(1);
+    expect(calls.some((c) => c.method === "POST" && c.path === "/health/consent")).toBe(false);
   });
 });
 
@@ -91,6 +99,21 @@ describe("Today", () => {
     renderWithProviders(<HealthToday />);
     expect(await screen.findByRole("button", { name: "Finish workout" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start an empty workout" })).toBeNull();
+  });
+});
+
+describe("a planned workout", () => {
+  it("lists the planned exercises and prefills sets, reps and rest, with last time's weight", async () => {
+    const planned = { exercise_id: bench.id, sets: 3, reps: 8, seconds: null, rest_seconds: 120 };
+    const { calls } = gym({ open: { ...workout, planned_slots: [planned] }, last: [setEntry({ weight: "80.00", reps: 5 })] });
+    renderWithProviders(<HealthToday />);
+    expect(await screen.findByText("Barbell bench press")).toBeInTheDocument();
+    expect(calls.some((c) => c.path.startsWith("/health/routines/"))).toBe(false);
+    await screen.findByLabelText("Weight (kg), set 3 of Barbell bench press");
+    expect(screen.getByLabelText("Reps, set 1 of Barbell bench press")).toHaveValue("8");
+    expect(screen.getByLabelText("Weight (kg), set 1 of Barbell bench press")).toHaveValue("80");
+    await userEvent.click(screen.getByRole("button", { name: "Log set 1 of Barbell bench press" }));
+    expect(await screen.findByText("Rest 2 minutes.")).toBeInTheDocument();
   });
 });
 
@@ -171,6 +194,30 @@ describe("a workout", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Log set 1 of Barbell bench press" }));
     expect(await screen.findByText("Enter the reps.")).toBeInTheDocument();
     expect(calls.some((c) => c.path.endsWith("/sets") && c.method === "POST")).toBe(false);
+  });
+});
+
+describe("the weight unit", () => {
+  const slot = (exercise_id: string) => ({ exercise_id, sets: 1, reps: 5, seconds: null, rest_seconds: 90 });
+
+  it("is the one the person saved, for every exercise, from one request, and is what gets stored", async () => {
+    const { calls } = gym({ unit: "lb", open: { ...workout, planned_slots: [slot(bench.id), slot("Barbell_Squat")] } });
+    renderWithProviders(<HealthToday />);
+    const weight = await screen.findByLabelText("Weight (lb), set 1 of Barbell bench press");
+    expect(screen.getByLabelText("Weight (lb), set 1 of Barbell squat")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Weight \(kg\)/)).toBeNull();
+    expect(calls.filter((c) => c.method === "GET" && c.path === "/health/preferences")).toHaveLength(1);
+
+    await userEvent.type(weight, "185");
+    await userEvent.click(screen.getByRole("button", { name: "Log set 1 of Barbell bench press" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.path.endsWith("/sets"))?.body).toMatchObject({ exercise_id: bench.id, weight: "185", unit: "lb" }));
+    expect(await screen.findByText("Logged 185 lb × 5.")).toBeInTheDocument();
+  });
+
+  it("stays kg for someone who keeps kg", async () => {
+    gym({ open: { ...workout, planned_slots: [slot(bench.id)] } });
+    renderWithProviders(<HealthToday />);
+    expect(await screen.findByLabelText("Weight (kg), set 1 of Barbell bench press")).toBeInTheDocument();
   });
 });
 

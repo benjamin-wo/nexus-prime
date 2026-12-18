@@ -7,6 +7,7 @@ from typing import Any
 
 from nexus.agent.tools import (
     bills,
+    body,
     budgets,
     categories,
     coach,
@@ -15,15 +16,19 @@ from nexus.agent.tools import (
     gym,
     investments,
     ledger,
+    memories,
     outlook,
     pay,
+    present,
     query,
     settings,
     splits,
     subscriptions,
     wallets,
+    web_page,
 )
 from nexus.agent.tools.core import Args, ToolContext, ToolResult, ToolSpec
+from nexus.agent.tools.trips import directions as trips_directions
 from nexus.agent.tools.trips import itinerary as trips_itinerary
 from nexus.agent.tools.trips import places as trips_places
 from nexus.agent.tools.trips import prep as trips_prep
@@ -57,6 +62,7 @@ READ_ONLY = frozenset(
     {
         "load_skill",
         *bills.READ_ONLY,
+        *body.READ_ONLY,
         *budgets.READ_ONLY,
         *categories.READ_ONLY,
         *email.READ_ONLY,
@@ -65,15 +71,19 @@ READ_ONLY = frozenset(
         *gym.READ_ONLY,
         *investments.READ_ONLY,
         *ledger.READ_ONLY,
+        *memories.READ_ONLY,
         *outlook.READ_ONLY,
         *pay.READ_ONLY,
+        *present.READ_ONLY,
         *query.READ_ONLY,
         *settings.READ_ONLY,
         *splits.READ_ONLY,
         *subscriptions.READ_ONLY,
+        *trips_directions.READ_ONLY,
         *trips_places.READ_ONLY,
         *trips_trip.READ_ONLY,
         *wallets.READ_ONLY,
+        *web_page.READ_ONLY,
     }
 )
 
@@ -83,6 +93,7 @@ READ_ONLY = frozenset(
 # themselves work the same for everyone: the menu only decides what the web app shows.
 MENU_OF: dict[str, MenuSection] = {
     **investments.MENU,
+    **body.MENU,
     **coach.MENU,
     **food.MENU,
     **gym.MENU,
@@ -135,9 +146,16 @@ ORDER = (
     "finish_workout",
     "undo_last_set",
     "log_food",
+    "correct_food",
+    "undo_last_meal",
     "log_photo_meal",
     "food_today",
     "energy_estimate",
+    "log_weight",
+    "update_health_profile",
+    "show",
+    "present",
+    "suggest_workout",
     "draft_training_plan",
     "suggest_adjustments",
     "apply_adjustments",
@@ -201,9 +219,11 @@ ORDER = (
     "find_places",
     "find_ideas",
     "web_search",
+    "read_page",
     "flight_prices",
     "product_prices",
     "flight_status",
+    "get_directions",
     "place_info",
     "label_trip_day",
     "remove_from_itinerary",
@@ -216,6 +236,8 @@ ORDER = (
     "set_timezone",
     "set_voice",
     "show_voice",
+    "find_memories",
+    "change_memory",
     "load_skill",
     "log_receipt_expense",
 )
@@ -226,6 +248,7 @@ def build_tools(load_skill: Callable[[str], str]) -> dict[str, ToolSpec]:
         spec.name: spec
         for spec in [
             *bills.SPECS,
+            *body.SPECS,
             *budgets.SPECS,
             *categories.SPECS,
             *email.SPECS,
@@ -234,12 +257,15 @@ def build_tools(load_skill: Callable[[str], str]) -> dict[str, ToolSpec]:
             *gym.SPECS,
             *investments.SPECS,
             *ledger.SPECS,
+            *memories.SPECS,
             *outlook.SPECS,
             *pay.SPECS,
+            *present.SPECS,
             *query.SPECS,
             *settings.SPECS,
             *splits.SPECS,
             *subscriptions.SPECS,
+            *trips_directions.SPECS,
             *trips_itinerary.SPECS,
             *trips_places.SPECS,
             *trips_prep.SPECS,
@@ -248,6 +274,7 @@ def build_tools(load_skill: Callable[[str], str]) -> dict[str, ToolSpec]:
             *trips_trip.SPECS,
             *trips_trip_money.SPECS,
             *wallets.SPECS,
+            *web_page.SPECS,
             _skill_tool(load_skill),
         ]
     }

@@ -38,7 +38,8 @@ test("step back a month on the overview: that month's totals, categories and the
   // That month's own figures, and how it compares with September.
   await expect(page.getByText(/^SGD.180\.00 less than September$/)).toBeVisible();
   await expect(page.locator(".overview-headline")).toHaveText(/^SGD.2,140\.00 spent in October$/);
-  await expect(page.getByRole("region", { name: "Spent" })).toContainText(/SGD.2,140\.00/);
+  // Said once: the headline has what was spent, so there is no Spent tile repeating it.
+  await expect(page.getByRole("region", { name: "Spent" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Received" })).toContainText(/SGD.5,200\.00/);
   await expect(page.getByRole("region", { name: "Saved" })).toContainText(/SGD.1,000\.00/);
   await expect(page.getByRole("region", { name: "Saved" })).toContainText("19% of income");

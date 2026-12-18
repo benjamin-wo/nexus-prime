@@ -36,13 +36,15 @@ export function ExerciseBlock({
     queryFn: () => healthApi.lastSets(id),
     staleTime: 60_000,
   });
+  // The saved weight unit: one query key for every exercise, so it is fetched once, not once per exercise.
+  const prefs = useQuery({ queryKey: healthKey.preferences, queryFn: healthApi.preferences, staleTime: 5 * 60_000 });
   const [extra, setExtra] = useState(0);
   const done = byDone(sets);
   const before = (last.data ?? []).filter((s) => s.kind === "working");
   const planned = slot?.sets ?? (before.length || DEFAULT_SETS);
   const total = Math.max(planned + extra, done.length);
   const timed = slot ? slot.seconds !== null && slot.reps === null : before.length > 0 && before[0].reps === null && before[0].seconds !== null;
-  const unit = done[0]?.unit ?? before[0]?.unit ?? "kg";
+  const unit = done[0]?.unit ?? before[0]?.unit ?? prefs.data?.unit ?? "kg";
 
   const rows = Array.from({ length: total }, (_, i) => {
     const logged = done[i] ?? null;
@@ -50,13 +52,19 @@ export function ExerciseBlock({
     const initial = logged
       ? draftOf(logged)
       : ref
-        ? draftOf(ref)
+        ? {
+            ...draftOf(ref),
+            // The plan's reps or seconds win; last time's weight stays.
+            ...(slot?.reps ? { reps: String(slot.reps) } : {}),
+            ...(slot?.seconds && !slot.reps ? { seconds: String(slot.seconds) } : {}),
+          }
         : { weight: "", reps: slot?.reps ? String(slot.reps) : "", seconds: slot?.seconds ? String(slot.seconds) : "", rpe: "" };
     return { i, logged, initial, hint: before[i] ? `Last time ${formatSet(before[i])}` : null };
   });
 
-  // A row's draft is state of the row, set once from `initial`, so the prefill waits for the last sets to arrive.
-  if (last.isLoading) return <Section id={`ex-${id}`} title={name}><p className="state">Loading…</p></Section>;
+  // A row's draft is state of the row, set once from `initial`, so the prefill waits for the last sets to arrive
+  // (and for the unit, so a set is never logged in kg for someone who keeps lb).
+  if (last.isLoading || prefs.isLoading) return <Section id={`ex-${id}`} title={name}><p className="state">Loading…</p></Section>;
   return (
     <Section
       id={`ex-${id}`}

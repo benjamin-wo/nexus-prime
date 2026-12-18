@@ -31,6 +31,7 @@ from nexus.application.routes import Leg, RoutesError
 from nexus.application.weather import WeatherError
 from nexus.channels.telegram.client import TelegramError
 from nexus.domain.bookings import BookingDraft
+from nexus.domain.directions import Option
 from nexus.domain.email import ExpenseDraft, FetchedEmail, Screening
 from nexus.domain.errors import InvalidInput
 from nexus.domain.market import Bar, MarketStatus, Quote
@@ -203,6 +204,8 @@ class FakeTelegram:
     app_buttons: list[tuple[int, str, str]] = field(default_factory=list)
     menu_button: tuple[str, str] | None = None
     stale_presses: bool = False  # Telegram refuses to answer or edit for old presses
+    deleted: list[tuple[int, int]] = field(default_factory=list)
+    too_old_to_delete: bool = False  # Telegram refuses to delete after 48 hours
     typing: list[int] = field(default_factory=list)  # chats shown "typing…"
     no_preview: list[int] = field(default_factory=list)  # indexes in sent sent without a preview
 
@@ -238,7 +241,14 @@ class FakeTelegram:
     async def edit_text(
         self, chat_id: int, message_id: int, text: str, buttons: list[list[Button]]
     ) -> None:
+        if self.stale_presses:
+            raise TelegramError("editMessageText failed: message can't be edited")
         self.texts.append((chat_id, message_id, text, buttons))
+
+    async def delete_message(self, chat_id: int, message_id: int) -> None:
+        if self.stale_presses or self.too_old_to_delete:
+            raise TelegramError("deleteMessage failed: message can't be deleted")
+        self.deleted.append((chat_id, message_id))
 
     async def download(self, file_id: str) -> bytes:
         return self.files[file_id]
@@ -648,6 +658,11 @@ class FakeRoutes:
     )
     failing: bool = False
     asked: list[tuple[str, str, Mode]] = field(default_factory=list)
+    # What directions answers with, and what it was asked: (origin, destination, mode, times).
+    options: list[Option] = field(default_factory=list)
+    directed: list[tuple[str, str, Mode, datetime | None, datetime | None]] = field(
+        default_factory=list
+    )
 
     async def route(self, origin: str, destination: str, mode: Mode) -> Leg | None:
         self.asked.append((origin, destination, mode))
@@ -655,6 +670,19 @@ class FakeRoutes:
             raise RoutesError("HTTP 500")
         minutes = self.times.get(mode)
         return Leg(minutes * 60, minutes * 80) if minutes is not None else None
+
+    async def directions(
+        self,
+        origin: str,
+        destination: str,
+        mode: Mode,
+        leave_at: datetime | None = None,
+        arrive_by: datetime | None = None,
+    ) -> list[Option]:
+        self.directed.append((origin, destination, mode, leave_at, arrive_by))
+        if self.failing:
+            raise RoutesError("HTTP 500")
+        return list(self.options)
 
 
 @dataclass

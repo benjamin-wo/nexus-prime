@@ -5,13 +5,13 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Row, and_, case, delete, func, insert, literal, select, update
+from sqlalchemy import ColumnElement, Row, and_, case, delete, func, insert, literal, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nexus.domain.chat import ChatLine, Speaker
 from nexus.domain.ledger import UserId
-from nexus.domain.memory import Memory, MemoryKind
+from nexus.domain.memory import Memory, MemoryKind, Subject, clean_subjects, subjects_to_json
 from nexus.domain.voice import Emoji, Humour, Length, Preset, VoiceSettings
 from nexus.infra.db.tables import chat_log, memories, voice_settings
 
@@ -27,7 +27,13 @@ def _memory(row: Row[Any]) -> Memory:
         happened_on=row.happened_on,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        subjects=clean_subjects(row.subjects),
     )
+
+
+def _unchanged(text: str | None) -> tuple[ColumnElement[bool], ...]:
+    """Only while the memory still says ``text``: set when the user confirmed that text."""
+    return () if text is None else (memories.c.text == text,)
 
 
 class SqlMemoryRepository:
@@ -77,24 +83,49 @@ class SqlMemoryRepository:
                 happened_on=memory.happened_on,
                 created_at=memory.created_at,
                 updated_at=memory.updated_at,
+                subjects=subjects_to_json(memory.subjects),
             )
         )
 
     async def update_memory(
-        self, user_id: UserId, memory_id: UUID, text: str, at: datetime
+        self,
+        user_id: UserId,
+        memory_id: UUID,
+        text: str,
+        at: datetime,
+        subjects: tuple[Subject, ...] | None = None,
+        if_text: str | None = None,
     ) -> bool:
         m = memories.c
         result = await self._db.execute(
             update(memories)
-            .where(m.user_id == user_id, m.id == memory_id)
-            .values(text=text, updated_at=at)
+            .where(m.user_id == user_id, m.id == memory_id, *_unchanged(if_text))
+            .values(text=text, updated_at=at, subjects=subjects_to_json(subjects))
         )
         return bool(result.rowcount)
 
-    async def delete_memory(self, user_id: UserId, memory_id: UUID) -> bool:
+    async def set_subjects(
+        self, user_id: UserId, updates: dict[UUID, tuple[str, tuple[Subject, ...]]]
+    ) -> int:
+        """Save sorted subjects without changing text, kind, dates or updated_at."""
+        m = memories.c
+        changed = 0
+        for memory_id, (text, subjects) in updates.items():
+            result = await self._db.execute(
+                update(memories)
+                .where(m.user_id == user_id, m.id == memory_id, m.subjects.is_(None))
+                .where(*_unchanged(text))  # corrected meanwhile: it waits for the next sort
+                .values(subjects=subjects_to_json(subjects))
+            )
+            changed += int(result.rowcount or 0)
+        return changed
+
+    async def delete_memory(
+        self, user_id: UserId, memory_id: UUID, if_text: str | None = None
+    ) -> bool:
         m = memories.c
         result = await self._db.execute(
-            delete(memories).where(m.user_id == user_id, m.id == memory_id)
+            delete(memories).where(m.user_id == user_id, m.id == memory_id, *_unchanged(if_text))
         )
         return bool(result.rowcount)
 
@@ -131,6 +162,7 @@ class SqlMemoryRepository:
                         "text": line.text,
                         "channel": line.channel,
                         "created_at": line.created_at,
+                        "views": line.views,
                     }
                     for line in lines
                 ]
@@ -156,6 +188,7 @@ class SqlMemoryRepository:
                 text=r.text,
                 channel=r.channel,
                 created_at=r.created_at,
+                views=r.views,
             )
             for r in rows
         ]

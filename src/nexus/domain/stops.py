@@ -88,3 +88,22 @@ def suggest_stops(
     stops[0] = Stop(stops[0].name, trip.start, stops[0].end)
     stops[-1] = Stop(stops[-1].name, stops[-1].start, trip.end)
     return tuple(stops)
+
+
+# A name Wikipedia had nothing for is asked about again after this many days; one it couldn't
+# answer for, after a day, then two, four and seven (never longer).
+LOOK_AGAIN_DAYS = 3
+MAX_WAIT_DAYS = 7
+
+
+def wait_days(failed: int) -> int:
+    """Days to leave a stop after ``failed`` failures in a row (none: it just wasn't found)."""
+    return LOOK_AGAIN_DAYS if failed <= 0 else min(2 ** (failed - 1), MAX_WAIT_DAYS)
+
+
+def needs_place(stop: Stop, today: date) -> bool:
+    """Whether the stop's coordinates should be looked up: it has none, and it wasn't
+    asked about recently."""
+    if stop.lat is not None and stop.lon is not None:
+        return False
+    return stop.looked is None or today - stop.looked >= timedelta(days=wait_days(stop.failed))

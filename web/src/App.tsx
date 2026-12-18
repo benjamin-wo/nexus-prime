@@ -3,7 +3,7 @@ import { type ReactNode, Suspense, useCallback, useEffect, useState } from "reac
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { api, ApiError, type EditedTransaction, type Me, type RuleSuggestion, setCsrf, type Transaction } from "./api";
-import { ChatDrawer } from "./components/ChatDrawer";
+import { ChatDrawer, type OpenView } from "./components/ChatDrawer";
 import { ErrorBoundary, pageFallback } from "./components/ErrorBoundary";
 import { EntrySheet } from "./components/EntrySheet";
 import { Shell } from "./components/Shell";
@@ -20,6 +20,7 @@ import { lazyNamed } from "./lazyPage";
 import { formatMoney, txName } from "./format";
 import { initData, miniApp, tripInviteIn } from "./telegram";
 import { useReportTimeZone } from "./timezone";
+import { BackToChat } from "./views/BackToChat";
 
 // Every page but Home and the sign-in page is fetched when its route is first opened.
 const CashFlowPage = lazyNamed(() => import("./pages/CashFlow"), "CashFlowPage");
@@ -29,8 +30,6 @@ const Dashboard = lazyNamed(() => import("./pages/Dashboard"), "Dashboard");
 const CostsPage = lazyNamed(() => import("./pages/Costs"), "CostsPage");
 const EmailPage = lazyNamed(() => import("./pages/Email"), "EmailPage");
 const HealthHome = lazyNamed(() => import("./health/HealthHome"), "HealthHome");
-const HealthFood = lazyNamed(() => import("./health/HealthFood"), "HealthFood");
-const HealthWeight = lazyNamed(() => import("./health/HealthWeight"), "HealthWeight");
 const HealthGym = lazyNamed(() => import("./health/HealthGym"), "HealthGym");
 const HealthToday = lazyNamed(() => import("./health/HealthToday"), "HealthToday");
 const HealthRoutines = lazyNamed(() => import("./health/HealthRoutines"), "HealthRoutines");
@@ -54,6 +53,7 @@ const Settings = lazyNamed(() => import("./pages/Settings"), "Settings");
 const SettingsSection = lazyNamed(() => import("./pages/Settings"), "SettingsSection");
 const TripInvite = lazyNamed(() => import("./pages/TripInvite"), "TripInvite");
 const Upcoming = lazyNamed(() => import("./pages/Upcoming"), "Upcoming");
+const StagePage = lazyNamed(() => import("./unreleased/stage/StagePage"), "StagePage");
 /** Dev only: every building block in each state. Vite folds import.meta.env.DEV to false in a production
  * build, so the import is dropped and the page never ships. */
 const BlocksGallery = import.meta.env.DEV ? lazyNamed(() => import("./pages/BlocksGallery"), "BlocksGallery") : null;
@@ -62,6 +62,12 @@ const pageLoading = <p className="state">Loading…</p>;
 
 /** The routed page, with its own error boundary: a page that crashes shows a notice in its place while
  * the rail, bottom bar and chat around it keep working, and going to another page tries again. */
+/** A redirect that keeps the query string, so a link like /health/food?meal=<id> still opens that meal. */
+function RedirectKeepingQuery({ to }: { to: string }) {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: to, search }} replace />;
+}
+
 function RoutedPage({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   return (
@@ -158,8 +164,25 @@ function Cockpit({ me }: { me: Me }) {
   const logout = useLogout();
   // Tells Nexus where this browser is, once per page load, without holding anything up.
   useReportTimeZone(me.user);
-  // The chat drawer, opened empty or with a question asked on Home.
-  const [chat, setChat] = useState<{ ask?: string } | null>(null);
+  // The chat drawer, opened empty, with a question to send, or with a prefill to edit before sending.
+  const [chat, setChat] = useState<{ ask?: string; prefill?: string; prefillKey?: number; restoreScroll?: number } | null>(null);
+  // On a phone a card's Open closes the chat and goes to its page: this is where the chat was scrolled to,
+  // for the bar on that page that opens it again.
+  const [cameFromChat, setCameFromChat] = useState<{ scroll: number } | null>(null);
+  const navigate = useNavigate();
+  const openView = useCallback<OpenView>(
+    (path, { phone, scroll }) => {
+      navigate(path);
+      if (phone) {
+        setCameFromChat({ scroll });
+        setChat(null);
+      }
+    },
+    [navigate],
+  );
+  useEffect(() => {
+    if (chat) setCameFromChat(null);
+  }, [chat]);
   const [sheet, setSheet] = useState<{ editing?: Transaction } | null>(null);
   // After a save: say so ("Logged SGD 5.50 · Kopi Stall", with Undo for a new entry), and after a
   // category correction offer a rule in the same line, changing nothing unless accepted.
@@ -172,7 +195,7 @@ function Cockpit({ me }: { me: Me }) {
   const closeSaved = useCallback(() => setSaved(null), []);
   const closeNotice = useCallback(() => setNotice(null), []);
   const refresh = useCallback(() => {
-    for (const key of ["transactions", "summary", "ious", "budgets", "bills", "salary", "category-explanation", "email", "home", "runs", "investments", "watchlist", "stock", "plans", "plan", "wallets", "health"]) void client.invalidateQueries({ queryKey: [key] });
+    for (const key of ["transactions", "summary", "ious", "budgets", "bills", "salary", "category-explanation", "email", "home", "runs", "investments", "watchlist", "stock", "plans", "plan", "wallets", "health", "memories", "view"]) void client.invalidateQueries({ queryKey: [key] });
   }, [client]);
   // After a chat reply: the pages may have changed, and in the demo the messages left have.
   const changed = useCallback(() => {
@@ -181,6 +204,10 @@ function Cockpit({ me }: { me: Me }) {
   }, [client, refresh, me.demo]);
   const editTx = useCallback((tx: Transaction) => setSheet({ editing: tx }), []);
   const closeSheet = useCallback(() => setSheet(null), []);
+  const prefillChat = useCallback(
+    (prefill: string) => setChat((open) => ({ prefill, prefillKey: (open?.prefillKey ?? 0) + 1 })),
+    [],
+  );
   const closeChat = useCallback(() => setChat(null), []);
   // Ctrl/⌘ + K opens the chat from anywhere, empty: the way in on a keyboard, whichever page is open.
   useEffect(() => {
@@ -224,6 +251,7 @@ function Cockpit({ me }: { me: Me }) {
       onRefresh={pullRefresh}
       offlineWaiting={online ? 0 : waiting}
     >
+      {cameFromChat && !chat && <BackToChat onBack={() => setChat({ restoreScroll: cameFromChat.scroll })} />}
       <RoutedPage>
         <EditTransactionProvider onEdit={editTx}>
           <Routes>
@@ -244,9 +272,10 @@ function Cockpit({ me }: { me: Me }) {
             <Route path="/travel" element={<TripsPage onAsk={(ask) => setChat({ ask })} />} />
             <Route path="/travel/trips/:id" element={<TripPage onAsk={(ask) => setChat({ ask })} />} />
             <Route path="/travel/research/:id" element={<ResearchPage />} />
-            <Route path="/health" element={<HealthHome />} />
-            <Route path="/health/food" element={<HealthFood />} />
-            <Route path="/health/weight" element={<HealthWeight />} />
+            <Route path="/health" element={<HealthHome onOpenChat={() => setChat({})} />} />
+            {/* Food and Weight folded into Today. */}
+            <Route path="/health/food" element={<RedirectKeepingQuery to="/health" />} />
+            <Route path="/health/weight" element={<Navigate to="/health" replace />} />
             <Route path="/health/gym" element={<HealthGym />}>
               <Route index element={<HealthToday />} />
               <Route path="routines" element={<HealthRoutines />} />
@@ -266,7 +295,7 @@ function Cockpit({ me }: { me: Me }) {
             <Route path="/settings/costs" element={<CostsPage me={me} />} />
             <Route path="/settings/notifications" element={<NotificationsPage me={me} />} />
             {/* The rest of Settings, a section to a page: /settings/wallets, /settings/time-zone and so on. */}
-            <Route path="/settings/:slug" element={<SettingsSection me={me} />} />
+            <Route path="/settings/:slug" element={<SettingsSection me={me} onPrefillChat={prefillChat} />} />
             {/* Where pages used to live, so old links and bookmarks still work. */}
             <Route path="/accounting/plan" element={<Navigate to="/accounting/budgets" replace />} />
             <Route path="/accounting/email" element={<Navigate to="/settings/email" replace />} />
@@ -309,7 +338,7 @@ function Cockpit({ me }: { me: Me }) {
           }}
         />
       )}
-      {chat && <ChatDrawer ask={chat.ask} demo={me.demo} onClose={closeChat} onChanged={changed} />}
+      {chat && <ChatDrawer ask={chat.ask} prefill={chat.prefill} prefillKey={chat.prefillKey} restoreScroll={chat.restoreScroll} onOpenView={openView} demo={me.demo} stage={me.stage_enabled} onClose={closeChat} onChanged={changed} />}
       {saved && (
         <Toast
           message={savedMessage(saved.tx, saved.fresh)}
@@ -395,6 +424,20 @@ function Gate() {
       {/* The resume's link: starts a demo account. Anyone already signed in just goes in. */}
       <Route path="/demo" element={me.data ? <Navigate to={landing(me.data)} replace /> : <DemoPage />} />
       <Route path="/login" element={me.data ? <Navigate to={landing(me.data)} replace /> : <LoginPage />} />
+      <Route
+        path="/unreleased/stage"
+        element={
+          !me.data ? (
+            <Navigate to="/login" replace />
+          ) : me.data.user.role === "guest" ? (
+            <Navigate to="/travel" replace />
+          ) : (
+            <RoutedPage>
+              <StagePage />
+            </RoutedPage>
+          )
+        }
+      />
       <Route
         path="*"
         element={

@@ -1,6 +1,8 @@
 """Destination photos from Wikipedia and Wikimedia Commons.
 
-``GET /api/rest_v1/page/summary/{title}`` names a place and gives its latitude;
+``GET /api/rest_v1/page/summary/{title}`` names a place and gives where it is (the
+coordinates are Wikidata's, which is CC0: unlike Google's places they may be kept, and
+trip stops keep them to draw the route; see application/stop_places.py);
 ``GET /api/rest_v1/page/media-list/{title}`` lists the photos in an article, with
 captions; ``/w/api.php?action=query&prop=imageinfo`` gives each photo's size, type,
 author and licence, and a ready-made copy at a standard width. No key is needed:
@@ -24,6 +26,7 @@ from nexus.domain.destination_photos import (
     Candidate,
     Season,
     in_season,
+    place_key,
     plain,
 )
 
@@ -74,19 +77,64 @@ class WikipediaPhotos:
         except ValueError as exc:
             raise PhotoSourceError("Wikipedia's answer wasn't JSON") from exc
 
-    async def place(self, name: str) -> PlaceInfo | None:
+    async def _summary(self, name: str) -> dict[str, Any] | None:
+        """The article's summary when it's a standard article (not missing, not a
+        disambiguation page)."""
         if not _TITLE.match(name.strip()):
             return None
         data = await self._get(f"/api/rest_v1/page/summary/{_page(name.strip())}")
         if not isinstance(data, dict) or data.get("type") != "standard":
-            return None  # missing, or a disambiguation page
+            return None
+        return data
+
+    async def place(self, name: str) -> PlaceInfo | None:
+        data = await self._summary(name)
+        if data is None:
+            return None
         title = plain(str(data.get("title") or ""), 200)
         coords = data.get("coordinates")
-        latitude = None
-        if isinstance(coords, dict) and isinstance(coords.get("lat"), int | float):
-            lat = float(coords["lat"])
-            latitude = lat if -90 <= lat <= 90 else None
-        return PlaceInfo(title or name, latitude) if title or name else None
+        latitude = _degrees(coords.get("lat"), 90) if isinstance(coords, dict) else None
+        longitude = _degrees(coords.get("lon"), 180) if isinstance(coords, dict) else None
+        return PlaceInfo(title or name, latitude, longitude) if title or name else None
+
+    async def locate(self, name: str, context: str | None) -> tuple[float, float] | None:
+        """Where a trip stop is: the article of that name when it has coordinates, else
+        the best article from a search for the name within the trip's destination
+        ("Springfield Japan"); an article has to be about the name, not just near it in
+        the results."""
+        data = await self._summary(name)
+        found = _point(data.get("coordinates")) if data else None
+        if found is not None:
+            return found
+        query = " ".join(f"{name} {context or ''}".split())
+        if not _TITLE.match(query):
+            return None
+        data = await self._get(
+            "/w/api.php",
+            {
+                "action": "query",
+                "format": "json",
+                "formatversion": "2",
+                "generator": "search",
+                "gsrsearch": query,
+                "gsrlimit": "5",
+                "prop": "coordinates",
+                "coprimary": "primary",
+            },
+        )
+        pages = (data or {}).get("query", {}).get("pages", []) if isinstance(data, dict) else []
+        ranked = sorted(
+            (p for p in pages if isinstance(p, dict)) if isinstance(pages, list) else [],
+            key=_rank,
+        )
+        wanted = {w for w in place_key(name).split() if len(w) >= 3}
+        for page in ranked:
+            coords = page.get("coordinates")
+            point = _point(coords[0]) if isinstance(coords, list) and coords else None
+            title_words = set(place_key(str(page.get("title") or "")).split())
+            if point is not None and wanted & title_words:
+                return point
+        return None
 
     async def candidates(self, spot: str, of: Season, latitude: float | None) -> list[Candidate]:
         if not _TITLE.match(spot.strip()):
@@ -151,6 +199,26 @@ class WikipediaPhotos:
         if len(response.content) > MAX_BYTES:
             raise PhotoSourceError("the photo is too large")
         return response.content, mime
+
+
+def _rank(page: dict[str, Any]) -> int:
+    """Where a search result came in the results."""
+    index = page.get("index")
+    return index if isinstance(index, int) else 99
+
+
+def _degrees(value: Any, limit: float) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if abs(value) <= limit else None
+
+
+def _point(coords: Any) -> tuple[float, float] | None:
+    """(latitude, longitude) from a Wikipedia ``coordinates`` object, if both are sane."""
+    if not isinstance(coords, dict):
+        return None
+    lat, lon = _degrees(coords.get("lat"), 90), _degrees(coords.get("lon"), 180)
+    return (lat, lon) if lat is not None and lon is not None else None
 
 
 def _candidate(page: Any, spot: str, named: dict[str, bool]) -> Candidate | None:

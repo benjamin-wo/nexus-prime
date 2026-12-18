@@ -18,16 +18,10 @@ from nexus.domain.access import Invite, Session
 from nexus.domain.alerts import AlertKind, MarketAlert
 from nexus.domain.bookings import Booking, BookingDraft
 from nexus.domain.chat import ChatLine
-from nexus.domain.coach import TrainingProfile
+from nexus.domain.coach import TrainingProfile, WorkoutSuggestion
 from nexus.domain.departments import Run, Usage
 from nexus.domain.destination_photos import DestinationPhoto
-from nexus.domain.email import (
-    EmailConnection,
-    ExpenseDraft,
-    FetchedEmail,
-    InboundEmail,
-    Screening,
-)
+from nexus.domain.email import EmailConnection, ExpenseDraft, FetchedEmail, InboundEmail, Screening
 from nexus.domain.gym import Equipment, Exercise, Level, Muscle
 from nexus.domain.gym_training import Routine, SetEntry, TrainingPlan, WeightUnit, Workout
 from nexus.domain.health import ConsentScope, HealthProfile, Sample, SampleKind
@@ -59,11 +53,11 @@ from nexus.domain.ledger import (
     ZoneSource,
 )
 from nexus.domain.market import Bar, Quote
-from nexus.domain.memory import Memory, MemoryKind
+from nexus.domain.memory import Memory, MemoryKind, Subject
 from nexus.domain.money import Money
 from nexus.domain.news import EarningsDate, NewsItem
 from nexus.domain.notifications import Notification, NotificationSettings, Status
-from nexus.domain.nutrition import Food, MealEntry
+from nexus.domain.nutrition import Food, MealEntry, UserFood
 from nexus.domain.packing import PackItem
 from nexus.domain.planning import Bill, BillOccurrence, Budget, BudgetOverride, SalarySchedule
 from nexus.domain.plans import Followed, SavedPlan
@@ -76,7 +70,7 @@ from nexus.domain.split_habits import SplitHabit
 from nexus.domain.statements import SavedMapping, StatementImport
 from nexus.domain.trip_access import Activity, DigestState, TripAccess, TripInvite, TripMember
 from nexus.domain.trip_changes import TripChange
-from nexus.domain.trips import Share, Trip
+from nexus.domain.trips import Share, Stop, Trip
 from nexus.domain.voice import VoiceSettings
 
 
@@ -711,10 +705,7 @@ class ReceiptStore(Protocol):
     """Private object storage for receipt files."""
 
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
-    async def get(self, key: str) -> bytes:
-        """The file's bytes. Raises if the key is missing."""
-        ...
-
+    async def get(self, key: str) -> bytes: ...  # raises if the key is missing
     async def delete(self, key: str) -> None: ...
     def download_url(self, key: str, *, filename: str, expires: timedelta) -> str:
         """A link that works for ``expires``, for someone already authorised."""
@@ -736,8 +727,7 @@ class SpeechError(Exception):
 
 
 class SpeechToText(Protocol):
-    """Turns a voice note into text. ``audio_format`` is ogg, webm, m4a, aac or mp3.
-    ``names`` are people the user talks about, to help spell them."""
+    """Voice note to text (ogg, webm, m4a, aac or mp3); ``names`` help spell people."""
 
     async def transcribe(
         self, audio: bytes, audio_format: str, names: Sequence[str] = ()
@@ -745,38 +735,41 @@ class SpeechToText(Protocol):
 
 
 class MemoryRepository(Protocol):
-    """What Nexus remembers. Every call is scoped to one user."""
+    """What Nexus remembers, each call for one user. ``if_text``: only while the memory says
+    that. ``set_subjects`` saves subjects (by id, with the text they were sorted from) only
+    while unsorted and unchanged, and touches nothing else."""
 
     async def list_memories(
         self, user_id: UserId, kinds: tuple[MemoryKind, ...] | None = None, limit: int = 500
-    ) -> list[Memory]:
-        """Newest first."""
-        ...
-
+    ) -> list[Memory]: ...  # newest first
     async def search_memories(
         self, user_id: UserId, text: str, kinds: tuple[MemoryKind, ...], limit: int
     ) -> list[Memory]: ...
     async def insert_memory(self, memory: Memory) -> None: ...
     async def update_memory(
-        self, user_id: UserId, memory_id: UUID, text: str, at: datetime
+        self,
+        user_id: UserId,
+        memory_id: UUID,
+        text: str,
+        at: datetime,
+        subjects: tuple[Subject, ...] | None = None,
+        if_text: str | None = None,
     ) -> bool: ...
-    async def delete_memory(self, user_id: UserId, memory_id: UUID) -> bool: ...
+    async def set_subjects(
+        self, user_id: UserId, updates: dict[UUID, tuple[str, tuple[Subject, ...]]]
+    ) -> int: ...
+    async def delete_memory(
+        self, user_id: UserId, memory_id: UUID, if_text: str | None = None
+    ) -> bool: ...
     async def prune_memories(self, user_id: UserId, keep: int) -> int: ...
-    async def add_chat(self, lines: list[ChatLine], keep: int) -> None:
-        """Add lines to the user's chat, keeping their newest ``keep``."""
-        ...
-
-    async def chat(self, user_id: UserId, limit: int, before: int | None = None) -> list[ChatLine]:
-        """The newest ``limit`` lines (with ids below ``before``), oldest first."""
-        ...
-
-    async def get_voice(self, user_id: UserId, *, for_update: bool = False) -> VoiceSettings:
-        """How the user wants Nexus to talk, or the default voice if they never chose."""
-        ...
-
-    async def save_voice(self, user_id: UserId, settings: VoiceSettings, now: datetime) -> None:
-        """Insert or replace the user's voice."""
-        ...
+    async def add_chat(self, lines: list[ChatLine], keep: int) -> None: ...  # keeps newest keep
+    async def chat(
+        self, user_id: UserId, limit: int, before: int | None = None
+    ) -> list[ChatLine]: ...  # oldest first
+    async def get_voice(self, user_id: UserId, *, for_update: bool = False) -> VoiceSettings: ...
+    async def save_voice(  # inserts or replaces
+        self, user_id: UserId, settings: VoiceSettings, now: datetime
+    ) -> None: ...
 
 
 class StatementRepository(Protocol):
@@ -893,6 +886,9 @@ class TripRepository(Protocol):
     async def trips_needing_photos(
         self, since: date, tried_before: datetime, *, limit: int
     ) -> list[Trip]: ...
+    async def trips_needing_stop_places(self, cutoff: date, *, limit: int) -> list[Trip]: ...
+    async def lock_stops(self, trip_id: UUID) -> tuple[Stop, ...] | None: ...
+    async def save_stops(self, trip_id: UUID, stops: tuple[Stop, ...]) -> None: ...
     async def set_trip_photo(self, trip_id: UUID, photo_id: UUID | None, at: datetime) -> None: ...
     async def clear_trip_photo(self, user_id: UserId, trip_id: UUID) -> None: ...
     async def set_photo_choice(
@@ -1129,6 +1125,13 @@ class GymRepository(Protocol):
         """Insert or replace the user's coach inputs."""
         ...
 
+    async def add_workout_suggestion(self, suggestion: WorkoutSuggestion) -> None: ...
+    async def get_workout_suggestion(
+        self, user_id: UserId, suggestion_id: UUID, *, since: datetime
+    ) -> WorkoutSuggestion | None:
+        """The user's suggestion, unless it was made before ``since``."""
+        ...
+
 
 class FoodRepository(Protocol):
     """Food logging: the shared food database and one user's meals. Every meal query filters
@@ -1152,10 +1155,45 @@ class FoodRepository(Protocol):
 
     async def delete_meal(self, user_id: UserId, meal_id: UUID) -> bool: ...
     async def get_meal(self, user_id: UserId, meal_id: UUID) -> MealEntry | None: ...
+    async def latest_meal_since(self, user_id: UserId, since: datetime) -> MealEntry | None:
+        """The meal the user logged (``created_at``) most recently, if at or after ``since``."""
+        ...
+
     async def list_meals(
         self, user_id: UserId, *, start: datetime, end: datetime, limit: int
     ) -> list[MealEntry]:
         """Meals eaten in ``[start, end)``, oldest first."""
+        ...
+
+    async def find_user_food(self, user_id: UserId, key: str) -> UserFood | None:
+        """The user's own dish named ``key`` (a ``dish_key``) or having it as an alias."""
+        ...
+
+    async def get_user_food(self, user_id: UserId, dish_id: UUID) -> UserFood | None: ...
+    async def list_user_foods(self, user_id: UserId) -> list[UserFood]: ...
+    async def save_user_food(self, dish: UserFood) -> None:
+        """Insert the dish, or replace the user's dish of the same name."""
+        ...
+
+    async def delete_user_food(self, user_id: UserId, dish_id: UUID) -> bool: ...
+    async def delete_user_food_named(self, user_id: UserId, key: str) -> None: ...
+    async def add_food_fix_undo(
+        self,
+        user_id: UserId,
+        token: str,
+        snapshot: dict[str, Any],
+        at: datetime,
+        *,
+        since: datetime,
+    ) -> None:
+        """Keep what a correction changed under ``token``, for an Undo button. Also clears this
+        user's entries made before ``since``."""
+        ...
+
+    async def take_food_fix_undo(
+        self, user_id: UserId, token: str, *, since: datetime
+    ) -> dict[str, Any] | None:
+        """Use up an entry made at or after ``since``; None when it is unknown, used or old."""
         ...
 
 
@@ -1220,6 +1258,21 @@ class HealthRepository(Protocol):
     async def get_profile(self, user_id: UserId) -> HealthProfile | None: ...
     async def save_profile(self, profile: HealthProfile) -> None:
         """Insert or replace the user's one profile."""
+        ...
+
+    async def delete_profile(self, user_id: UserId) -> None: ...
+    async def add_profile_undo(
+        self, user_id: UserId, token: str, previous: HealthProfile | None, at: datetime
+    ) -> None:
+        """Keep the profile as it was (None: there was none) under ``token``, for an Undo
+        button. Also clears this user's entries past the 30 minutes they last."""
+        ...
+
+    async def take_profile_undo(
+        self, user_id: UserId, token: str, *, now: datetime
+    ) -> tuple[bool, HealthProfile | None]:
+        """Use up an entry under 30 minutes old: (True, the profile it was, None for none), or
+        (False, None) when it is unknown, used or too old."""
         ...
 
     async def last_safety_event(self, user_id: UserId, kind: str) -> datetime | None:

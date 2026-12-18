@@ -1,10 +1,10 @@
 /* Sub-tabs (DESIGN.md §5 Department tabs): a department's own pages as text on the ground, in Bricolage. The
-   current one is ink and 600 with a 4px --accent dot under it; the others keep the dot's space, transparent, so
+   current one is ink and 600 with a 4px --accent dot under it (one dot for the bar, springing from tab to tab); the others keep the dot's space, transparent, so
    nothing shifts. The rest are --text-muted. 44px tall and wide, for a finger; a long row scrolls sideways
    with no scrollbar, never wraps. Tabs.tsx writes the markup. */
 .dept-tabs {
   display: flex; gap: var(--space-1); max-width: calc(100% + var(--space-3)); margin-left: calc(-1 * var(--space-3));
-  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; position: relative;
 }
 .dept-tabs::-webkit-scrollbar { display: none; }
 
@@ -14,12 +14,10 @@
   font-family: var(--font-ui); font-size: 0.9375rem; font-weight: 500; line-height: 1.2; white-space: nowrap;
   color: var(--text-muted); text-decoration: none; transition: color var(--t-micro);
 }
-.dept-tab::after {
-  content: ""; width: 4px; height: 4px; border-radius: 50%; background: transparent; flex: none;
-}
+/* The dot's space under the label, so nothing shifts; the dot itself is the one .current-dot (motion.css). */
+.dept-tab::after { content: ""; width: 4px; height: 4px; flex: none; }
 .dept-tab:hover { color: var(--text-primary); }
 .dept-tab.active, .dept-tab[aria-current="page"] { color: var(--text-strong); font-weight: 600; }
-.dept-tab.active::after, .dept-tab[aria-current="page"]::after { background: var(--accent); }
 /* The dot's space is under the label; push the label down by the same so it sits in the middle. */
 .dept-tab::before { content: ""; height: 4px; flex: none; }
 

@@ -9,11 +9,13 @@ from pydantic import Field
 
 from nexus.agent import price_text
 from nexus.agent.tools.core import Args, ToolContext, ToolResult, ToolSpec
+from nexus.application.live_prices import sample_fares
 from nexus.application.serp_budget import SearchesPaused
 from nexus.application.web_search import WebSearchError
 from nexus.domain import airports
 from nexus.domain.errors import InvalidInput
 from nexus.domain.live_prices import (
+    DEFAULT_TRIP_DAYS,
     MAX_ADULTS,
     MAX_CALENDAR_DAYS,
     MAX_DAYS_AHEAD,
@@ -81,6 +83,8 @@ async def _web_search(ctx: ToolContext, a: WebSearchArgs) -> ToolResult:
         found.text,
     ]
     if found.sources:
+        # A handle stands for each source's page, whose address the agent never sees.
+        handles = ctx.pages.remember(ctx.user.id, found.sources) if ctx.pages else {}
         lines.append("Sources:")
         for s in found.sources:
             when = (
@@ -88,7 +92,13 @@ async def _web_search(ctx: ToolContext, a: WebSearchArgs) -> ToolResult:
                 if s.published
                 else ""
             )
-            lines.append(f"[{s.id}] {s.title} ({site_name(s.url, s.title)}){when}")
+            page = f" (page {handles[s.id]})" if s.id in handles else ""
+            lines.append(f"[{s.id}] {s.title} ({site_name(s.url, s.title)}){when}{page}")
+        if handles:
+            lines.append(
+                "If this lacks the detail the user needs, read_page can read a source's page: "
+                "call it once with its handle (like p7), not web_search again."
+            )
     lines.append(
         "Answer in your own words and name the source briefly, with its date when it "
         "matters ('per HardwareZone, 11 May'). No web addresses: the links show as buttons "
@@ -135,7 +145,9 @@ class FlightPricesArgs(Args):
         default=None,
         description="With cheapest_to, instead of outbound_date: the first day of a window to "
         "find the cheapest days to fly in ('the cheapest day to fly in December': 1 Dec to "
-        "31 Dec). At most two months wide. One lookup, however many days.",
+        "31 Dec). Use it too for a month with no day named ('a flight in May', 'how much to "
+        "fly to SF in May'): the whole of the next such month that is still ahead, 1 to 31 "
+        "May. At most two months wide. One lookup, however many days.",
     )
     cheapest_to: date | None = Field(
         default=None, description="The last day of the window (see cheapest_from)"
@@ -145,7 +157,13 @@ class FlightPricesArgs(Args):
         ge=1,
         le=MAX_TRIP_DAYS,
         description="With a window: how many days the trip lasts, for return fares ('a week "
-        "in Bangkok': 7). Leave out for one way.",
+        "in Bangkok': 7). Leave it out if the user hasn't said: a window is then priced as a "
+        f"{DEFAULT_TRIP_DAYS}-day return, and you must tell the user you assumed that.",
+    )
+    one_way: bool = Field(
+        default=False,
+        description="With a window: true only when the user says one way. Leave it false "
+        "otherwise (a window with no trip_days is then priced as a return).",
     )
 
 
@@ -201,13 +219,30 @@ async def _flight_prices(ctx: ToolContext, a: FlightPricesArgs) -> ToolResult:
             raise InvalidInput("that window has already passed or is too far ahead: ask again")
         if (end - start).days >= MAX_CALENDAR_DAYS:
             raise InvalidInput("the window is wider than two months: ask for a narrower one")
+        if a.one_way and a.trip_days:
+            raise InvalidInput("one_way and trip_days can't both be given: ask the user which")
+        assumed = a.trip_days is None and not a.one_way
+        trip_days = DEFAULT_TRIP_DAYS if assumed else a.trip_days
         calendar = CalendarQuery(
-            origin, destination, start, end, a.trip_days, a.adults, a.cabin, currency
+            origin, destination, start, end, trip_days, a.adults, a.cabin, currency
         )
         got = await _price_lookup("fares", ctx.prices.calendar(ctx.user.id, calendar, today))
         if isinstance(got, ToolResult):
             return got
-        return ToolResult(price_text.calendar_text(got, ctx.tz))
+        if got.days:
+            return ToolResult(price_text.calendar_text(got, ctx.tz, assumed=assumed))
+        # Google's calendar has nothing for some routes: price a few dates instead.
+        sampled = await _price_lookup(
+            "fares",
+            sample_fares(ctx.prices, ctx.user.id, calendar, today, ctx.now, assumed=assumed),
+        )
+        if isinstance(sampled, ToolResult):
+            return sampled
+        link = next((f.url for f in sampled.fares if f.url), None)
+        return ToolResult(
+            price_text.sampled_text(sampled, ctx.tz),
+            buttons=source_rows([(link, "Google Flights")]) if link else None,
+        )
     outbound = _fare_day(a.outbound_date, ctx, "the outbound date")
     back = _fare_day(a.return_date, ctx, "the return date") if a.return_date else None
     if back is not None and back < outbound:
@@ -293,7 +328,11 @@ SPECS: list[ToolSpec] = [
         "(airline, stops, duration, times, price) in the user's home currency, and whether "
         "the price is low, typical or high for the route. For 'the cheapest day to fly' "
         "give cheapest_from and cheapest_to (a window up to two months) instead of "
-        "outbound_date and it finds the cheapest days in one lookup. Use this, not "
+        "outbound_date and it finds the cheapest days in one lookup: also for a month with "
+        "no day named ('a flight to SF in May': 1 to 31 May of the next May still ahead). "
+        "With no trip length it prices a 14-day return and says so; one_way only if the user "
+        "says one way. Where Google has no calendar for the route it prices three dates "
+        "across the window instead, which are not the cheapest day. Use this, not "
         "web_search, for what a flight costs; for a trip's research use research_trip. "
         "Each lookup uses a small shared allowance (a few a day for each user), so look up "
         "what the user asked for, not every date. Read-only: Nexus can't book flights. "

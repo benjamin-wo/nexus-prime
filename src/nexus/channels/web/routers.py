@@ -25,7 +25,9 @@ from nexus.channels.web import (
     plan_api,
     settings_api,
     travel_api,
+    views_api,
 )
+from nexus.unreleased.stage import api as stage_api
 
 ROUTERS: tuple[APIRouter, ...] = (
     auth_api.router,
@@ -47,4 +49,6 @@ ROUTERS: tuple[APIRouter, ...] = (
     travel_api.router,
     travel_api.shared_router,
     ops_api.router,
+    views_api.router,
+    stage_api.router,
 )

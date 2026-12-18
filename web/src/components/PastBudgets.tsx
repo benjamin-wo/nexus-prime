@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api, type Budget } from "../api";
 import { formatMoney } from "../format";
 import { type MonthKey, monthRange } from "../months";
+import { useCategorySwatch } from "../useCategorySwatch";
 import { CategoryTransactions } from "./CategoryTransactions";
 import { Button } from "./ui";
 
@@ -15,6 +16,7 @@ export function level(percent: number): "ok" | "warn" | "over" {
 }
 
 function Row({ budget, month, timezone }: { budget: Budget; month: MonthKey; timezone?: string }) {
+  const swatch = useCategorySwatch()(budget.name);
   const [showing, setShowing] = useState(false);
   const state = level(budget.percent);
   const left = Number(budget.remaining.amount);
@@ -32,7 +34,7 @@ function Row({ budget, month, timezone }: { budget: Budget; month: MonthKey; tim
       </div>
       {budget.overridden && <p className="caption">Its own limit that month · usually {formatMoney(budget.usual_limit)}</p>}
       <div
-        className={`meter meter-${state}`}
+        className={`meter meter-${state}${state === "ok" ? ` meter-${swatch}` : ""}`}
         role="meter"
         aria-label={`${budget.name} budget used`}
         aria-valuemin={0}

@@ -96,6 +96,16 @@ class Reader(Protocol):
     async def read(self, urls: Sequence[str]) -> ReadPages: ...
 
 
+@dataclass(frozen=True, slots=True)
+class PagesRead:
+    """What reading pages came to: the text of each page that was read, and why the
+    others weren't when it wasn't the page's fault."""
+
+    pages: dict[str, str]
+    no_room: bool = False  # the product's credits for the month are used up
+    failed: bool = False  # the reader didn't answer
+
+
 class Product(StrEnum):
     TRAVEL = "travel"
     INVESTMENT = "investment"
@@ -400,6 +410,11 @@ class KeptReader(_Kept):
     async def read(self, urls: Sequence[str], recent: Recency | None = None) -> dict[str, str]:
         """The pages' text. Read for a ``recent`` news search, a page is kept only as
         long as that search's answers are, so fresh news is never served stale."""
+        return (await self.read_pages(urls, recent)).pages
+
+    async def read_pages(self, urls: Sequence[str], recent: Recency | None = None) -> PagesRead:
+        """``read``, also saying when pages were left unread for want of credits or
+        because the reader failed, rather than because the page can't be read."""
         now = self._clock()
         ttl = keep_for(recent)
         started = time.monotonic()
@@ -413,11 +428,13 @@ class KeptReader(_Kept):
             elif isinstance(body.get("text"), str) and body["text"]:
                 pages[url] = body["text"]
         read = ReadPages({})
+        no_room = failed = False
         if missing and await self._room(now):
             try:
                 read = await self._reader.read(missing)
             except WebSearchError as exc:
                 log.warning("%s page reading failed: %s", self._product, exc)
+                failed = True
             else:
                 await self._spend(now, read.credits)
                 for url in missing:
@@ -425,6 +442,8 @@ class KeptReader(_Kept):
                     await self._keep_body(_page_key(url, recent), {"text": text}, now, ttl)
                     if text:
                         pages[url] = text
+        elif missing:
+            no_room = True
         log.info(
             "pages read (%s): %d of %d in %.1fs, %d kept, %d credits",
             self._product,
@@ -434,4 +453,4 @@ class KeptReader(_Kept):
             len(wanted) - len(missing),
             read.credits,
         )
-        return pages
+        return PagesRead(pages, no_room, failed)

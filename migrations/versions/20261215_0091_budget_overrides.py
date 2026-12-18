@@ -10,8 +10,8 @@ The code that runs before this never reads or writes it, so a rollback of the ap
   usual limit.
 - Row-level security: 0073's pattern for a table tied by ``user_id``.
 
-Revision ID: 0090
-Revises: 0081
+Revision ID: 0091
+Revises: 0090
 Create Date: 2026-11-30
 """
 
@@ -20,8 +20,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0090"
-down_revision: str | None = "0081"
+revision: str = "0091"
+down_revision: str | None = "0090"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

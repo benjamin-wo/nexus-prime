@@ -78,7 +78,7 @@ describe("ChatDrawer on a phone", () => {
     const grab = document.querySelector(".overlay-grab");
     expect(grab).not.toBeNull();
     expect(grab?.closest(".overlay-handle")?.querySelector("header")).not.toBeNull();
-    expect(screen.getByRole("dialog", { name: "Chat" })).toHaveAttribute("aria-modal", "true");
+    expect(screen.getByRole("dialog", { name: "Prime" })).toHaveAttribute("aria-modal", "true");
     // @ts-expect-error jsdom has none
     delete window.matchMedia;
   });
@@ -86,7 +86,7 @@ describe("ChatDrawer on a phone", () => {
   it("is not modal on a desktop", () => {
     mockApi({});
     renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={() => {}} />);
-    expect(screen.getByRole("dialog", { name: "Chat" })).toHaveAttribute("aria-modal", "false");
+    expect(screen.getByRole("dialog", { name: "Prime" })).toHaveAttribute("aria-modal", "false");
   });
 
   it("returns focus to what opened it when it closes", () => {

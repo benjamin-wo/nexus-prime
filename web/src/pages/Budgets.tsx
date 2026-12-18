@@ -8,6 +8,7 @@ import { level } from "../components/PastBudgets";
 import { Button, Figure, Section } from "../components/ui";
 import { formatMoney, isoDay } from "../format";
 import { currentMonth, type MonthKey, monthLabel } from "../months";
+import { useCategorySwatch } from "../useCategorySwatch";
 
 import "./money.css";
 
@@ -133,6 +134,8 @@ function BudgetRow({
   month: MonthKey;
   onChanged: () => void;
 }) {
+  // The category's own colour, the same as everywhere else; a budget that is close or over keeps its status colour.
+  const swatch = useCategorySwatch()(budget.name);
   const [editing, setEditing] = useState(false);
   const [showing, setShowing] = useState(false);
   const [amount, setAmount] = useState(String(Number((budget.usual_limit ?? budget.limit).amount)));
@@ -171,7 +174,7 @@ function BudgetRow({
         </span>
       </div>
       <div
-        className={`meter meter-${state}`}
+        className={`meter meter-${state}${state === "ok" ? ` meter-${swatch}` : ""}`}
         role="meter"
         aria-label={`${budget.name} budget used`}
         aria-valuemin={0}

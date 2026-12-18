@@ -127,6 +127,28 @@ const CLOSED_MONTHS: Record<string, { out: number; in: number; put: number; food
   "2026-10": { out: 2140, in: 5200, put: 1000, food: 900, foodCount: 12, count: 31 },
   "2026-09": { out: 2320, in: 4200, put: 800, food: 700, foodCount: 9, count: 27 },
 };
+const sgd = (amount: string) => ({ amount, currency: "SGD" });
+/** The views Prime can show in the chat, with made-up figures: what GET /views/{kind} answers and the frame it sends. */
+const VIEWS: Record<string, { params: Record<string, unknown>; caption: string; summary: Record<string, unknown>; show: Record<string, unknown> }> = (() => {
+  const make = (kind: string, params: Record<string, unknown>, caption: string, summary: Record<string, unknown>) => ({
+    params,
+    caption,
+    summary,
+    show: { view_id: kind, kind, params, focus: true, caption, summary },
+  });
+  return {
+    "finance.month_outlook": make("finance.month_outlook", { month: "2026-09" }, "Your outlook for September 2026", {
+      status: "ok",
+      received: sgd("5000.00"),
+      spent: sgd("2100.50"),
+      overall: sgd("2899.50"),
+      headroom: sgd("900.00"),
+      shortfall: null,
+    }),
+    "health.today": make("health.today", {}, "Your day", { day: "2026-09-27", meals: 1, kcal: "675", protein_g: "30", kcal_target: null }),
+  };
+})();
+
 /** Months before those, for the chart. */
 const EARLIER_SPENDING: Record<string, number> = { "2026-06": 2210, "2026-07": 1190.25, "2026-08": 1655 };
 
@@ -193,6 +215,9 @@ export async function fakeApi(
     /** Pretend today is this day (YYYY-MM-DD) for the Money overview: its chart ends with that month
      * and the months before it have the made-up figures above. The spec sets the page's clock to match. */
     today = null as string | null,
+    /** Prime shows views as cards in the chat (GET /config says so): "how am I doing this month?" brings the month
+     * outlook and "had chicken rice" the day's food, each with GET /views/{kind} behind it (made-up figures). */
+    views = false,
     /** Whether the "Track which card paid" preference starts on (GET /me and PUT /settings/preferences). */
     trackCards = true,
     /** Whether Invest and Travel are in the menu (GET /me preferences, and PUT /settings/preferences): true shows
@@ -214,6 +239,8 @@ export async function fakeApi(
 ) {
   let session = signedIn || demo;
   /** Whether the session is the demo account (signing out ends it). */
+  // The chat lines the server keeps for turns that showed views (the history sends them back).
+  const viewLines: Record<string, unknown>[] = [];
   let demoSession = demo;
   let demoLeft = demoMessages;
   /** When the demo ends: just under a day from the first ask. */
@@ -470,7 +497,14 @@ export async function fakeApi(
     tripNow: { today: { amount: string; currency: string }; per_day_left: { amount: string; currency: string } } | null;
     /** Emails answered "Move": the email and what was sent. */
     emailMoves: { id: string; body: Record<string, unknown> }[];
-    memories: { id: string; kind: string; text: string; happened_on: string | null; updated_at: string }[];
+    memories: {
+      id: string;
+      kind: string;
+      text: string;
+      happened_on: string | null;
+      updated_at: string;
+      subjects: { name: string; kind: "person" | "place" | "trip" | "habit" }[] | null;
+    }[];
     frequency: string;
     subs: { id: string; name: string; status: string; amount: string }[];
     email: {
@@ -620,9 +654,30 @@ export async function fakeApi(
     tripNow: null,
     emailMoves: [],
     memories: [
-      { id: "m1", kind: "fact", text: "Ann is the user's sister.", happened_on: null, updated_at: "2026-09-28T06:00:00Z" },
-      { id: "m2", kind: "preference", text: "Wants short replies.", happened_on: null, updated_at: "2026-09-28T06:00:00Z" },
-      { id: "m3", kind: "episode", text: "The Grab ride was for work.", happened_on: "2026-09-27", updated_at: "2026-09-28T06:00:00Z" },
+      {
+        id: "m1",
+        kind: "fact",
+        text: "Ann is the user's sister.",
+        happened_on: null,
+        updated_at: "2026-09-28T06:00:00Z",
+        subjects: [{ name: "Ann", kind: "person" }],
+      },
+      {
+        id: "m2",
+        kind: "preference",
+        text: "Wants short replies.",
+        happened_on: null,
+        updated_at: "2026-09-28T06:00:00Z",
+        subjects: [],
+      },
+      {
+        id: "m3",
+        kind: "episode",
+        text: "The Grab ride was for work.",
+        happened_on: "2026-09-27",
+        updated_at: "2026-09-28T06:00:00Z",
+        subjects: [{ name: "Ann", kind: "person" }],
+      },
     ],
     frequency: "daily",
     subs: [
@@ -923,7 +978,12 @@ export async function fakeApi(
       return json(route, { detail: "guests can only open the trips they are on" }, 403);
     }
     if (path === "/config")
-      return json(route, { bot_username: "nexus_test_bot" });
+      return json(route, { bot_username: "nexus_test_bot", views_enabled: views });
+    if (path.startsWith("/views/") && views) {
+      const kind = path.slice("/views/".length);
+      const view = VIEWS[kind];
+      return view ? json(route, { view_id: kind, kind, params: view.params, caption: view.caption, summary: view.summary }) : json(route, { detail: "no such view" }, 404);
+    }
     if (path === "/me") {
       if (!session) return json(route, { detail: "not signed in" }, 401);
       return json(route, meBody());
@@ -2609,6 +2669,21 @@ export async function fakeApi(
       for (const w of wallets) w.usual = w.id === chosen?.id;
       return route.fulfill({ status: 204 });
     }
+    if (path === "/wallets/spend" && method === "GET") {
+      const month = url.searchParams.get("month") ?? "";
+      const paid = live().filter((t) => t.direction === "out" && t.occurred_at.startsWith(month));
+      const add = (mine: typeof paid) => ({
+        total: { amount: mine.reduce((sum, t) => sum + Number(t.amount.amount), 0).toFixed(4), currency: "SGD" },
+        count: mine.length,
+        unconverted: [],
+      });
+      const perWallet = wallets
+        .filter(paysFor)
+        .map((w) => ({ wallet_id: w.id, ...add(paid.filter((t) => t.paid_with?.id === w.id)) }))
+        .filter((w) => w.count > 0)
+        .sort((a, b) => Number(b.total.amount) - Number(a.total.amount));
+      return json(route, { month, wallets: perWallet, no_card: add(paid.filter((t) => !t.paid_with)) });
+    }
     const walletSpend = path.match(/^\/wallets\/([\w-]+)\/spend$/);
     if (walletSpend && method === "GET") {
       const month = url.searchParams.get("month") ?? "";
@@ -3307,10 +3382,6 @@ export async function fakeApi(
       state.memories = [];
       return route.fulfill({ status: 204 });
     }
-    if (path.startsWith("/memories/") && method === "DELETE") {
-      state.memories = state.memories.filter((m) => `/memories/${m.id}` !== path);
-      return route.fulfill({ status: 204 });
-    }
     if (path === "/category-rules" && method === "GET") return json(route, state.rules);
     if (path === "/category-rules" && method === "PUT") {
       const pattern = String(body.pattern).trim().toLowerCase();
@@ -3461,6 +3532,7 @@ export async function fakeApi(
           ]
         : [];
       const before = url.searchParams.get("before");
+      if (viewLines.length > 0 && !before) return json(route, { lines: viewLines, more: false, pending: null });
       if (before) {
         return json(route, {
           lines: [{ id: 1, role: "user", text: "hello from last week", channel: "web", at: "2026-09-20T01:00:00Z" }],
@@ -3473,7 +3545,7 @@ export async function fakeApi(
     if (path === "/chat" || path === "/chat/stream") {
       // The stream sends the same replies as the plain endpoint, after one made-up step: the chat
       // reads both the same way.
-      const answer = (r: Route, replies: unknown) =>
+      const answer = (r: Route, replies: unknown, shown: unknown[] = []) =>
         path === "/chat"
           ? json(r, replies)
           : r.fulfill({
@@ -3483,6 +3555,7 @@ export async function fakeApi(
                 ": open\n\n" +
                 `event: step\ndata: ${JSON.stringify({ label: "Working on it", state: "running" })}\n\n` +
                 `event: step\ndata: ${JSON.stringify({ label: "Working on it", state: "done" })}\n\n` +
+                shown.map((v) => `event: view.show\ndata: ${JSON.stringify(v)}\n\n`).join("") +
                 `event: replies\ndata: ${JSON.stringify(replies)}\n\n`,
             });
       state.chatSent.push(String(body.message));
@@ -3491,6 +3564,25 @@ export async function fakeApi(
         if (demoLeft <= 0) return answer(route, [{ text: "That's the end of the demo's messages. Sign in with Telegram to keep going.", buttons: [] }]);
         demoLeft -= 1;
         return answer(route, [{ text: "Here's what I found in the demo data.", buttons: [] }]);
+      }
+      // What the server keeps with a turn: the person's line and Prime's, with the views' kind, params and focus only.
+      const keep = (reply: string, shown: Record<string, unknown>[]) => {
+        const at = new Date().toISOString();
+        const id = viewLines.length + 1;
+        viewLines.push(
+          { id, role: "user", text: String(body.message), channel: "web", at },
+          { id: id + 1, role: "nexus", text: reply, channel: "web", at, views: shown.map(({ kind, params, focus }) => ({ kind, params, focus })) },
+        );
+      };
+      if (views && /this month/.test(String(body.message))) {
+        const shown = [VIEWS["finance.month_outlook"].show];
+        keep("You're on track this month.", shown);
+        return answer(route, [{ text: "You're on track this month.", buttons: [], views: shown }], shown);
+      }
+      if (views && /chicken rice/.test(String(body.message))) {
+        const shown = [VIEWS["health.today"].show];
+        keep("Logged chicken rice.", shown);
+        return answer(route, [{ text: "Logged chicken rice.", buttons: [], views: shown }], shown);
       }
       if (String(body.message).startsWith("How much is a PS6")) {
         // A web answer: its sources come as src: buttons, two to a row, for the chat to draw as chips.

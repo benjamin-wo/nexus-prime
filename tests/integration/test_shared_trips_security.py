@@ -18,7 +18,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.routing import APIRoute
+from fastapi.routing import APIRoute, APIWebSocketRoute
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -339,7 +339,11 @@ def _flat(routes: Any) -> Iterator[Any]:
 
 def api_routes(app: Any, *prefixes: str) -> list[APIRoute]:
     routes = [r for r in _flat(app.routes) if getattr(r, "path", "").startswith(prefixes)]
-    odd = [r for r in routes if not isinstance(r, APIRoute)]
+    # A WebSocket takes no Request, so it signs the session in itself (and refuses a guest);
+    # tests/unit/unreleased/test_stage_api.py covers it. It is the only one.
+    sockets = [r for r in routes if isinstance(r, APIWebSocketRoute)]
+    assert {r.path for r in sockets} <= {"/api/unreleased/stage/ws"}
+    odd = [r for r in routes if not isinstance(r, APIRoute | APIWebSocketRoute)]
     assert not odd, f"routes that are not plain API routes need a place here: {odd}"
     return [r for r in routes if isinstance(r, APIRoute)]
 

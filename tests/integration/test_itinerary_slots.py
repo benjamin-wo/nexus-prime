@@ -16,6 +16,7 @@ from nexus.application.places import Places
 from nexus.application.routes import Leg, Routes
 from nexus.domain import itinerary
 from nexus.domain.bookings import Booking
+from nexus.domain.directions import Option
 from nexus.domain.ledger import User
 from nexus.domain.places import Point
 from nexus.domain.routes import Mode
@@ -41,6 +42,17 @@ class Slow:
     async def route(self, origin: str, destination: str, mode: Mode) -> Leg | None:
         await asyncio.sleep(30)
         return None
+
+    async def directions(
+        self,
+        origin: str,
+        destination: str,
+        mode: Mode,
+        leave_at: datetime | None = None,
+        arrive_by: datetime | None = None,
+    ) -> list[Option]:
+        await asyncio.sleep(30)
+        return []
 
 
 class Day:

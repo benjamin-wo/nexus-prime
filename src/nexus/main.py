@@ -6,6 +6,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI
@@ -66,6 +67,7 @@ from nexus.application.serp_budget import SerpBudget
 from nexus.application.travel_research import research_kind
 from nexus.application.weather import Weather, WeatherSource
 from nexus.application.web_lookup import WebLookup
+from nexus.application.web_pages import PageReading, WebPages
 from nexus.application.web_search import KeptReader, KeptSearch, LiveSearch, Product, WebSearch
 from nexus.application.whereabouts import ZoneFinder
 from nexus.channels.telegram import webhook as telegram_webhook
@@ -157,6 +159,7 @@ class Overrides:
     weather: WeatherSource | None = None
     ideas: IdeaFinder | None = None
     lookup: WebLookup | None = None
+    pages: PageReading | None = None  # reading web pages the user sent or a search found
     live_prices: PriceLooker | None = None  # live fares, product prices and flight status
     statement_pages: StatementPageReader | None = None
     speech: SpeechToText | None = None
@@ -402,6 +405,7 @@ async def _telegram_runtime(
     zones: ZoneFinder | None = None,
     demo: DemoStore | None = None,
     prices: PriceLooker | None = None,
+    pages: PageReading | None = None,
 ) -> telegram_webhook.TelegramRuntime:
     def uow() -> SqlUnitOfWork:
         return SqlUnitOfWork(engine)
@@ -435,8 +439,11 @@ async def _telegram_runtime(
             routes=routes,
             ideas=ideas,
             lookup=lookup,
+            pages=pages,
             prices=prices,
             zones=zones,
+            origin=settings.public_origin,
+            views=settings.views_enabled,
         )
     )
     graph = agent_graph.compile(checkpointer)
@@ -500,6 +507,8 @@ async def _telegram_runtime(
             receipt_text=receipt_text,
             demo=demo,
             meals=meals,
+            origin=settings.public_origin,
+            views=settings.views_enabled,
         ),
         client=client,
     )
@@ -513,6 +522,8 @@ class Web:
     general: LiveSearch
     # Reads the articles behind an investment plan's headlines; None without Tavily.
     news: KeptReader | None
+    # Reads the pages the chat is sent or finds, in general's share; None without Tavily.
+    pages: KeptReader | None = None
 
 
 async def build_web(
@@ -544,18 +555,21 @@ async def build_web(
             uow, product, primary=primary, fallback=fallback, monthly_credits=monthly, clock=clock
         )
 
-    news = (
-        KeptReader(
-            uow,
-            Product.INVESTMENT,
-            reader=TavilyReader(http, tavily.get_secret_value()),
-            monthly_credits=monthly,
-            clock=clock,
+    reader = TavilyReader(http, tavily.get_secret_value()) if tavily else None
+
+    def kept(product: Product) -> KeptReader | None:
+        return (
+            KeptReader(uow, product, reader=reader, monthly_credits=monthly, clock=clock)
+            if reader
+            else None
         )
-        if tavily
-        else None
+
+    return Web(
+        search(Product.TRAVEL),
+        search(Product.GENERAL),
+        kept(Product.INVESTMENT),
+        kept(Product.GENERAL),
     )
-    return Web(search(Product.TRAVEL), search(Product.GENERAL), news)
 
 
 def _travel_model(settings: Settings) -> str:
@@ -644,20 +658,34 @@ async def _ideas(
     )
 
 
-def _lookup(settings: Settings, overrides: Overrides, web: Web | None) -> WebLookup | None:
-    """Looking things up on the web from chat, within general's share of the credits.
-    None without web search."""
-    if overrides.lookup is not None:
-        return overrides.lookup
-    if web is None:
-        return None
-    return web_lookup(settings, web)
+def _lookups(
+    settings: Settings, overrides: Overrides, web: Web | None
+) -> tuple[WebLookup | None, PageReading | None]:
+    """Looking things up on the web from chat, and reading pages the user sent or a search
+    found, within general's share of the credits and one rate limit. Each is None without
+    web search (reading pages: without Tavily)."""
+    limiter = RateLimiter()
+    lookup = overrides.lookup
+    if lookup is None and web is not None:
+        lookup = web_lookup(settings, web, limiter=limiter)
+    pages = overrides.pages
+    if pages is None and web is not None and web.pages is not None:
+        own = urlsplit(settings.public_origin or "").hostname
+        writer = build_web_writer(settings, _travel_model(settings))
+        pages = WebPages(web.pages, writer, limiter=limiter, blocked=[own] if own else [])
+    return lookup, pages
 
 
-def web_lookup(settings: Settings, web: Web, clock: Callable[[], datetime] = utcnow) -> WebLookup:
+def web_lookup(
+    settings: Settings,
+    web: Web,
+    clock: Callable[[], datetime] = utcnow,
+    limiter: RateLimiter | None = None,
+) -> WebLookup:
     """The chat's web lookup: general's search, answered by the travel research model.
     The app and the evals' ``--live-web`` both build it here."""
-    return WebLookup(web.general, build_web_writer(settings, _travel_model(settings)), clock=clock)
+    writer = build_web_writer(settings, _travel_model(settings))
+    return WebLookup(web.general, writer, clock=clock, limiter=limiter)
 
 
 def _queue_memory(
@@ -802,10 +830,11 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
                 places = await _places(resolved, extra, stack, extra.clock or utcnow)
                 ideas = await _ideas(resolved, extra, stack, web, places, extra.clock or utcnow)
                 routes = await _routes(resolved, extra, stack, extra.clock or utcnow)
+                lookup, pages = _lookups(resolved, extra, web)
                 telegram = await _telegram_runtime(
                     resolved, engine, extra, stack, rates, archive, models, email, departments,
-                    places, ideas, _lookup(resolved, extra, web), routes, weather, demo,
-                    serp.prices if serp else extra.live_prices,
+                    places, ideas, lookup, routes, weather, demo,
+                    serp.prices if serp else extra.live_prices, pages,
                 )  # fmt: skip
                 app.state.telegram = telegram
                 origin = resolved.public_origin

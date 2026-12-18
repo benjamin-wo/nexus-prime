@@ -13,14 +13,6 @@
 .wallet-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); min-width: 0; }
 .wallet-note { flex: 1 1 100%; margin: 0; }
 .wallet-usual { display: grid; gap: var(--space-2); margin-top: var(--space-4); max-width: 420px; }
-.wallet-spend { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
-.wallet-spend-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.wallet-spend-head h3 { margin: 0; }
-.wallet-spend-list { list-style: none; margin: 0; padding: 0; display: grid; }
-.wallet-spend-list > li + li { border-top: 1px solid var(--border-card); }
-.wallet-spend-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); padding: var(--space-3) 0; }
-.wallet-spend-name { font-weight: 600; flex: 1 1 10rem; min-width: 0; }
-.wallet-spend-figure { font-variant-numeric: tabular-nums lining-nums; }
 
 /* Settings: the investment fields inside the Telegram updates card. */
 .settings-group { display: grid; gap: var(--space-4); margin-top: var(--space-5); padding-top: var(--space-5); border-top: 1px solid var(--border-card); }
@@ -156,9 +148,55 @@
 .invite-row .row-line { width: 100%; }
 .invite-row .error-text { margin: 0; padding: 0 0 var(--space-3); }
 
+/* Import: one past import. */
 .memory-row {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
   padding: 8px 0; border-bottom: 1px solid var(--border-subtle);
 }
 .memory-row:last-child { border-bottom: none; }
-.memory-row > .confirm-box, .memory-row > .error-text { flex: 1 1 100%; margin-top: 0; }
+
+/* Settings: What Nexus remembers (read-only notes, groups, search and month folds). */
+.mem-view { display: grid; gap: var(--space-5); }
+.mem-search-wrap { display: grid; }
+.mem-search { border-radius: 999px; border-color: var(--border-input); }
+.mem-groups { display: grid; gap: var(--space-6); }
+.mem-group { display: grid; gap: var(--space-2); }
+.mem-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.mem-group-title { margin: 0; font-size: 1rem; font-weight: 600; color: var(--text-strong); }
+.mem-group .row-trailing { font-size: 0.875rem; font-weight: 400; color: var(--text-muted); }
+.mem-show-all { justify-self: start; margin-left: calc(-1 * var(--space-4)); }
+.mem-change { justify-self: start; margin-left: calc(-1 * var(--space-4)); }
+.mem-group-head .mem-change { margin-left: 0; margin-right: calc(-1 * var(--space-4)); }
+.mem-lines { list-style: none; margin: 0; padding: 0; display: grid; }
+.mem-line {
+  padding: var(--space-3) 0; border-top: 1px solid var(--border-card);
+  font-family: var(--font-body); font-size: 1rem; line-height: 1.5; color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.mem-line:first-child { border-top: 0; }
+.mem-date { font-family: var(--font-ui); font-size: 0.8125rem; font-weight: 500; color: var(--text-muted); }
+.mem-months { display: grid; }
+.mem-month { border-top: 1px solid var(--border-card); }
+.mem-month:first-child { border-top: 0; }
+.mem-month-toggle {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  width: 100%; min-height: 44px; padding: var(--space-2) 0; border: 0; border-radius: var(--radius-inner);
+  background: transparent; color: var(--text-strong); font: inherit; font-weight: 500; text-align: left; cursor: pointer;
+  transition: background var(--t-micro);
+}
+.mem-month-toggle:hover { background: var(--bg-card-hover); }
+.mem-note { display: grid; gap: var(--space-4); }
+.mem-note-title { margin: 0; font-size: 1.375rem; font-weight: 600; letter-spacing: -0.02em; color: var(--text-strong); }
+.mem-note-title:focus { outline: none; }
+.mem-note-title:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 6px; }
+.mem-linked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding-top: var(--space-2); border-top: 1px solid var(--border-card); }
+.mem-linked-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
+.mem-linked-link {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-1);
+  color: var(--accent-text); font-weight: 500; text-decoration: underline;
+  text-decoration-color: var(--link-underline); text-underline-offset: 3px;
+}
+.mem-linked-link:hover, .mem-linked-link:focus-visible { text-decoration-color: var(--accent-text); }
+.mem-note-foot { padding-top: var(--space-1); }
+.mem-foot { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--border-card); }
+.mem-foot > .btn { margin-left: calc(-1 * var(--space-4)); }
