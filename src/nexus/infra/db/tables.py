@@ -1252,6 +1252,14 @@ trips = Table(
     # suggestions the user said aren't needed (0048).
     Column("todos", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
     Column("prep_dismissed", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("watch_amount", MONEY),
+    Column("watch_ceiling", MONEY),
+    CheckConstraint(
+        "(watch_amount IS NULL AND watch_ceiling IS NULL) OR "
+        "(watch_amount IS NOT NULL AND watch_ceiling IS NOT NULL "
+        "AND watch_amount > 0 AND watch_ceiling > 0)",
+        name="rate_watch",
+    ),
     ForeignKeyConstraint(["user_id"], ["users.id"]),
     ForeignKeyConstraint(["photo_id"], ["destination_photos.id"], ondelete="SET NULL"),
     UniqueConstraint("id", "user_id"),

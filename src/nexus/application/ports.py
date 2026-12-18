@@ -70,7 +70,7 @@ from nexus.domain.split_habits import SplitHabit
 from nexus.domain.statements import SavedMapping, StatementImport
 from nexus.domain.trip_access import Activity, DigestState, TripAccess, TripInvite, TripMember
 from nexus.domain.trip_changes import TripChange
-from nexus.domain.trips import Share, Stop, Trip
+from nexus.domain.trips import RateWatch, Share, Stop, Trip
 from nexus.domain.voice import VoiceSettings
 
 
@@ -824,6 +824,14 @@ class TripRepository(Protocol):
     async def insert_trip(self, trip: Trip, home: str) -> None: ...
     async def update_trip(self, trip: Trip, home: str) -> None: ...
     async def delete_trip(self, user_id: UserId, trip_id: UUID) -> bool: ...
+    async def set_rate_watch(
+        self, user_id: UserId, trip_id: UUID, watch: RateWatch | None, today: date
+    ) -> bool: ...
+
+    async def watched_pairs(self, now: datetime) -> list[tuple[str, str]]:
+        """Distinct public currency pairs across active non-demo watches."""
+        ...
+
     async def get_trip(self, user_id: UserId, trip_id: UUID) -> Trip | None: ...
     async def list_trips(self, user_id: UserId) -> list[Trip]: ...
     async def set_link(
@@ -1477,6 +1485,10 @@ class WebRepository(Protocol):
 class ExternalCacheRepository(Protocol):
     """Answers from outside services kept for a while, shared by all users: the key is a
     hash of what was asked and the value only the answer."""
+
+    async def cached_values(self, keys: list[str], now: datetime) -> dict[str, Any]:
+        """The unexpired values for a batch of cache keys."""
+        ...
 
     async def cached(self, key: str, now: datetime) -> tuple[Any, datetime] | None:
         """The answer kept under ``key`` and when it goes stale, unless it already has."""

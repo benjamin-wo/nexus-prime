@@ -43,6 +43,20 @@ class KeptAnswers:
             log.warning("couldn't read a kept %s answer", kind, exc_info=True)
             return None
 
+    async def many(self, kind: str, asks: set[str], now: datetime) -> dict[str, Any]:
+        """One read and one timeout budget, regardless of the number of watches."""
+        if not asks:
+            return {}
+        keys = {_key(kind, ask): ask for ask in asks}
+        try:
+            async with asyncio.timeout(TIMEOUT):
+                async with self._uow() as db:
+                    rows = await db.external_cache.cached_values(list(keys), now)
+                    return {keys[key]: value for key, value in rows.items()}
+        except Exception:
+            log.warning("couldn't read kept %s answers", kind, exc_info=True)
+            return {}
+
     async def put(
         self, kind: str, ask: str, value: Any, expires_at: datetime, now: datetime
     ) -> None:

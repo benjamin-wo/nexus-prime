@@ -19,6 +19,14 @@ class SqlExternalCacheRepository:
     def __init__(self, connection: AsyncConnection) -> None:
         self._c = connection
 
+    async def cached_values(self, keys: list[str], now: datetime) -> dict[str, Any]:
+        rows = await self._c.execute(
+            select(external_cache.c.key, external_cache.c.value).where(
+                external_cache.c.key.in_(keys), external_cache.c.expires_at > now
+            )
+        )
+        return {row.key: row.value for row in rows}
+
     async def cached(self, key: str, now: datetime) -> tuple[Any, datetime] | None:
         row = (
             await self._c.execute(

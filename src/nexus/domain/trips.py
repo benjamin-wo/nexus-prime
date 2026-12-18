@@ -72,6 +72,14 @@ class Stop:
 
 
 @dataclass(frozen=True, slots=True)
+class RateWatch:
+    """Owner-only. Price this exact amount in the home currency through the trip's end."""
+
+    amount: Money
+    ceiling: Money
+
+
+@dataclass(frozen=True, slots=True)
 class Trip:
     id: UUID
     user_id: UserId
@@ -103,6 +111,7 @@ class Trip:
     # The Prep tab: to-dos, and the suggestions the user said aren't needed (see prep.py).
     todos: tuple[Todo, ...] = ()
     prep_dismissed: tuple[str, ...] = ()
+    rate_watch: RateWatch | None = None
 
     @property
     def days(self) -> int:

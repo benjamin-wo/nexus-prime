@@ -161,7 +161,15 @@ def without_money(booking: Booking) -> Booking:
 def without_trip_money(trip: Trip) -> Trip:
     """A trip as a member sees it: no budget, set-aside or planned amounts, and nothing
     of how its costs are split (the setting, or the expense ids kept out of it)."""
-    return replace(trip, budget=None, set_aside=None, planned={}, split_evenly=True, not_split=())
+    return replace(
+        trip,
+        budget=None,
+        set_aside=None,
+        planned={},
+        split_evenly=True,
+        not_split=(),
+        rate_watch=None,
+    )
 
 
 def without_cover_money(cover: Cover) -> Cover:

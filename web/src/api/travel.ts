@@ -366,7 +366,17 @@ export type TripSaving = {
   pay_schedule: boolean;
 };
 
+export type RateWatch = {
+  amount: Money;
+  ceiling: Money;
+  cost: Money | null;
+  published: string | null;
+  checked: string | null;
+  met: boolean;
+};
+
 export type TripDetail = {
+  rate_watch?: RateWatch | null;
   trip: Trip;
   bookings: Booking[];
   /** Each day's entries in order, as the server arranges them. */

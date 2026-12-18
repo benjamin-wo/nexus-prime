@@ -91,7 +91,7 @@ from nexus.infra.email.agentmail import AgentMailInboxes
 from nexus.infra.email.gmail import GmailMailbox
 from nexus.infra.exercises import load_catalogue
 from nexus.infra.foods import load_foods
-from nexus.infra.fx.frankfurter import FrankfurterRates
+from nexus.infra.fx.frankfurter import FrankfurterRates, rate_client
 from nexus.infra.guides.wikivoyage import Wikivoyage
 from nexus.infra.http import timed_client
 from nexus.infra.llm.factory import (
@@ -807,7 +807,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
             if resolved.telegram_enabled:
                 rates = extra.rates
                 if rates is None:
-                    http = await stack.enter_async_context(timed_client())
+                    http = await stack.enter_async_context(rate_client())
                     rates = StoredRates(FrankfurterRates(http), lambda: SqlUnitOfWork(engine))
                 prices = await _prices(resolved, extra, stack)
                 news = await _news(resolved, extra, stack)

@@ -163,6 +163,11 @@ async def update_trip(
             not_split=current.not_split,
             todos=current.todos,
             prep_dismissed=current.prep_dismissed,
+            rate_watch=current.rate_watch
+            if current.currency == trip.currency
+            and current.rate_watch
+            and current.rate_watch.ceiling.currency == user.home_currency
+            else None,
         )
         with suppress(InvalidInput):  # else the new dates leave them out: back to the hotels'
             trip = replace(trip, stops=clean_stops(trip, current.stops))

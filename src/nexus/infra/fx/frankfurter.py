@@ -14,10 +14,13 @@ import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
+from urllib.request import getproxies, proxy_bypass
 
 import httpx
 
 from nexus.application.fx import Rate
+from nexus.infra.http import TimedTransport
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +32,14 @@ LOOKUP_SECONDS = 2.0
 # How long a failed lookup, and today's rate once found, are remembered per pair and day.
 FAILURE_MEMORY_SECONDS = 600.0
 TODAY_MEMORY_SECONDS = 600.0
+
+
+def rate_client() -> httpx.AsyncClient:
+    """Explicit transports skip HTTPX's environment routing. Respect HTTPS_PROXY
+    and NO_PROXY for the public FX host without changing credentialed clients."""
+    host = urlsplit(BASE_URL).hostname
+    proxy = getproxies().get("https") if host and not proxy_bypass(host) else None
+    return httpx.AsyncClient(transport=TimedTransport(httpx.AsyncHTTPTransport(proxy=proxy)))
 
 
 def _utc_today() -> date:

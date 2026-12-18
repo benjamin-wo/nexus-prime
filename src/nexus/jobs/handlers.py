@@ -12,7 +12,7 @@ from nexus.agent.service import Button
 from nexus.application import bills as bill_cases
 from nexus.application import bookings as booking_cases
 from nexus.application import budgets as budget_cases
-from nexus.application import costs, erasure
+from nexus.application import costs, erasure, radar
 from nexus.application import demo as demo_cases
 from nexus.application import departments as department_cases
 from nexus.application import destination_photos as photo_cases
@@ -60,6 +60,7 @@ SUBSCRIPTIONS_SWEEP = "subscriptions.sweep"
 DEMO_PURGE = "demo.purge"
 MEMORY_UPDATE = "memory.update"  # in PRIVATE_KINDS: its payload is the user's words
 SCHEDULES = (
+    Schedule(radar.SWEEP, radar.INTERVAL),
     Schedule(BUDGETS_SWEEP, timedelta(minutes=10)),
     Schedule(BILLS_SWEEP, timedelta(minutes=30)),
     Schedule(PAYDAY_SWEEP, timedelta(minutes=30)),
@@ -341,6 +342,12 @@ def build_handlers(
         if started:
             log.info("plans: started %d refreshes", started)
 
+    async def sweep_radar(_: dict[str, Any]) -> None:
+        await radar.sweep(uow(), clock())
+
+    async def check_rate(payload: dict[str, Any]) -> None:
+        await radar.refresh(uow, rates, payload["base"], payload["quote"], clock())
+
     async def travel_reminders(_: dict[str, Any]) -> None:
         sent = await booking_cases.remind_everyone(uow, now=clock())
         if sent:
@@ -391,6 +398,8 @@ def build_handlers(
         stop_cases.STOPS_JOB: trip_stop_places,
         plan_cases.FOLLOW_JOB: follow_plans,
         refresh_cases.REFRESH_JOB: refresh_plans,
+        radar.SWEEP: sweep_radar,
+        radar.REFRESH: check_rate,
         booking_cases.REMIND_JOB: travel_reminders,
         whereabouts_cases.FOLLOW_JOB: follow_zones,
         trip_access_cases.DIGEST_JOB: trip_digest,

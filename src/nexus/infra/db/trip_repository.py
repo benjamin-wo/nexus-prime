@@ -5,7 +5,20 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Date, Row, and_, cast, delete, exists, func, insert, or_, select, update
+from sqlalchemy import (
+    Date,
+    Row,
+    and_,
+    case,
+    cast,
+    delete,
+    exists,
+    func,
+    insert,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -28,7 +41,7 @@ from nexus.domain.trip_access import (
     TripRole,
 )
 from nexus.domain.trip_changes import ChangeKind, TripChange
-from nexus.domain.trips import GettingAround, Share, Trip
+from nexus.domain.trips import GettingAround, RateWatch, Share, Trip
 from nexus.infra.db.ledger_repository import _transaction
 from nexus.infra.db.stop_place_repository import StopPlaceQueries, stop_from_json, stop_json
 from nexus.infra.db.tables import (
@@ -78,6 +91,9 @@ def _trip(row: Row[Any]) -> Trip:
         split_evenly=row.split_evenly,
         not_split=tuple(UUID(i) for i in (row.not_split or [])),
         todos=todos_from_rows(row.todos),
+        rate_watch=RateWatch(Money(row.watch_amount, row.currency), Money(row.watch_ceiling, home))
+        if row.watch_amount is not None
+        else None,
         prep_dismissed=tuple(k for k in (row.prep_dismissed or []) if isinstance(k, str)),
     )
 
@@ -113,11 +129,50 @@ class SqlTripRepository(StopPlaceQueries):
             )
         )
 
+    async def set_rate_watch(
+        self, user_id: UserId, trip_id: UUID, watch: RateWatch | None, today: date
+    ) -> bool:
+        stmt = update(trips).where(trips.c.user_id == user_id, trips.c.id == trip_id)
+        if watch:
+            stmt = stmt.where(
+                trips.c.currency == watch.amount.currency,
+                trips.c.home_currency == watch.ceiling.currency,
+                trips.c.end_on >= today,
+            )
+        result = await self._db.execute(
+            stmt.values(
+                watch_amount=watch.amount.amount if watch else None,
+                watch_ceiling=watch.ceiling.amount if watch else None,
+            )
+        )
+        return bool(result.rowcount)
+
+    async def watched_pairs(self, now: datetime) -> list[tuple[str, str]]:
+        rows = await self._db.execute(
+            select(trips.c.currency, trips.c.home_currency)
+            .join(users, users.c.id == trips.c.user_id)
+            .where(
+                trips.c.watch_amount.is_not(None),
+                trips.c.end_on >= cast(func.timezone(users.c.timezone, now), Date),
+                trips.c.home_currency == users.c.home_currency,
+                users.c.demo_expires_at.is_(None),
+            )
+            .distinct()
+        )
+        return [(row.currency, row.home_currency) for row in rows]
+
     async def update_trip(self, trip: Trip, home: str) -> None:
+        same_pair = and_(trips.c.currency == trip.currency, trips.c.home_currency == home)
         await self._db.execute(
             update(trips)
             .where(trips.c.user_id == trip.user_id, trips.c.id == trip.id)
-            .values(**_values(trip, home))
+            .values(
+                **_values(trip, home),
+                # Never reinterpret a target after changing either currency. Preserve a
+                # concurrent watch edit when only the itinerary changed.
+                watch_amount=case((same_pair, trips.c.watch_amount)),
+                watch_ceiling=case((same_pair, trips.c.watch_ceiling)),
+            )
         )
 
     async def delete_trip(self, user_id: UserId, trip_id: UUID) -> bool:

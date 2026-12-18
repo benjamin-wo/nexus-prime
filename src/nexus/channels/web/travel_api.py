@@ -17,6 +17,7 @@ from nexus.application import bookings as booking_cases
 from nexus.application import destination_photos as photo_cases
 from nexus.application import places as place_cases
 from nexus.application import prep as prep_cases
+from nexus.application import radar
 from nexus.application import routes as route_cases
 from nexus.application import travel_research as research_cases
 from nexus.application import trip_access as access_cases
@@ -70,6 +71,7 @@ from nexus.domain.trips import (
     MAX_STOP_NAME,
     MAX_STOPS,
     GettingAround,
+    RateWatch,
     Stop,
     Trip,
 )
@@ -536,7 +538,29 @@ def _balance(b: PersonBalance) -> BalanceOut:
     )
 
 
+class RateWatchOut(Model):
+    amount: MoneyOut
+    ceiling: MoneyOut
+    cost: MoneyOut | None
+    published: date | None
+    checked: datetime | None
+    met: bool
+
+
+async def _watch_out(web: WebRuntime, watch: RateWatch) -> RateWatchOut:
+    [result] = await radar.observations(web.uow, [watch], web.clock())
+    return RateWatchOut(
+        amount=money(watch.amount),
+        ceiling=money(watch.ceiling),
+        cost=money(result.cost) if result else None,
+        published=result.published if result else None,
+        checked=result.checked if result else None,
+        met=bool(result and result.met),
+    )
+
+
 class TripDetailOut(Model):
+    rate_watch: RateWatchOut | None = None
     trip: TripOut
     # Null for a member of the trip (``trip.role``), who gets the plan and no money.
     spending: SpendingOut | None
@@ -831,7 +855,10 @@ async def _detailed(view: trip_cases.TripView, web: WebRuntime, user: User) -> T
         place_cases.suggested_stops(web.places, user.id, view.trip, view.bookings),
         photo_cases.photos_of(web.uow(), [view.trip]),
     )
-    return _detail(view, web, photos, suggested, owner=user)
+    detail = _detail(view, web, photos, suggested, owner=user)
+    if watch := radar.active(view.trip, user, view.today):
+        detail.rate_watch = await _watch_out(web, watch)
+    return detail
 
 
 @router.get("/trips/{trip_id}")
@@ -999,6 +1026,36 @@ async def remove_expense(trip_id: str, transaction_id: str, auth: Auth, web: Run
         _uuid(transaction_id, "transaction"),
         now=web.clock(),
     )
+
+
+# --- personal exchange rate watch ---------------------------------------------------------
+
+
+class RateWatchIn(Model):
+    currency: str = Field(pattern="^[A-Z]{3}$")
+    home: str = Field(pattern="^[A-Z]{3}$")
+    amount: str = Field(pattern=r"^[0-9]{1,15}(?:[.][0-9]{1,4})?$")
+    ceiling: str = Field(pattern=r"^[0-9]{1,15}(?:[.][0-9]{1,4})?$")
+
+
+@router.put("/trips/{trip_id}/rate-watch")
+async def set_rate_watch(trip_id: str, body: RateWatchIn, auth: Auth, web: Runtime) -> RateWatchOut:
+    await _open(web, auth, trip_id, owner_only=True)
+    watch = RateWatch(Money.of(body.amount, body.currency), Money.of(body.ceiling, body.home))
+    await radar.configure(web.uow(), auth.user, _uuid(trip_id), watch, _today(auth, web))
+    # The watch is durable even when the source is temporarily unavailable.
+    try:
+        async with asyncio.timeout(4):
+            await radar.refresh(web.uow, web.rates, body.currency, body.home, web.clock())
+    except Exception:
+        log.warning("initial rate watch refresh failed")
+    return await _watch_out(web, watch)
+
+
+@router.delete("/trips/{trip_id}/rate-watch", status_code=204)
+async def stop_rate_watch(trip_id: str, auth: Auth, web: Runtime) -> None:
+    await _open(web, auth, trip_id, owner_only=True)
+    await radar.configure(web.uow(), auth.user, _uuid(trip_id), None, _today(auth, web))
 
 
 # --- splitting costs, what others paid, and settling up -----------------------------------

@@ -21,6 +21,7 @@ from nexus.application import bookings as booking_cases
 from nexus.application import budgets as budget_cases
 from nexus.application import duplicates as duplicate_cases
 from nexus.application import email as email_cases
+from nexus.application import radar
 from nexus.application import trips as trip_cases
 from nexus.application.fx import RateSource
 from nexus.application.ports import UnitOfWork
@@ -62,7 +63,7 @@ class FeedAction:
 class FeedItem:
     department: str
     # "email", "duplicates", "budget", "bill", "missed_move", "plan_hit", "big_move",
-    # "earnings", "trip_budget", "booking", "booking_soon", "prep", "settle_up"
+    # "earnings", "trip_budget", "booking", "booking_soon", "prep", "settle_up", "rate_watch"
     kind: str
     text: str
     link: str  # the web app page that deals with it
@@ -524,4 +525,27 @@ async def _travel_items(uow: UowFactory, user: User, now: datetime) -> list[Feed
         trips = await tx.trips.list_trips(user.id)
         bookings = await tx.trips.upcoming_bookings(user.id, local.date())
     soon = _soon_bookings(bookings, {t.id for t in trips}, local)
-    return [item for _, item in soon] + _prep(trips, local.date())
+    items = [item for _, item in soon] + _prep(trips, local.date())
+    # At most one gentle prompt, for the earliest matching trip. All watches remain
+    # visible in their trips. Use public evidence only, never a network call on Home.
+    watching = [
+        (trip, watch)
+        for trip in sorted(trips, key=lambda t: (t.start, t.id))
+        if (watch := radar.active(trip, user, local.date())) is not None
+    ]
+    results = await radar.observations(uow, [w for _, w in watching], now)
+    for (trip, target), result in zip(watching, results, strict=True):
+        if result and result.met:
+            items.append(
+                FeedItem(
+                    "travel",
+                    "rate_watch",
+                    f"{trip.destination}: {target.amount} ≈ {result.cost} before fees "
+                    f"(limit {target.ceiling}, {result.published:%d %b} rate)",
+                    f"/travel/trips/{trip.id}?tab=money&watch=rate",
+                    today=True,
+                    subject=trip.destination,
+                )
+            )
+            break
+    return items

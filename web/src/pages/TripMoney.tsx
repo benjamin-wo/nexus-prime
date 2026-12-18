@@ -6,6 +6,7 @@ import { formatMoney, formatWithHome } from "../format";
 import { Roll } from "../motion";
 import { day } from "./TripBits";
 import { KIND_LABEL, LogAction, LogConfirm, useCoverLog } from "./TripPrepParts";
+import { RateWatchPanel } from "./RateWatchPanel";
 import { stageOf } from "./TripStage";
 import { Button, Row, RowList, Section } from "../components/ui";
 import { amount, failure, joinNames, moneyOf, plannedAhead, plural, positive } from "./tripMoneyText";
@@ -195,7 +196,7 @@ const bookingsPaid = (detail: TripDetail) => detail.bookings.filter((b) => b.cos
 /** The covers and documents from Prep that carry a cost (the owner's: a member never has one). */
 const coversPaid = (detail: TripDetail) => (detail.covers ?? []).filter((c) => c.cost !== null);
 
-type SectionId = "where" | "planned" | "aside" | "bookings" | "expenses" | "paid" | "travellers";
+type SectionId = "rate" | "where" | "planned" | "aside" | "bookings" | "expenses" | "paid" | "travellers";
 
 /** One row of the Details accordion: a 56px header button, and its content when open. */
 function DetailRow({ id, title, summary, open, onToggle, children }: { id: SectionId; title: string; summary: string; open: boolean; onToggle: () => void; children: ReactNode }) {
@@ -295,13 +296,16 @@ export function MoneySummary({ detail }: { detail: TripDetail }) {
 /** The Money tab: one summary, what needs doing, then the details one section at a time.
  * ``adding``: the tab's + was pressed: a planned cost, or (with other travellers) a choice
  * between that and a cost someone else paid. */
-export function MoneyTab({ detail, onChange, adding, onAddDone }: { detail: TripDetail; onChange: () => void; adding: boolean; onAddDone: () => void }) {
+export function MoneyTab({ detail, onChange, adding, onAddDone, openWatch }: { openWatch?: boolean; detail: TripDetail; onChange: () => void; adding: boolean; onAddDone: () => void }) {
   const stage = stageOf(detail);
   const { trip } = detail;
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState<"planned" | "paid" | null>(null);
   const [form, setForm] = useState<"planned" | "paid" | null>(null);
-  const [open, setOpen] = useState<SectionId | null>(null);
+  const [open, setOpen] = useState<SectionId | null>(openWatch ? "rate" : null);
+  useEffect(() => {
+    if (openWatch) document.getElementById("money-sec-rate-title")?.scrollIntoView?.({ block: "center" });
+  }, [openWatch]);
   const hasOthers = trip.companions.length > 0;
   useEffect(() => {
     if (!adding) setKind(null);
@@ -345,6 +349,11 @@ export function MoneyTab({ detail, onChange, adding, onAddDone }: { detail: Trip
           <DetailRow id="where" title="Where it goes" summary={s ? plural(s.categories.length, "category", "categories") : ""} open={open === "where"} onToggle={() => toggle("where")}>
             <WhereItGoes detail={detail} />
           </DetailRow>
+          {s && trip.role !== "member" && trip.currency !== s.spent.currency && trip.status !== "finished" && (
+            <DetailRow id="rate" title="Exchange rate" summary={detail.rate_watch?.met ? "Target met" : detail.rate_watch ? "Watching" : "Set a watch"} open={open === "rate"} onToggle={() => toggle("rate")}>
+              <RateWatchPanel key={trip.id} trip={trip} home={s.spent.currency} watch={detail.rate_watch ?? null} onChange={onChange} />
+            </DetailRow>
+          )}
           <DetailRow id="planned" title="Planned costs" summary={planned === 0 ? "None yet" : plural(planned, "cost")} open={open === "planned"} onToggle={() => toggle("planned")}>
             <PlannedPanel detail={detail} onChange={onChange} adding={showForm("planned")} onAdd={() => setForm("planned")} onAddDone={formDone} />
           </DetailRow>

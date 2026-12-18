@@ -399,3 +399,50 @@ describe("Details", () => {
     expect(screen.getByRole("form", { name: "Add a planned cost" })).toBeTruthy();
   });
 });
+
+describe("exchange rate watch", () => {
+  const watch = {
+    amount: { currency: "JPY", amount: "10000.0000" }, ceiling: sgd("90.0000"), cost: sgd("90"),
+    met: true, published: "2027-03-31", checked: "2027-04-01T01:00:00Z",
+  };
+
+  it("saves the two amounts with their currencies only after a deliberate submit", async () => {
+    const calls = mockApi({ "PUT /travel/trips/t1/rate-watch": () => watch });
+    const user = userEvent.setup();
+    show(detail());
+    await user.click(screen.getByRole("button", { name: /Exchange rate/ }));
+    await user.type(screen.getByLabelText("Amount needed (JPY)"), "10000");
+    await user.type(screen.getByLabelText("Spend at most (SGD)"), "90");
+    expect(calls).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Watch rate" }));
+    expect(await screen.findByText("Watch saved.")).toBeVisible();
+    expect(calls).toEqual([{ method: "PUT", path: "/travel/trips/t1/rate-watch", body: { currency: "JPY", home: "SGD", amount: "10000", ceiling: "90" } }]);
+  });
+
+  it("does not guess what a comma means for a financial limit", async () => {
+    const calls = mockApi({});
+    const user = userEvent.setup();
+    show(detail());
+    await user.click(screen.getByRole("button", { name: /Exchange rate/ }));
+    await user.type(screen.getByLabelText("Amount needed (JPY)"), "10000");
+    await user.type(screen.getByLabelText("Spend at most (SGD)"), "90,00");
+    await user.click(screen.getByRole("button", { name: "Watch rate" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Use a dot for decimals");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("opens the evidence from Today and lets the owner stop the watch", async () => {
+    const calls = mockApi({ "DELETE /travel/trips/t1/rate-watch": () => null });
+    renderWithProviders(<MoneyTab detail={detail({ rate_watch: watch })} onChange={vi.fn()} adding={false} onAddDone={() => {}} openWatch />);
+    expect(screen.getByRole("link", { name: "Frankfurter" })).toBeVisible();
+    expect(screen.getByLabelText("Amount needed (JPY)")).toHaveValue("10000");
+    await userEvent.click(screen.getByRole("button", { name: "Stop watching" }));
+    expect(await screen.findByText("Watch stopped.")).toBeVisible();
+    expect(calls[0].method).toBe("DELETE");
+  });
+
+  it("omits the control for a domestic trip", () => {
+    show(detail({ trip: { currency: "SGD" } }));
+    expect(screen.queryByRole("button", { name: /Exchange rate/ })).toBeNull();
+  });
+});

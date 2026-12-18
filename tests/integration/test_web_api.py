@@ -3120,3 +3120,63 @@ async def test_a_direct_voice_gets_no_emoji_in_the_web_chat(world: World) -> Non
     texts = [x["text"] for x in history["lines"] if x["role"] == "nexus"]
     assert texts[0] == "Dining Out's at 182.20 of 200 — 91% used\nLogged 2.20"
     assert not any(ch in "".join(texts) for ch in "✅⚠🎉")
+
+
+async def test_rate_watch_is_private_and_refreshes_by_public_pair(world: World) -> None:
+    from nexus.application import radar
+    from nexus.infra.db.uow import SqlUnitOfWork
+
+    owner, invite = await owner_and_invite(world)
+    member = world.browser()
+    assert (await member.login(MEMBER, invite=invite)).is_success
+    body = {"destination": "Kyoto", "currency": "JPY", "start": "2026-10-01", "end": "2026-10-07"}
+    path = "/api/travel/trips/" + (await owner.send("POST", "/api/travel/trips", body)).json()["id"]
+    url = path + "/rate-watch"
+    target = {"amount": "10000", "currency": "JPY", "ceiling": "90", "home": "SGD"}
+
+    async def matches() -> list[str]:
+        return [
+            i["link"] for i in (await owner.get("/api/home")).json() if i["kind"] == "rate_watch"
+        ]
+
+    assert (await owner.send("PUT", url, {**target, "amount": "0.1"})).status_code == 422
+    assert (await owner.send("PUT", url, {**target, "home": "USD"})).status_code == 422
+    saved = await owner.send("PUT", url, target)
+    assert saved.status_code == 200 and saved.json()["cost"] is None
+    assert not await matches()
+    token = (await owner.send("POST", path + "/invites")).json()["token"]
+    assert (await member.send("POST", f"/api/travel/invites/{token}/accept")).is_success
+    assert (await member.get(path)).json()["rate_watch"] is None
+    assert (await member.send("PUT", url, target)).status_code in (403, 404)
+    assert (await member.send("DELETE", url)).status_code in (403, 404)
+
+    def uow() -> SqlUnitOfWork:
+        return SqlUnitOfWork(world.engine)
+
+    # A later trip uses the same public data. Show only the earlier matching plan.
+    later = {**body, "destination": "Tokyo", "start": "2026-10-05"}
+    other = (
+        "/api/travel/trips/" + (await owner.send("POST", "/api/travel/trips", later)).json()["id"]
+    )
+    assert (await owner.send("PUT", other + "/rate-watch", target)).is_success
+    assert await radar.sweep(uow(), NOW) == 1
+    assert await radar.sweep(uow(), NOW) == 0
+    world.rates.published[("JPY", "SGD")] = {NOW.date(): "0.009"}
+    await radar.refresh(uow, world.rates, "JPY", "SGD", NOW)
+    assert await matches() == [path.removeprefix("/api") + "?tab=money&watch=rate"]
+    assert (await owner.get(path)).json()["rate_watch"]["met"]
+    assert (await owner.get(other)).json()["rate_watch"]["met"]
+    assert (await owner.send("DELETE", other + "/rate-watch")).is_success
+    assert (await owner.send("PUT", path, {**body, "notes": "hotel"})).is_success
+    assert (await owner.get(path)).json()["rate_watch"]["met"]
+    assert (await owner.send("PUT", url, {**target, "ceiling": "89"})).is_success
+    assert not await matches()
+    assert (await owner.send("DELETE", url)).status_code == 204
+    assert (await owner.get(path)).json()["rate_watch"] is None
+    assert (await owner.send("PUT", url, target)).is_success
+    assert (await owner.send("PUT", path, {**body, "currency": "USD"})).is_success
+    assert (await owner.get(path)).json()["rate_watch"] is None
+    assert (await owner.send("PUT", url, {**target, "currency": "USD"})).is_success
+    world.clock.now = NOW + timedelta(days=12)
+    assert not await matches()
+    assert await radar.sweep(uow(), world.clock.now) == 0

@@ -194,3 +194,20 @@ async def test_distinct_rates_for_one_summary_are_fetched_together() -> None:
     found = await fx.rates_for(Slow(), "SGD", wanted)
     assert len(found) == 9 and all(r is not None for r in found.values())
     assert 2 <= peak <= 4  # together, but bounded
+
+
+@pytest.mark.parametrize("bypass", [True, False])
+async def test_public_rate_client_respects_proxy_exclusions(
+    monkeypatch: pytest.MonkeyPatch, bypass: bool
+) -> None:
+    seen: list[str | None] = []
+
+    def transport(*, proxy: str | None) -> httpx.MockTransport:
+        seen.append(proxy)
+        return httpx.MockTransport(lambda _: httpx.Response(404))
+
+    monkeypatch.setattr(frankfurter_module, "getproxies", lambda: {"https": "http://proxy.test"})
+    monkeypatch.setattr(frankfurter_module, "proxy_bypass", lambda host: bypass)
+    monkeypatch.setattr(httpx, "AsyncHTTPTransport", transport)
+    async with frankfurter_module.rate_client():
+        assert seen == [None if bypass else "http://proxy.test"]

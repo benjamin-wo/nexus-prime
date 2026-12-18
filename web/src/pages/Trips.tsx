@@ -371,7 +371,7 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
           {tab === "ideas" && <IdeasTab detail={data} onChange={refresh} viewing={selectedDay || null} />}
           {tab === "money" && (
             <div className="trip-narrow trip-money-tab">
-              <MoneyTab detail={data} onChange={refresh} adding={addingCost} onAddDone={() => setAddingCost(false)} />
+              <MoneyTab openWatch={params.get("watch") === "rate"} detail={data} onChange={refresh} adding={addingCost} onAddDone={() => setAddingCost(false)} />
             </div>
           )}
           {tab === "prep" && (

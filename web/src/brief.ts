@@ -205,7 +205,11 @@ function needRow(item: FeedItem): TodayRow {
   let meter: TodayRow["meter"];
   let warn = item.when === "now";
   let sub = label;
-  if (subject && days != null) {
+  if (item.kind === "rate_watch") {
+    lead = "Radar";
+    clause = `the ${subject ?? "trip"} exchange rate meets your target before fees`;
+    sub = undefined;
+  } else if (subject && days != null) {
     // The lead says when, so the title keeps what it is ("Rent (1,800.00 SGD)").
     title = item.text.replace(/\s+(?:due (?:today|tomorrow|in \d+ days)|overdue)$/, "");
     lead = dayLead(days);
