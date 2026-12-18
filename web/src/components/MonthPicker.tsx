@@ -3,16 +3,18 @@ import { Icon } from "./Icon";
 import { Button } from "./ui";
 
 /** "‹ October 2026 ›": steps a page through months, from two years back to the current
- * one (never a future month). The month is a live region, so a screen reader hears it
+ * one (or `ahead` months past it, for a page that plans ahead; none by default). The month is a live region, so a screen reader hears it
  * change. */
 export function MonthPicker({
   month,
   current,
   onChange,
+  ahead = 0,
 }: {
   month: MonthKey;
   current: MonthKey;
   onChange: (month: MonthKey) => void;
+  ahead?: number;
 }) {
   return (
     <div className="month-picker" role="group" aria-label="Month">
@@ -32,7 +34,7 @@ export function MonthPicker({
         variant="text"
         className="month-step"
         aria-label="Next month"
-        disabled={month >= current}
+        disabled={month >= shiftMonth(current, ahead)}
         onClick={() => onChange(shiftMonth(month, 1))}
       >
         <Icon name="chevron" size={18} />

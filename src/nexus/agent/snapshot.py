@@ -232,7 +232,7 @@ async def _budgets(ctx: ToolContext) -> str:
     if not statuses:
         return ""
     items = [
-        f"{s.name} {_money(s.spent)} of {_money(s.budget.limit)} ({s.percent}%, "
+        f"{s.name} {_money(s.spent)} of {_money(s.limit)} ({s.percent}%, "
         f"{_money(s.remaining)} left)"
         for s in statuses
     ]

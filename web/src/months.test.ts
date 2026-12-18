@@ -57,3 +57,12 @@ describe("names", () => {
     expect(monthName("2026-09")).toBe("September");
   });
 });
+
+describe("pickedMonth ahead", () => {
+  it("takes a coming month only up to the months a page asks for", () => {
+    expect(pickedMonth("2026-12", "2026-11")).toBe("2026-11");
+    expect(pickedMonth("2026-12", "2026-11", 12)).toBe("2026-12");
+    expect(pickedMonth("2027-11", "2026-11", 12)).toBe("2027-11");
+    expect(pickedMonth("2027-12", "2026-11", 12)).toBe("2026-11");
+  });
+});

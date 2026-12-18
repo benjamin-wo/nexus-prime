@@ -224,6 +224,17 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
             updated_at=now,
         )
         await add(
+            t["budget_overrides"],
+            id=uid(),
+            user_id=user,
+            budget_id=budget,
+            period=date(2026, 12, 1),
+            amount=Decimal("900"),
+            currency="SGD",
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
             t["budget_alerts"],
             budget_id=budget,
             period=date(2026, 9, 1),

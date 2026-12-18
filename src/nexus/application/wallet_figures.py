@@ -225,7 +225,7 @@ async def month_plan(uow: UowFactory, rates: RateSource, user: User, *, now: dat
     warning = None
     if overall is not None:
         warning = await _plan_warning(
-            uow, rates, user, overall.budget.limit, today=today, now=now, skipped=skipped
+            uow, rates, user, overall.limit, today=today, now=now, skipped=skipped
         )
     return MonthPlan(
         currency=home,

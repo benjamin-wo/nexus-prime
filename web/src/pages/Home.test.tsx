@@ -143,7 +143,7 @@ function serve(answers: Answers = {}) {
 const renderHome = (onLog = vi.fn()) => renderWithProviders(<Home me={me} onLog={onLog} />);
 
 const overallBudget = (limit: string): Budget => ({
-  id: "b", category_id: null, name: "Overall", limit: sgd(limit), spent: sgd("412.00"), remaining: sgd("0"), percent: 41, unconverted: [],
+  id: "b", category_id: null, name: "Overall", limit: sgd(limit), usual_limit: sgd(limit), overridden: false, override_months: [], spent: sgd("412.00"), remaining: sgd("0"), percent: 41, unconverted: [],
 });
 const headlineOf = () => screen.findByRole("region", { name: "This month" });
 /** Pretend it is 21 October, 11:00 in Singapore (10 days of the month to go), with timers left alone. */

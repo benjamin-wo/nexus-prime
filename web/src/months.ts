@@ -44,10 +44,11 @@ export function earliestMonth(current: MonthKey): MonthKey {
 }
 
 /** What the address asks for, or the current month when that is missing, not a month,
- * in the future, or further back than can be picked. */
-export function pickedMonth(raw: string | null, current: MonthKey): MonthKey {
+ * further ahead than `ahead` months (none unless a page asks for some), or further back
+ * than can be picked. */
+export function pickedMonth(raw: string | null, current: MonthKey, ahead = 0): MonthKey {
   if (!raw || !PATTERN.test(raw)) return current;
-  return raw <= current && raw >= earliestMonth(current) ? raw : current;
+  return raw <= shiftMonth(current, ahead) && raw >= earliestMonth(current) ? raw : current;
 }
 
 /** First and last day of a month, as YYYY-MM-DD (the end is inclusive, as `/summary` takes it). */

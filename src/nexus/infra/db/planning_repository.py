@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import Row, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -15,6 +15,7 @@ from nexus.domain.planning import (
     Bill,
     BillOccurrence,
     Budget,
+    BudgetOverride,
     Cadence,
     PayRule,
     SalarySchedule,
@@ -24,6 +25,7 @@ from nexus.infra.db.tables import (
     bill_occurrences,
     bills,
     budget_alerts,
+    budget_overrides,
     budgets,
     jobs,
     not_demo,
@@ -39,6 +41,17 @@ def _budget(row: Row[Any]) -> Budget:
         id=row.id,
         user_id=UserId(row.user_id),
         category_id=row.category_id,
+        limit=Money(row.amount, row.currency),
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+def _override(row: Row[Any]) -> BudgetOverride:
+    return BudgetOverride(
+        budget_id=row.budget_id,
+        user_id=UserId(row.user_id),
+        month=row.period,
         limit=Money(row.amount, row.currency),
         created_at=row.created_at,
         updated_at=row.updated_at,
@@ -153,6 +166,56 @@ class SqlPlanningRepository:
             delete(budgets).where(b.user_id == user_id, b.id == budget_id)
         )
         return bool(result.rowcount)
+
+    async def upsert_override(self, override: BudgetOverride) -> BudgetOverride:
+        # The foreign key includes user_id, so only a budget of this user can be overridden.
+        stmt = pg_insert(budget_overrides).values(
+            id=uuid4(),
+            user_id=override.user_id,
+            budget_id=override.budget_id,
+            period=override.month,
+            amount=override.limit.amount,
+            currency=override.limit.currency,
+            created_at=override.created_at,
+            updated_at=override.updated_at,
+        )
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["budget_id", "period"],
+            set_={
+                "amount": stmt.excluded.amount,
+                "currency": stmt.excluded.currency,
+                "updated_at": stmt.excluded.updated_at,
+            },
+        )
+        row = (await self._db.execute(stmt.returning(budget_overrides))).one()
+        return _override(row)
+
+    async def delete_override(self, user_id: UserId, budget_id: UUID, month: date) -> bool:
+        o = budget_overrides.c
+        result = await self._db.execute(
+            delete(budget_overrides).where(
+                o.user_id == user_id, o.budget_id == budget_id, o.period == month
+            )
+        )
+        return bool(result.rowcount)
+
+    async def overrides_for(self, user_id: UserId, month: date) -> list[BudgetOverride]:
+        """Every override the user has for ``month`` (its first day)."""
+        o = budget_overrides.c
+        rows = await self._db.execute(
+            select(budget_overrides).where(o.user_id == user_id, o.period == month)
+        )
+        return [_override(r) for r in rows]
+
+    async def overrides_of(self, user_id: UserId, budget_id: UUID) -> list[BudgetOverride]:
+        """Every month the budget has its own limit for, oldest first."""
+        o = budget_overrides.c
+        rows = await self._db.execute(
+            select(budget_overrides)
+            .where(o.user_id == user_id, o.budget_id == budget_id)
+            .order_by(o.period)
+        )
+        return [_override(r) for r in rows]
 
     async def users_with_budgets(self) -> list[UserId]:
         rows = await self._db.execute(
