@@ -251,7 +251,7 @@ describe("the sign-in page", () => {
     render(<App client={new QueryClient({ defaultOptions: { queries: { retry: false } } })} />);
     const demo = await screen.findByRole("link", { name: "Try the live demo" });
     expect(demo).toHaveAttribute("href", "/demo");
-    expect(screen.getByText(/AI lifestyle manager/)).toBeInTheDocument();
+    expect(screen.getByText("Ask about your money, trips and plans on Telegram or the web.")).toBeInTheDocument();
     await waitFor(() => expect(document.querySelector(".tg-login script")).not.toBeNull());
   });
 

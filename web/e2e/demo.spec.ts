@@ -8,7 +8,9 @@ test("a signed-out visitor sees the landing page and goes into the demo from it"
   const state = await fakeApi(page, { signedIn: false });
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByText("An AI lifestyle manager you talk to, on Telegram and the web.")).toBeVisible();
+  await expect(page.getByText("Ask about your money, trips and plans on Telegram or the web.")).toBeVisible();
+  const journal = page.locator("img.login-journal");
+  await expect.poll(() => journal.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   // The demo leads, with the Telegram sign-in under it.
   const demo = page.getByRole("link", { name: "Try the live demo" });
   const widget = page.locator(".tg-login");
