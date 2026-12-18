@@ -3180,3 +3180,39 @@ async def test_rate_watch_is_private_and_refreshes_by_public_pair(world: World) 
     world.clock.now = NOW + timedelta(days=12)
     assert not await matches()
     assert await radar.sweep(uow(), world.clock.now) == 0
+
+
+async def test_day_watch_is_private_and_prioritizes_family_over_rain(world: World) -> None:
+    from nexus.infra.db.uow import SqlUnitOfWork
+
+    owner, invite = await owner_and_invite(world)
+    member = world.browser()
+    assert (await member.login(MEMBER, invite=invite)).is_success
+    day = (NOW.date() + timedelta(days=1)).isoformat()
+    body = {"destination": "Kyoto", "currency": "JPY", "start": day, "end": day}
+    path = "/api/travel/trips/" + (await owner.send("POST", "/api/travel/trips", body)).json()["id"]
+    url = path + "/day-watch"
+    target = {"day": day, "city": "Kyoto", "start": "18:00", "end": "19:00"}
+    assert (await owner.send("PUT", url, {**target, "start": "20:00"})).status_code == 422
+    assert (await owner.send("PUT", url, {**target, "day": str(NOW.date())})).status_code == 422
+    assert (await owner.send("PUT", url, target)).status_code == 204
+    assert (await owner.get(path)).json()["day_watch"]["rain"] == 60
+    async with SqlUnitOfWork(world.engine) as tx:
+        assert await tx.trips.watched_cities(NOW) == ["Kyoto"]
+
+    async def watches() -> list[str]:
+        return [
+            i["kind"] for i in (await owner.get("/api/home")).json() if i["kind"].endswith("_watch")
+        ]
+
+    assert await watches() == ["weather_watch"]
+    plan = {"kind": "activity", "name": "Garden tour", "day": day, "at": "18:20"}
+    assert (await owner.send("POST", path + "/bookings", plan)).status_code == 201
+    assert await watches() == ["family_watch"]
+    token = (await owner.send("POST", path + "/invites")).json()["token"]
+    assert (await member.send("POST", f"/api/travel/invites/{token}/accept")).is_success
+    assert (await member.get(path)).json()["day_watch"] is None
+    assert (await member.send("PUT", url, target)).status_code in (403, 404)
+    assert (await member.send("DELETE", url)).status_code in (403, 404)
+    assert (await owner.send("DELETE", url)).status_code == 204
+    assert not await watches()

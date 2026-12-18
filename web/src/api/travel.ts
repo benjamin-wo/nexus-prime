@@ -375,7 +375,20 @@ export type RateWatch = {
   met: boolean;
 };
 
+export type DayWatch = {
+  day: string;
+  city: string | null;
+  start: string | null;
+  end: string | null;
+  place: string | null;
+  checked: string | null;
+  rain: number | null;
+  condition: string | null;
+  message: string | null;
+};
+
 export type TripDetail = {
+  day_watch?: DayWatch | null;
   rate_watch?: RateWatch | null;
   trip: Trip;
   bookings: Booking[];

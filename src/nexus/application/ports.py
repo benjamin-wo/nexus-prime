@@ -22,6 +22,7 @@ from nexus.application.public_data_ports import (
 from nexus.application.public_data_ports import (
     WebRepository as WebRepository,
 )
+from nexus.application.radar_port import RadarRepository
 from nexus.domain.access import Invite, Session
 from nexus.domain.alerts import AlertKind, MarketAlert
 from nexus.domain.bookings import Booking, BookingDraft
@@ -78,7 +79,7 @@ from nexus.domain.split_habits import SplitHabit
 from nexus.domain.statements import SavedMapping, StatementImport
 from nexus.domain.trip_access import Activity, DigestState, TripAccess, TripInvite, TripMember
 from nexus.domain.trip_changes import TripChange
-from nexus.domain.trips import RateWatch, Share, Stop, Trip
+from nexus.domain.trips import Share, Stop, Trip
 from nexus.domain.voice import VoiceSettings
 
 
@@ -828,18 +829,10 @@ class TripExpense:
     day: date  # local
 
 
-class TripRepository(Protocol):
+class TripRepository(RadarRepository, Protocol):
     async def insert_trip(self, trip: Trip, home: str) -> None: ...
     async def update_trip(self, trip: Trip, home: str) -> None: ...
     async def delete_trip(self, user_id: UserId, trip_id: UUID) -> bool: ...
-    async def set_rate_watch(
-        self, user_id: UserId, trip_id: UUID, watch: RateWatch | None, today: date
-    ) -> bool: ...
-
-    async def watched_pairs(self, now: datetime) -> list[tuple[str, str]]:
-        """Distinct public currency pairs across active non-demo watches."""
-        ...
-
     async def get_trip(self, user_id: UserId, trip_id: UUID) -> Trip | None: ...
     async def list_trips(self, user_id: UserId) -> list[Trip]: ...
     async def set_link(

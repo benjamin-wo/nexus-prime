@@ -19,9 +19,9 @@ from zoneinfo import ZoneInfo
 from nexus.application import bills as bill_cases
 from nexus.application import bookings as booking_cases
 from nexus.application import budgets as budget_cases
+from nexus.application import day_radar, radar
 from nexus.application import duplicates as duplicate_cases
 from nexus.application import email as email_cases
-from nexus.application import radar
 from nexus.application import trips as trip_cases
 from nexus.application.fx import RateSource
 from nexus.application.ports import UnitOfWork
@@ -526,6 +526,22 @@ async def _travel_items(uow: UowFactory, user: User, now: datetime) -> list[Feed
         bookings = await tx.trips.upcoming_bookings(user.id, local.date())
     soon = _soon_bookings(bookings, {t.id for t in trips}, local)
     items = [item for _, item in soon] + _prep(trips, local.date())
+    checks = await day_radar.inspections(uow, trips, bookings, now, user.timezone)
+    decisions = [
+        (signal.priority, watch.day, trip.id, signal) for trip, watch, _, signal in checks if signal
+    ]
+    if decisions:
+        _, day, trip_id, signal = min(decisions, key=lambda row: row[:3])
+        items.append(
+            FeedItem(
+                "travel",
+                signal.kind,
+                f"{day:%d %b} · {signal.text}",
+                f"/travel/trips/{trip_id}?tab=prep&watch=day&day={day}",
+                today=True,
+            )
+        )
+        return items
     # At most one gentle prompt, for the earliest matching trip. All watches remain
     # visible in their trips. Use public evidence only, never a network call on Home.
     watching = [

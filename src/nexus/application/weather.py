@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import asdict
 from datetime import date, datetime, timedelta
 from typing import Any, Protocol
+from zoneinfo import ZoneInfo
 
 from nexus.application.clock import utcnow
 from nexus.application.external_cache import KeptAnswers
@@ -142,6 +143,15 @@ class Weather:
             log.info("time zone lookup failed", exc_info=True)
             return None
         return spot.timezone if spot is not None else None
+
+    async def next_days(self, city: str, now: datetime) -> TripWeather | None:
+        """A fixed public forecast window, independent of any private plan dates."""
+        spot = await self.spot(city)
+        if spot is None:
+            return None
+        start = now.astimezone(ZoneInfo(spot.timezone or "UTC")).date()
+        days = await self._source.forecast(spot, start, start + timedelta(days=2))
+        return TripWeather(spot, WeatherKind.FORECAST, tuple(days))
 
     async def for_trip(self, trip: Trip, today: date) -> TripWeather | None:
         """The trip's weather, or None when it's over or the place isn't found.

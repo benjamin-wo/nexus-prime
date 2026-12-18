@@ -17,7 +17,6 @@ from nexus.application import bookings as booking_cases
 from nexus.application import destination_photos as photo_cases
 from nexus.application import places as place_cases
 from nexus.application import prep as prep_cases
-from nexus.application import radar
 from nexus.application import routes as route_cases
 from nexus.application import travel_research as research_cases
 from nexus.application import trip_access as access_cases
@@ -28,7 +27,7 @@ from nexus.application.places import Places, PlacesError
 from nexus.application.routes import Routes
 from nexus.application.weather import WeatherError
 from nexus.channels.web.investments_api import MAX_IMAGE_CHARS
-from nexus.channels.web.radar_api import RateWatchOut, watch_out
+from nexus.channels.web.radar_api import WatchDetails
 from nexus.channels.web.radar_api import router as radar_router
 from nexus.channels.web.security import Auth, Runtime, TripAuth, WebRuntime, demo_use, limit
 from nexus.channels.web.shapes import MoneyOut, StopOut, money, stops_out
@@ -530,8 +529,7 @@ def _balance(b: PersonBalance) -> BalanceOut:
     )
 
 
-class TripDetailOut(Model):
-    rate_watch: RateWatchOut | None = None
+class TripDetailOut(WatchDetails):
     trip: TripOut
     # Null for a member of the trip (``trip.role``), who gets the plan and no money.
     spending: SpendingOut | None
@@ -802,8 +800,7 @@ async def _detailed(view: trip_cases.TripView, web: WebRuntime, user: User) -> T
         photo_cases.photos_of(web.uow(), [view.trip]),
     )
     detail = _detail(view, web, photos, suggested, owner=user)
-    if watch := radar.active(view.trip, user, view.today):
-        detail.rate_watch = await watch_out(web, watch)
+    await detail.load_watches(web, view, user)
     return detail
 
 

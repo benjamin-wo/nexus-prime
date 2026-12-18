@@ -205,7 +205,12 @@ function needRow(item: FeedItem): TodayRow {
   let meter: TodayRow["meter"];
   let warn = item.when === "now";
   let sub = label;
-  if (item.kind === "rate_watch") {
+  if (["family_watch","travel_watch","weather_watch"].includes(item.kind)) {
+    lead = "Radar";
+    clause = item.kind === "family_watch" ? "a plan overlaps family time" :
+      item.kind === "travel_watch" ? "your travel plans need a check" : "the forecast may affect your plans";
+    sub = undefined;
+  } else if (item.kind === "rate_watch") {
     lead = "Radar";
     clause = `the ${subject ?? "trip"} exchange rate meets your target before fees`;
     sub = undefined;
@@ -299,7 +304,7 @@ export function forToday({ trip, tripNext, needs, plan, overall, move }: BriefIn
       const warn = t.days_until <= 1;
       if (gaps > 0)
         rows.push({ key: "trip", kind: "trip", title: `${t.destination} still needs a place to stay`, sub: `Starts ${starts}`, word: "Look", when: "soon", lead, warn, clause: `${t.destination} still needs a place to stay`, link });
-      else if (t.days_until <= 7)
+      else if (t.days_until <= 7 && !needs?.some((item) => item.link.startsWith(link + "?") && item.kind.endsWith("_watch")))
         rows.push({ key: "trip", kind: "trip", title: `${t.destination} starts ${starts}`, sub: "Your next trip", word: "Look", when: "soon", lead, warn, clause: `${t.destination} starts ${starts}`, link });
     }
   }

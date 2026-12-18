@@ -290,8 +290,7 @@ async def _weather_source(overrides: Overrides, stack: AsyncExitStack) -> Weathe
     """Trip weather from Open-Meteo (no key needed)."""
     if overrides.weather is not None:
         return overrides.weather
-    http = await stack.enter_async_context(timed_client())
-    return OpenMeteo(http)
+    return OpenMeteo(await stack.enter_async_context(OpenMeteo.client()))
 
 
 async def _photos(

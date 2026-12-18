@@ -38,8 +38,9 @@ from nexus.domain.trip_access import (
     TripRole,
 )
 from nexus.domain.trip_changes import ChangeKind, TripChange
-from nexus.domain.trips import RateWatch, Share, Trip
+from nexus.domain.trips import Share, Trip
 from nexus.infra.db.ledger_repository import _transaction
+from nexus.infra.db.radar_repository import RadarQueries
 from nexus.infra.db.stop_place_repository import StopPlaceQueries
 from nexus.infra.db.tables import (
     categories,
@@ -65,7 +66,7 @@ from nexus.infra.db.trip_rows import trip_update_values
 from nexus.infra.db.trip_rows import trip_values as _values
 
 
-class SqlTripRepository(StopPlaceQueries):
+class SqlTripRepository(StopPlaceQueries, RadarQueries):
     def __init__(self, connection: AsyncConnection) -> None:
         self._db = connection
 
@@ -75,38 +76,6 @@ class SqlTripRepository(StopPlaceQueries):
                 id=trip.id, user_id=trip.user_id, created_at=trip.created_at, **_values(trip, home)
             )
         )
-
-    async def set_rate_watch(
-        self, user_id: UserId, trip_id: UUID, watch: RateWatch | None, today: date
-    ) -> bool:
-        stmt = update(trips).where(trips.c.user_id == user_id, trips.c.id == trip_id)
-        if watch:
-            stmt = stmt.where(
-                trips.c.currency == watch.amount.currency,
-                trips.c.home_currency == watch.ceiling.currency,
-                trips.c.end_on >= today,
-            )
-        result = await self._db.execute(
-            stmt.values(
-                watch_amount=watch.amount.amount if watch else None,
-                watch_ceiling=watch.ceiling.amount if watch else None,
-            )
-        )
-        return bool(result.rowcount)
-
-    async def watched_pairs(self, now: datetime) -> list[tuple[str, str]]:
-        rows = await self._db.execute(
-            select(trips.c.currency, trips.c.home_currency)
-            .join(users, users.c.id == trips.c.user_id)
-            .where(
-                trips.c.watch_amount.is_not(None),
-                trips.c.end_on >= cast(func.timezone(users.c.timezone, now), Date),
-                trips.c.home_currency == users.c.home_currency,
-                users.c.demo_expires_at.is_(None),
-            )
-            .distinct()
-        )
-        return [(row.currency, row.home_currency) for row in rows]
 
     async def update_trip(self, trip: Trip, home: str) -> None:
         await self._db.execute(

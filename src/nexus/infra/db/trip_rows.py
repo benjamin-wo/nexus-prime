@@ -11,7 +11,7 @@ from nexus.domain.ledger import UserId
 from nexus.domain.money import Money
 from nexus.domain.packing import from_rows
 from nexus.domain.prep import from_rows as todos_from_rows
-from nexus.domain.trips import GettingAround, RateWatch, Trip
+from nexus.domain.trips import DayWatch, GettingAround, RateWatch, Trip
 from nexus.infra.db.stop_place_repository import stop_from_json, stop_json
 from nexus.infra.db.tables import trips
 
@@ -42,6 +42,9 @@ def trip_from_row(row: Row[Any]) -> Trip:
         split_evenly=row.split_evenly,
         not_split=tuple(UUID(i) for i in (row.not_split or [])),
         todos=todos_from_rows(row.todos),
+        day_watch=DayWatch(row.watch_day, row.watch_city, row.family_start, row.family_end)
+        if row.watch_day is not None
+        else None,
         rate_watch=RateWatch(Money(row.watch_amount, row.currency), Money(row.watch_ceiling, home))
         if row.watch_amount is not None
         else None,
@@ -72,9 +75,14 @@ def trip_values(trip: Trip, home: str) -> dict[str, Any]:
 def trip_update_values(trip: Trip, home: str) -> dict[str, Any]:
     # Compare against the current row so an itinerary edit preserves concurrent
     # watch edits, but never reinterprets amounts after a currency change.
+    still_visiting = trips.c.watch_day.between(trip.start, trip.end)
     same_pair = and_(trips.c.currency == trip.currency, trips.c.home_currency == home)
     return {
         **trip_values(trip, home),
+        **{
+            k: case((still_visiting, trips.c[k]))
+            for k in ("watch_day", "watch_city", "family_start", "family_end")
+        },
         "watch_amount": case((same_pair, trips.c.watch_amount)),
         "watch_ceiling": case((same_pair, trips.c.watch_ceiling)),
     }

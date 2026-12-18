@@ -101,6 +101,15 @@ describe("forToday", () => {
       ready: { nights_without_stay: Array.from({ length: gaps }, (_, i) => `2026-12-0${i + 1}`) },
     }) as unknown as TripDetail;
 
+  it("shows the actionable watch in place of a generic countdown for the same trip", () => {
+    const alert = need({ department: "travel", kind: "family_watch", when: "today",
+      text: "Garden tour overlaps family time", link: "/travel/trips/t1?tab=prep&watch=day" });
+    const rows = forToday({ trip: trip("upcoming", 0, 1), needs: [alert] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ lead: "Radar", title: alert.text, link: alert.link });
+    expect(forToday({ trip: trip("upcoming", 1, 1), needs: [alert] })).toHaveLength(2);
+  });
+
   it("has nothing for nothing", () => {
     expect(forToday({})).toEqual([]);
   });

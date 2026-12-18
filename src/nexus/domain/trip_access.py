@@ -169,6 +169,7 @@ def without_trip_money(trip: Trip) -> Trip:
         split_evenly=True,
         not_split=(),
         rate_watch=None,
+        day_watch=None,
     )
 
 

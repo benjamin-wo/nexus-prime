@@ -401,3 +401,11 @@ def match_entry(
         listed = "; ".join(b.draft.title for b in items) or "nothing yet"
         raise NotFound(f"no single itinerary entry matches {wanted!r}; {has}: {listed}")
     return matches[0]
+
+
+def occupied(booking: Booking, day: date) -> tuple[time, time] | None:
+    """The same occupied local window as the itinerary's free-time calculation."""
+    busy = _busy(booking, day)
+    if busy is None:
+        return None
+    return _clock(busy[0]), _clock(busy[1])

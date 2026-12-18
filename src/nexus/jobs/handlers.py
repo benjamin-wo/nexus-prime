@@ -12,7 +12,7 @@ from nexus.agent.service import Button
 from nexus.application import bills as bill_cases
 from nexus.application import bookings as booking_cases
 from nexus.application import budgets as budget_cases
-from nexus.application import costs, erasure, radar
+from nexus.application import costs, day_radar, erasure, radar
 from nexus.application import demo as demo_cases
 from nexus.application import departments as department_cases
 from nexus.application import destination_photos as photo_cases
@@ -40,6 +40,7 @@ from nexus.application.market import PriceSource
 from nexus.application.ports import ReceiptStore
 from nexus.application.quotes import Quotes
 from nexus.application.research import NewsSource
+from nexus.application.weather import Weather
 from nexus.channels.telegram.client import TelegramClient, TelegramError
 from nexus.channels.telegram.webhook import UNDO_EXPIRE, kept_buttons
 from nexus.domain.departments import Run
@@ -60,6 +61,7 @@ SUBSCRIPTIONS_SWEEP = "subscriptions.sweep"
 DEMO_PURGE = "demo.purge"
 MEMORY_UPDATE = "memory.update"  # in PRIVATE_KINDS: its payload is the user's words
 SCHEDULES = (
+    Schedule(day_radar.SWEEP, day_radar.INTERVAL),
     Schedule(radar.SWEEP, radar.INTERVAL),
     Schedule(BUDGETS_SWEEP, timedelta(minutes=10)),
     Schedule(BILLS_SWEEP, timedelta(minutes=30)),
@@ -342,6 +344,9 @@ def build_handlers(
         if started:
             log.info("plans: started %d refreshes", started)
 
+    async def forecast_radar(_: dict[str, Any]) -> None:
+        await day_radar.sweep(uow, zones if isinstance(zones, Weather) else None, clock())
+
     async def sweep_radar(_: dict[str, Any]) -> None:
         await radar.sweep(uow(), clock())
 
@@ -398,6 +403,7 @@ def build_handlers(
         stop_cases.STOPS_JOB: trip_stop_places,
         plan_cases.FOLLOW_JOB: follow_plans,
         refresh_cases.REFRESH_JOB: refresh_plans,
+        day_radar.SWEEP: forecast_radar,
         radar.SWEEP: sweep_radar,
         radar.REFRESH: check_rate,
         booking_cases.REMIND_JOB: travel_reminders,

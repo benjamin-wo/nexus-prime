@@ -9,6 +9,8 @@ under CC BY 4.0 (the page credits it).
 import logging
 from datetime import date
 from typing import Any
+from urllib.parse import urlsplit
+from urllib.request import getproxies, proxy_bypass
 
 import httpx
 
@@ -16,6 +18,7 @@ from nexus.application.weather import WeatherError
 from nexus.domain.places import quoted
 from nexus.domain.weather import DayWeather, Spot
 from nexus.domain.whereabouts import known_zone
+from nexus.infra.http import TimedTransport
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +28,19 @@ ARCHIVE = "https://archive-api.open-meteo.com/v1/archive"
 
 
 class OpenMeteo:
+    @staticmethod
+    def client() -> httpx.AsyncClient:
+        """Honor the configured HTTPS proxy for public forecast services."""
+        proxy = getproxies().get("https")
+        mounts = {}
+        for url in (GEOCODE, FORECAST, ARCHIVE):
+            host = urlsplit(url).hostname
+            if host and proxy and not proxy_bypass(host):
+                mounts[f"https://{host}"] = TimedTransport(httpx.AsyncHTTPTransport(proxy=proxy))
+        return httpx.AsyncClient(
+            transport=TimedTransport(httpx.AsyncHTTPTransport()), mounts=mounts
+        )
+
     def __init__(
         self,
         http: httpx.AsyncClient,

@@ -1045,3 +1045,11 @@ a.photo-credit:hover { text-decoration: underline; }
 @media (prefers-reduced-motion: reduce) {
   [data-reveal] .money-track .money-seg { animation: none; }
 }
+
+.day-watch { margin-block: var(--space-3); background: var(--bg-card); border-radius: var(--radius-section); padding: var(--space-4); }
+.day-watch summary { font-family: var(--font-body); font-weight: 600; cursor: pointer; }
+.day-watch-form, .day-evidence { display: grid; gap: var(--space-3); margin-block: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+.day-watch-form fieldset { padding: 0; border: 0; min-width: 0; margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.day-watch-form legend { font-size: 0.875rem; margin-bottom: var(--space-2); }
+.day-watch-form .field, .day-watch-form .input { min-width: 0; width: 100%; }
+.day-watch-form p { margin: 0; }

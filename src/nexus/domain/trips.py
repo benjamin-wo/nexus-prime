@@ -7,7 +7,7 @@ budget S$3,000") or, later, from research.
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
 from itertools import pairwise
@@ -72,6 +72,16 @@ class Stop:
 
 
 @dataclass(frozen=True, slots=True)
+class DayWatch:
+    """Private plan in the local wall time shown on the itinerary."""
+
+    day: date
+    city: str | None = None
+    start: time | None = None
+    end: time | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class RateWatch:
     """Owner-only. Price this exact amount in the home currency through the trip's end."""
 
@@ -112,6 +122,7 @@ class Trip:
     todos: tuple[Todo, ...] = ()
     prep_dismissed: tuple[str, ...] = ()
     rate_watch: RateWatch | None = None
+    day_watch: DayWatch | None = None
 
     def with_itinerary(self, trip: "Trip", home: str) -> "Trip":
         """Keep settings outside the edit form, including a watch if its currencies still match."""
@@ -125,6 +136,9 @@ class Trip:
             not_split=self.not_split,
             todos=self.todos,
             prep_dismissed=self.prep_dismissed,
+            day_watch=self.day_watch
+            if self.day_watch and trip.start <= self.day_watch.day <= trip.end
+            else None,
             rate_watch=self.rate_watch
             if self.currency == trip.currency
             and self.rate_watch

@@ -15,6 +15,7 @@ import { TripPlacesProvider } from "./TripPlaces";
 import { IdeasTab, listOf } from "./TripIdeas";
 import { MoneyTab } from "./TripMoney";
 import { ActivityLine } from "./TripActivity";
+import { DayWatchPanel } from "./DayWatchPanel";
 import { PrepTab } from "./TripPrep";
 import { TripFaces, hasMembers, useMembers } from "./TripPeople";
 import { ShareSheet } from "./TripShare";
@@ -376,6 +377,10 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
           )}
           {tab === "prep" && (
             <div className="trip-narrow trip-prep-tab">
+              {!member && stage !== "after" && (
+                <DayWatchPanel key={id} trip={data.trip} watch={data.day_watch} selected={selectedDay}
+                  expanded={params.get("watch") === "day"} onChange={refresh} onPlan={(day) => open("plan", day)} />
+              )}
               <PrepTab detail={data} onChange={refresh} onFix={fix} adding={addingPacking} onAddDone={() => setAddingPacking(false)} />
             </div>
           )}
