@@ -72,7 +72,7 @@ class StopPlaceQueries:
                 trips.c.stops, literal_column(f"'$[*] ? ({test})'::jsonpath")
             )
 
-        from nexus.infra.db.trip_repository import _trip
+        from nexus.infra.db.trip_rows import trip_from_row as _trip
 
         rows = await self._db.execute(
             select(trips)

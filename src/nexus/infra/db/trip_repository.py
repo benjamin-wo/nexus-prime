@@ -1,7 +1,6 @@
 """PostgreSQL storage for trips. Every query filters on user_id."""
 
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -9,7 +8,6 @@ from sqlalchemy import (
     Date,
     Row,
     and_,
-    case,
     cast,
     delete,
     exists,
@@ -27,9 +25,8 @@ from nexus.domain.bookings import Booking, BookingDraft
 from nexus.domain.destination_photos import DestinationPhoto, Season
 from nexus.domain.ledger import Direction, TransactionStatus, UserId
 from nexus.domain.money import Money
-from nexus.domain.packing import PackItem, from_rows
+from nexus.domain.packing import PackItem
 from nexus.domain.prep import Cover, CoverDraft, CoverKind, Todo
-from nexus.domain.prep import from_rows as todos_from_rows
 from nexus.domain.settle import PaidByOther
 from nexus.domain.trip_access import (
     UNKNOWN_NAME,
@@ -41,9 +38,9 @@ from nexus.domain.trip_access import (
     TripRole,
 )
 from nexus.domain.trip_changes import ChangeKind, TripChange
-from nexus.domain.trips import GettingAround, RateWatch, Share, Trip
+from nexus.domain.trips import RateWatch, Share, Trip
 from nexus.infra.db.ledger_repository import _transaction
-from nexus.infra.db.stop_place_repository import StopPlaceQueries, stop_from_json, stop_json
+from nexus.infra.db.stop_place_repository import StopPlaceQueries
 from nexus.infra.db.tables import (
     categories,
     destination_photos,
@@ -63,59 +60,9 @@ from nexus.infra.db.tables import (
     trips,
     users,
 )
-
-
-def _trip(row: Row[Any]) -> Trip:
-    home = row.home_currency
-    return Trip(
-        id=row.id,
-        user_id=UserId(row.user_id),
-        destination=row.destination,
-        start=row.start_on,
-        end=row.end_on,
-        currency=row.currency,
-        budget=Money(row.budget, home) if row.budget is not None else None,
-        companions=tuple(row.companions),
-        set_aside=Money(row.set_aside, home) if row.set_aside is not None else None,
-        planned={k: Money(Decimal(v), home) for k, v in row.planned.items()},
-        created_at=row.created_at,
-        updated_at=row.updated_at,
-        notes=row.notes,
-        day_labels={date.fromisoformat(k): v for k, v in (row.day_labels or {}).items()},
-        photo_id=row.photo_id,
-        photo_off=row.photo_off,
-        packing=from_rows(row.packing),
-        getting_around=GettingAround(row.getting_around),
-        hop_modes={k: v for k, v in (row.hop_modes or {}).items() if isinstance(v, str)},
-        stops=tuple(stop_from_json(r) for r in (row.stops or [])),
-        split_evenly=row.split_evenly,
-        not_split=tuple(UUID(i) for i in (row.not_split or [])),
-        todos=todos_from_rows(row.todos),
-        rate_watch=RateWatch(Money(row.watch_amount, row.currency), Money(row.watch_ceiling, home))
-        if row.watch_amount is not None
-        else None,
-        prep_dismissed=tuple(k for k in (row.prep_dismissed or []) if isinstance(k, str)),
-    )
-
-
-def _values(trip: Trip, home: str) -> dict[str, Any]:
-    return {
-        "destination": trip.destination,
-        "start_on": trip.start,
-        "end_on": trip.end,
-        "currency": trip.currency,
-        "home_currency": home,
-        "budget": trip.budget.amount if trip.budget else None,
-        "set_aside": trip.set_aside.amount if trip.set_aside else None,
-        "companions": list(trip.companions),
-        "planned": {k: str(v.amount) for k, v in trip.planned.items()},
-        "notes": trip.notes,
-        "day_labels": {k.isoformat(): v for k, v in sorted(trip.day_labels.items())},
-        "getting_around": trip.getting_around.value,
-        "hop_modes": trip.hop_modes,
-        "stops": [stop_json(s) for s in trip.stops],
-        "updated_at": trip.updated_at,
-    }
+from nexus.infra.db.trip_rows import trip_from_row as _trip
+from nexus.infra.db.trip_rows import trip_update_values
+from nexus.infra.db.trip_rows import trip_values as _values
 
 
 class SqlTripRepository(StopPlaceQueries):
@@ -162,17 +109,10 @@ class SqlTripRepository(StopPlaceQueries):
         return [(row.currency, row.home_currency) for row in rows]
 
     async def update_trip(self, trip: Trip, home: str) -> None:
-        same_pair = and_(trips.c.currency == trip.currency, trips.c.home_currency == home)
         await self._db.execute(
             update(trips)
             .where(trips.c.user_id == trip.user_id, trips.c.id == trip.id)
-            .values(
-                **_values(trip, home),
-                # Never reinterpret a target after changing either currency. Preserve a
-                # concurrent watch edit when only the itinerary changed.
-                watch_amount=case((same_pair, trips.c.watch_amount)),
-                watch_ceiling=case((same_pair, trips.c.watch_ceiling)),
-            )
+            .values(**trip_update_values(trip, home))
         )
 
     async def delete_trip(self, user_id: UserId, trip_id: UUID) -> bool:

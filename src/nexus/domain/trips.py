@@ -6,7 +6,7 @@ budget S$3,000") or, later, from research.
 """
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
@@ -112,6 +112,25 @@ class Trip:
     todos: tuple[Todo, ...] = ()
     prep_dismissed: tuple[str, ...] = ()
     rate_watch: RateWatch | None = None
+
+    def with_itinerary(self, trip: "Trip", home: str) -> "Trip":
+        """Keep settings outside the edit form, including a watch if its currencies still match."""
+        return replace(
+            trip,
+            photo_off=self.photo_off,
+            packing=self.packing,
+            getting_around=self.getting_around,
+            hop_modes=self.hop_modes,
+            split_evenly=self.split_evenly,
+            not_split=self.not_split,
+            todos=self.todos,
+            prep_dismissed=self.prep_dismissed,
+            rate_watch=self.rate_watch
+            if self.currency == trip.currency
+            and self.rate_watch
+            and self.rate_watch.ceiling.currency == home
+            else None,
+        )
 
     @property
     def days(self) -> int:

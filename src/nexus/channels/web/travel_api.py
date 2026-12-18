@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from nexus.application import bookings as booking_cases
 from nexus.application import destination_photos as photo_cases
@@ -28,8 +28,11 @@ from nexus.application.places import Places, PlacesError
 from nexus.application.routes import Routes
 from nexus.application.weather import WeatherError
 from nexus.channels.web.investments_api import MAX_IMAGE_CHARS
+from nexus.channels.web.radar_api import RateWatchOut, watch_out
+from nexus.channels.web.radar_api import router as radar_router
 from nexus.channels.web.security import Auth, Runtime, TripAuth, WebRuntime, demo_use, limit
 from nexus.channels.web.shapes import MoneyOut, StopOut, money, stops_out
+from nexus.channels.web.travel_common import Model, _open, _open_booking, _today, _uuid
 from nexus.domain import itinerary
 from nexus.domain.bookings import Booking
 from nexus.domain.currencies import currency_of
@@ -71,7 +74,6 @@ from nexus.domain.trips import (
     MAX_STOP_NAME,
     MAX_STOPS,
     GettingAround,
-    RateWatch,
     Stop,
     Trip,
 )
@@ -81,17 +83,7 @@ from nexus.settings import Settings
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/travel")
-
-
-class Model(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-
-def _uuid(value: str, what: str = "trip") -> UUID:
-    try:
-        return UUID(value)
-    except ValueError as exc:
-        raise NotFound(f"no {what} with that id") from exc
+router.include_router(radar_router)
 
 
 def _m(value: Money | None) -> MoneyOut | None:
@@ -538,27 +530,6 @@ def _balance(b: PersonBalance) -> BalanceOut:
     )
 
 
-class RateWatchOut(Model):
-    amount: MoneyOut
-    ceiling: MoneyOut
-    cost: MoneyOut | None
-    published: date | None
-    checked: datetime | None
-    met: bool
-
-
-async def _watch_out(web: WebRuntime, watch: RateWatch) -> RateWatchOut:
-    [result] = await radar.observations(web.uow, [watch], web.clock())
-    return RateWatchOut(
-        amount=money(watch.amount),
-        ceiling=money(watch.ceiling),
-        cost=money(result.cost) if result else None,
-        published=result.published if result else None,
-        checked=result.checked if result else None,
-        met=bool(result and result.met),
-    )
-
-
 class TripDetailOut(Model):
     rate_watch: RateWatchOut | None = None
     trip: TripOut
@@ -785,31 +756,6 @@ def _draft(user: User, body: TripIn) -> trip_cases.TripDraft:
     )
 
 
-def _today(auth: Auth | TripAuth, web: Runtime) -> date:
-    return trip_cases.local_today(auth.user, web.clock())
-
-
-# Who may do what on a trip is decided by ``_open`` and ``_open_booking`` before anything
-# else happens. They answer with the trip's owner, and the use cases then run as that
-# owner (``opened.owner``, ``opened.access.owner_id``), never as the person asking: a
-# member's edit is the owner's trip being edited. A person with no part in the trip gets
-# the same 404 as for a trip that doesn't exist.
-
-
-async def _open(
-    web: WebRuntime, auth: Auth | TripAuth, trip_id: str, *, owner_only: bool = False
-) -> access_cases.Opened:
-    return await access_cases.open_trip(web.uow(), auth.user, _uuid(trip_id), owner_only=owner_only)
-
-
-async def _open_booking(
-    web: WebRuntime, auth: Auth | TripAuth, booking_id: str, *, owner_only: bool = False
-) -> access_cases.Opened:
-    return await access_cases.open_booking(
-        web.uow(), auth.user, _uuid(booking_id, "booking"), owner_only=owner_only
-    )
-
-
 async def _note(web: WebRuntime, opened: access_cases.Opened, summary: str) -> None:
     """Records an edit in the trip's activity (when the trip is shared)."""
     await access_cases.record(web.uow(), opened.access, summary, now=web.clock())
@@ -857,7 +803,7 @@ async def _detailed(view: trip_cases.TripView, web: WebRuntime, user: User) -> T
     )
     detail = _detail(view, web, photos, suggested, owner=user)
     if watch := radar.active(view.trip, user, view.today):
-        detail.rate_watch = await _watch_out(web, watch)
+        detail.rate_watch = await watch_out(web, watch)
     return detail
 
 
@@ -1026,36 +972,6 @@ async def remove_expense(trip_id: str, transaction_id: str, auth: Auth, web: Run
         _uuid(transaction_id, "transaction"),
         now=web.clock(),
     )
-
-
-# --- personal exchange rate watch ---------------------------------------------------------
-
-
-class RateWatchIn(Model):
-    currency: str = Field(pattern="^[A-Z]{3}$")
-    home: str = Field(pattern="^[A-Z]{3}$")
-    amount: str = Field(pattern=r"^[0-9]{1,15}(?:[.][0-9]{1,4})?$")
-    ceiling: str = Field(pattern=r"^[0-9]{1,15}(?:[.][0-9]{1,4})?$")
-
-
-@router.put("/trips/{trip_id}/rate-watch")
-async def set_rate_watch(trip_id: str, body: RateWatchIn, auth: Auth, web: Runtime) -> RateWatchOut:
-    await _open(web, auth, trip_id, owner_only=True)
-    watch = RateWatch(Money.of(body.amount, body.currency), Money.of(body.ceiling, body.home))
-    await radar.configure(web.uow(), auth.user, _uuid(trip_id), watch, _today(auth, web))
-    # The watch is durable even when the source is temporarily unavailable.
-    try:
-        async with asyncio.timeout(4):
-            await radar.refresh(web.uow, web.rates, body.currency, body.home, web.clock())
-    except Exception:
-        log.warning("initial rate watch refresh failed")
-    return await _watch_out(web, watch)
-
-
-@router.delete("/trips/{trip_id}/rate-watch", status_code=204)
-async def stop_rate_watch(trip_id: str, auth: Auth, web: Runtime) -> None:
-    await _open(web, auth, trip_id, owner_only=True)
-    await radar.configure(web.uow(), auth.user, _uuid(trip_id), None, _today(auth, web))
 
 
 # --- splitting costs, what others paid, and settling up -----------------------------------

@@ -153,22 +153,7 @@ async def update_trip(
         if current is None:
             raise NotFound("no trip with that id")
         trip = _build(user, draft, trip_id, current.created_at, now, current.day_labels)
-        trip = replace(
-            trip,
-            photo_off=current.photo_off,
-            packing=current.packing,
-            getting_around=current.getting_around,
-            hop_modes=current.hop_modes,
-            split_evenly=current.split_evenly,
-            not_split=current.not_split,
-            todos=current.todos,
-            prep_dismissed=current.prep_dismissed,
-            rate_watch=current.rate_watch
-            if current.currency == trip.currency
-            and current.rate_watch
-            and current.rate_watch.ceiling.currency == user.home_currency
-            else None,
-        )
+        trip = current.with_itinerary(trip, user.home_currency)
         with suppress(InvalidInput):  # else the new dates leave them out: back to the hotels'
             trip = replace(trip, stops=clean_stops(trip, current.stops))
         await uow.trips.update_trip(trip, user.home_currency)
