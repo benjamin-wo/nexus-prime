@@ -1,9 +1,10 @@
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, NavLink, useLocation, useNavigate, useNavigationType } from "react-router-dom";
 
 import type { Me } from "../api";
 import { DEPARTMENTS, departmentFor, inMenu } from "../departments";
 import { useCurrentDot, useReveal } from "../motion";
+import { PreviousPage } from "./BackLink";
 import { DemoBanner } from "./DemoBanner";
 import { pullIsSafe, withMiniApp } from "../telegram";
 import { CHROME, useScheme } from "../theme";
@@ -39,10 +40,12 @@ const DETAIL: [RegExp, string][] = [
   [/^\/settings\/./, "/settings"],
 ];
 
-/** In Telegram, its own back button (top left) on a page inside a section. */
-function useTelegramBack(pathname: string, first: boolean) {
+/** In Telegram, its own back button (top left) on a page inside a section. Returns whether it is showing, so the
+ * page can drop its own back control (two arrows for one step back is confusing). */
+function useTelegramBack(pathname: string, first: boolean): boolean {
   const navigate = useNavigate();
   const parent = DETAIL.find(([pattern]) => pattern.test(pathname))?.[1];
+  const [native, setNative] = useState(false);
   useEffect(() => {
     let undo = () => {};
     const stop = withMiniApp((app) => {
@@ -50,18 +53,70 @@ function useTelegramBack(pathname: string, first: boolean) {
       if (!back) return;
       if (!parent) {
         back.hide();
+        setNative(false);
         return;
       }
       const go = () => (first ? navigate(parent) : navigate(-1));
       back.onClick(go);
       back.show();
+      setNative(true);
       undo = () => back.offClick(go);
     });
     return () => {
       stop();
       undo();
+      setNative(false);
     };
   }, [parent, first, navigate]);
+  return native;
+}
+
+/** The page scrolls inside `main`, so the browser's own scroll handling never sees it. Going to another page
+ * starts it at the top; Back (the browser's, or Telegram's) returns to where that page was left. A change that
+ * keeps the path (a tab in the address) leaves the scroll alone. */
+function useScrollMemory(viewport: RefObject<HTMLElement | null>) {
+  const location = useLocation();
+  const type = useNavigationType();
+  const saved = useRef(new Map<string, number>());
+  const shown = useRef({ key: location.key, pathname: location.pathname });
+  useEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    const remember = () => saved.current.set(shown.current.key, el.scrollTop);
+    el.addEventListener("scroll", remember, { passive: true });
+    return () => el.removeEventListener("scroll", remember);
+  }, [viewport]);
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    const before = shown.current;
+    if (before.key === location.key) return;
+    // Keep what the page we are leaving had, whatever the scroll event did after the new page rendered.
+    shown.current = { key: location.key, pathname: location.pathname };
+    if (!el || before.pathname === location.pathname) return;
+    const top = type === "POP" ? (saved.current.get(location.key) ?? 0) : 0;
+    el.scrollTop = top;
+    if (top > 0) {
+      // A page that fills in after it opens may not be tall enough yet; try again once it has painted.
+      const frame = requestAnimationFrame(() => {
+        if (el.scrollTop !== top) el.scrollTop = top;
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [location.key, location.pathname, type, viewport]);
+}
+
+/** The page the person came from, when they got here by following a link inside the app (not by Back, a reload or
+ * a pasted address), so a page's own back control can return there instead of always going to its parent. */
+function usePreviousPage(): string | null {
+  const { key, pathname } = useLocation();
+  const type = useNavigationType();
+  const seen = useRef<{ key: string; pathname: string; previous: string | null }>({ key, pathname, previous: null });
+  if (seen.current.key !== key) {
+    // A replace (a redirect from an old address) takes the place of the page before it, so it keeps that page's own previous.
+    const previous = type === "PUSH" ? seen.current.pathname : type === "REPLACE" ? seen.current.previous : null;
+    seen.current = { key, pathname, previous };
+  }
+  return seen.current.previous;
 }
 
 /** Telegram's header (and the bar under the app) in the page's own colour (Paper has no hero). */
@@ -133,11 +188,13 @@ export function Shell({
   children: ReactNode;
 }) {
   const { pathname, key } = useLocation();
-  useTelegramBack(pathname, key === "default");
+  const nativeBack = useTelegramBack(pathname, key === "default");
   useTelegramColours();
   const here = departmentFor(pathname);
   const content = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLElement>(null);
+  useScrollMemory(viewport);
+  const previous = usePreviousPage();
   const shell = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLElement>(null);
   useBarHeight(shell, bar);
@@ -156,7 +213,9 @@ export function Shell({
     </NavLink>
   );
   const library = (mobile: boolean) => {
-    const current = mobile && !!here && menu.includes(here);
+    // Settings is opened from the Library, so its pages mark Library as the place you are.
+    const inSettings = pathname === "/settings" || pathname.startsWith("/settings/");
+    const current = mobile && (inSettings || (!!here && menu.includes(here)));
     return (
       <button type="button" className={`nav-link nav-library${current ? " active" : ""}`}
         aria-current={current ? "page" : undefined} aria-haspopup="dialog" aria-expanded={libraryOpen}
@@ -172,7 +231,8 @@ export function Shell({
   );
   if (me.user.role === "guest") {
     return (
-      <div className="shell guest-shell">
+      <PreviousPage.Provider value={previous}>
+      <div className="shell guest-shell" data-native-back={nativeBack || undefined}>
         <header className="guest-bar">
           <Link className="guest-brand" to="/travel">
             <BrandMark />
@@ -191,6 +251,7 @@ export function Shell({
           </div>
         </main>
       </div>
+      </PreviousPage.Provider>
     );
   }
   const ask = (
@@ -200,7 +261,8 @@ export function Shell({
     </button>
   );
   return (
-    <div className="shell" ref={shell}>
+    <PreviousPage.Provider value={previous}>
+    <div className="shell" ref={shell} data-native-back={nativeBack || undefined}>
       {me.demo && <DemoBanner expiresAt={me.demo.expires_at} onSignIn={onLogout} />}
       {offlineWaiting > 0 && (
         <div className="offline-notice" role="status">
@@ -251,5 +313,6 @@ export function Shell({
       </nav>
       {libraryOpen && <Library preferences={me.preferences} close={() => setLibraryOpen(false)} />}
     </div>
+    </PreviousPage.Provider>
   );
 }

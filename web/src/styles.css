@@ -60,6 +60,7 @@
   --pal-earth-ochre: #a07224;
   --pal-earth-plum: #7a5868;
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.045 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233b3832' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   /* The bottom bar: the ground; the current place is ink with a green dot. */
   --bar-bg: #f3f1ec;
   --bar-text: #6b665c;
@@ -155,6 +156,7 @@
     --pal-earth-ochre: #d9ae5f;
     --pal-earth-plum: #c49aae;
     --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c9c4b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
     --bar-bg: #161512;
     --bar-text: #a39d90;
     --bar-text-active: #ede9e0;
@@ -206,6 +208,7 @@
   --pal-earth-ochre: #d9ae5f;
   --pal-earth-plum: #c49aae;
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c9c4b8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   --bar-bg: #161512;
   --bar-text: #a39d90;
   --bar-text-active: #ede9e0;
@@ -243,6 +246,29 @@ a:hover { text-decoration-color: currentColor; }
   width: 100%; min-height: 44px; padding: var(--space-2) var(--space-3); border-radius: var(--radius-inner);
   border: 1px solid var(--border-input); background: var(--bg-input); color: var(--text-primary); font: inherit;
   font-weight: 400;
+}
+/* Native selects and date and time pickers look like the text fields (DESIGN.md section 5): the same
+   height, radius, edge and surface, a chevron drawn in a token colour in place of the system arrow, and the
+   page's colour scheme so their popovers are dark when the app is. The floor sits at the lowest specificity, so a
+   class that sizes a select (.input, .quiet-select, the compact pickers in travel.css) still wins. */
+:where(select:not([multiple]):not([size]), input[type="date"], input[type="time"], input[type="datetime-local"]) {
+  -webkit-appearance: none; appearance: none; min-height: 44px; padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-inner); border: 1px solid var(--border-input); background-color: var(--bg-input);
+  color: var(--text-primary); font: inherit; font-weight: 400; color-scheme: inherit;
+}
+:where(select:not([multiple]):not([size])) {
+  padding-right: calc(var(--space-3) + 24px); background-image: var(--select-chevron); background-repeat: no-repeat;
+  background-position: right var(--space-3) center; background-size: 16px; text-overflow: ellipsis;
+}
+/* .input's background shorthand would reset the chevron, so a classed select asks for it again. */
+select.input:where(:not([multiple]):not([size])) {
+  padding-right: calc(var(--space-3) + 24px); background-image: var(--select-chevron); background-repeat: no-repeat;
+  background-position: right var(--space-3) center; background-size: 16px;
+}
+select option { background: var(--bg-card); color: var(--text-primary); }
+select:disabled, input[type="date"]:disabled, input[type="time"]:disabled { opacity: 0.6; }
+select:focus-visible, input[type="date"]:focus-visible, input[type="time"]:focus-visible, input[type="datetime-local"]:focus-visible {
+  border-color: var(--accent-border); outline: 2px solid var(--ring); outline-offset: 1px;
 }
 .input:focus { border-color: var(--accent-border); outline: 2px solid var(--ring); outline-offset: 1px; }
 /* iOS (and Telegram's webview) zoom into a field whose text is under 16px when it's
@@ -379,16 +405,17 @@ input[type="date"].input, input[type="time"].input, input[type="datetime-local"]
 .badge-pending { color: var(--status-warning); }
 .badge-deleted { color: var(--text-muted); }
 /* --- ledger --- */
-.filters { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-bottom: var(--space-4); }
+.filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); margin-bottom: var(--space-4); }
 /* The Ledger's filters are one row: the search and a Filter button, with chips for what is set under it. */
-.filter-row { flex: 1 1 100%; display: flex; align-items: center; gap: var(--space-2); }
+.filter-row { min-width: 0; display: flex; align-items: center; gap: var(--space-2); }
+input[type="search"].input { -webkit-appearance: none; appearance: none; box-sizing: border-box; height: 44px; }
 .filter-row .search { flex: 1 1 auto; min-width: 0; max-width: 420px; }
 .filter-btn { flex: none; min-height: 44px; gap: var(--space-2); }
 .filter-count {
   display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
   background: var(--accent); color: var(--on-accent); font-size: 0.8125rem; font-weight: 700; line-height: 1;
 }
-.filter-chips { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.filter-chips { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 /* The sheet that opens from Filter: the type, the dates and the card, with Clear and Show N under them. */
 .filter-sheet { width: min(480px, calc(100vw - 48px)); }
 .filter-group { display: grid; gap: var(--space-2); }

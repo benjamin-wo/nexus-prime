@@ -10,3 +10,4 @@ export { Section } from "./Section";
 export type { SectionProps } from "./Section";
 export { Tabs } from "./Tabs";
 export type { TabItem } from "./Tabs";
+export { Loading, Skeleton, SkeletonChart, SkeletonRows, SkeletonSplit } from "./Skeleton";

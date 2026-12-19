@@ -19,7 +19,8 @@ import { DayWatchPanel } from "./DayWatchPanel";
 import { PrepTab } from "./TripPrep";
 import { TripFaces, hasMembers, useMembers } from "./TripPeople";
 import { ShareSheet } from "./TripShare";
-import { Button, ButtonLink } from "../components/ui";
+import { useBackTo } from "../components/BackLink";
+import { Button, ButtonLink, Skeleton, SkeletonRows } from "../components/ui";
 
 import "./travel.css";
 import { Itinerary, DAY_MS, tripDays } from "./TripItinerary";
@@ -212,12 +213,15 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
   const heroStops = data && !data.trip.photo ? stopsOf(data) : null;
   const drawn = hasRoute(heroStops);
   const SlimName = cover ? "p" : "h1";
+  // Back where the person came from (Today, a search), else to the trips list.
+  const goBack = useBackTo();
+  const backLabel = goBack.back && goBack.previous !== "/travel" ? "Back" : "Back to trips";
 
   return (
     <div className="trip-page trip-v2" data-tab={tab} data-cover={cover && !away ? "in" : "out"}>
       {slim && (
         <div className="trip-slim" data-over={cover || undefined}>
-          <Link className="trip-icon-button" to="/travel" aria-label="Back to trips">
+          <Link className="trip-icon-button trip-back" to="/travel" aria-label={backLabel} onClick={goBack.onClick}>
             <Icon name="chevron" size={20} className="icon-back" />
           </Link>
           <span className="trip-slim-thumb" style={data ? coverStyle(data.trip) : undefined} aria-hidden="true">
@@ -235,9 +239,9 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
           <div ref={photo} className={`trip-hero-photo${data?.trip.photo ? "" : " no-photo"}${drawn ? " has-route" : ""}`} style={data ? coverStyle(data.trip) : undefined}>
             {data && heroStops && (drawn ? <RouteDrawing className="trip-hero-drawing" stops={heroStops} /> : <NoPhotoCover className="trip-hero-cover" destination={data.trip.destination} stops={heroStops} name={false} />)}
             <div className="trip-hero-bar" aria-hidden={away || undefined} inert={away}>
-              <ButtonLink className="trip-bar-button" to="/travel" aria-label="Back to trips">
+              <ButtonLink className="trip-bar-button trip-back" to="/travel" aria-label={backLabel} onClick={goBack.onClick}>
                 <Icon name="chevron" size={16} className="icon-back" />
-                Trips
+                {goBack.back && goBack.previous !== "/travel" ? "Back" : "Trips"}
               </ButtonLink>
               {actions}
             </div>
@@ -248,7 +252,23 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
             )}
           </div>
           <div className="trip-hero-body">
-            <h1 className="trip-hero-title">{data?.trip.destination ?? "Trip"}</h1>
+            <h1 className="trip-hero-title">
+              {data?.trip.destination ??
+                (detail.isLoading ? (
+                  <>
+                    <span className="sr-only">Trip</span>
+                    <Skeleton width="62%" height="0.9em" />
+                  </>
+                ) : (
+                  "Trip"
+                ))}
+            </h1>
+            {detail.isLoading && (
+              <p className="trip-hero-meta" aria-hidden="true">
+                <Skeleton width={150} height={18} />
+                <Skeleton width={84} height={26} round />
+              </p>
+            )}
             {data && (
               <p className="trip-hero-meta">
                 <span>
@@ -264,7 +284,7 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
           </div>
         </header>
       )}
-      {detail.isLoading && <p className="state">Loading…</p>}
+      {detail.isLoading && <SkeletonRows rows={4} />}
       {gone && (
         <section className="card trip-gone" aria-labelledby="trip-gone">
           <h2 id="trip-gone">This trip isn't here any more.</h2>

@@ -17,7 +17,7 @@ import {
   type Today,
   type TripDetail,
 } from "../api";
-import { dateLabel, dayRibbon, forToday, headline, notableMove, pace, primeLine, type Ribbon, type TodayRow } from "../brief";
+import { dateLabel, dayRibbon, forToday, headline, heldMoves, notableMove, pace, primeLine, type Ribbon, type TodayRow } from "../brief";
 import { GetStarted } from "../components/GetStarted";
 import { Icon } from "../components/Icon";
 import { LoadError } from "../components/LoadError";
@@ -156,7 +156,7 @@ function MonthSummary({ hl, ribbon, query }: {
     <section className="home-month" aria-label="This month">
       <p className={`home-figure${hl?.over ? " is-over" : ""}`}>
         {hl && <span className="sr-only">{hl.figure.currency} </span>}
-        <Roll value={hl ? formatAmount(hl.figure) : query.isError ? "–" : "…"} />
+        <Roll id="home-headline" value={hl ? formatAmount(hl.figure) : query.isError ? "–" : "…"} />
       </p>
       {query.isError && !hl ? (
         <LoadError message="Couldn't load this month's spending." query={query} />
@@ -189,7 +189,7 @@ function messageOf(response: unknown): string | undefined {
 
 /** One row of For today: a short "when" leads it (rust when it is due within a day), then the title with a muted
  * line or, for a budget, a thin meter, and at the trailing edge, on the same row, its actions: the first as a
- * compact pill that settles it here, any other as a quiet text button. A row with no action ends in "Look". It
+ * compact pill that settles it here, any other as a quiet text button. A row with no action ends in a short verb for where it goes ("See budget", "Open trip"). It
  * links to where the thing is settled. Each button calls the API as given (with its body, if it has one), then
  * everything it may have changed is fetched again, and what the API said is passed on to be shown. */
 function TodayItem({ row, onSettled }: { row: TodayRow; onSettled: (message?: string) => void }) {
@@ -391,7 +391,7 @@ export function Home({ me, onLog }: { me: Me; onLog: () => void }) {
   const detail = trip.data;
   const tripOn = detail && detail.trip.status === "ongoing" ? detail : null;
   const tripNext = tripOn ? nextToday(dayLines(tripOn, tripDay(tripOn.trip)), clock(timezone)) : null;
-  const rows = forToday({ trip: detail, tripNext, needs: feed.data, overall, plan, move: notableMove(session) });
+  const rows = forToday({ trip: detail, tripNext, needs: feed.data, overall, plan, move: notableMove(session), moves: heldMoves(session) });
 
   // Prime's line waits for what it is made from, so it never says "Nothing needs you" and then changes its mind.
   const prime = feed.data && !trip.isLoading ? primeLine(rows) : null;
@@ -414,7 +414,8 @@ export function Home({ me, onLog }: { me: Me; onLog: () => void }) {
     setNotice(message ?? null);
   }
 
-  const going = (runs.data ?? []).slice(0, 3);
+  // Only what is still going (or failed, and needs a look): finished and cancelled work is not "working on".
+  const going = (runs.data ?? []).filter((r) => r.status !== "done" && r.status !== "cancelled").slice(0, 3);
   // The order on a phone is the order here; from 1024px home.css puts them in two columns.
   return (
     <div className="home">

@@ -267,3 +267,38 @@ test("trip controls stay clear of the itinerary on narrow screens", async ({ pag
   await add.click();
   await expect(page.getByRole("dialog", { name: "Add to Tokyo" })).toBeVisible();
 });
+
+test("nothing floats over the trip's content and the last stop chip can be read in full", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  const state = await fakeApi(page);
+  state.trips = [
+    sharedTrip({
+      id: "trip1", destination: "Tokyo", start: "2027-01-21", end: "2027-01-31", days: 11, currency: "JPY", role: "owner", owner_name: "You",
+      stops: [
+        { name: "Tokyo", start: "2027-01-21", end: "2027-01-24" },
+        { name: "Miyoko", start: "2027-01-24", end: "2027-01-31" },
+      ],
+    }),
+  ];
+  await page.goto("/travel/trips/trip1");
+  const list = page.getByRole("list", { name: "Stops" });
+  await expect(list).toBeVisible();
+  // The chips scroll sideways without a scrollbar, and the last one ends clear of the screen's edge.
+  await expect(list).toHaveCSS("scrollbar-width", "none");
+  await list.evaluate((el) => el.scrollTo({ left: el.scrollWidth }));
+  const last = (await list.getByRole("button").last().boundingBox())!;
+  const box = (await list.boundingBox())!;
+  expect(last.x + last.width).toBeLessThanOrEqual(box.x + box.width - 8);
+
+  // No floating button sits on the trip's tabs; if one is added back, the page must clear it.
+  const main = page.locator(".main-viewport");
+  for (const tab of ["Plan", "Money", "Prep"] as const) {
+    await openTab(page, tab);
+    await expect(page.locator(".fab")).toHaveCount(0);
+    await main.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    const bar = page.locator(".bottom-nav");
+    const barTop = (await bar.isVisible()) ? (await bar.boundingBox())!.y : 780;
+    const bottom = await page.locator(".content > *").last().evaluate((el) => el.getBoundingClientRect().bottom);
+    expect(bottom).toBeLessThanOrEqual(barTop);
+  }
+});
