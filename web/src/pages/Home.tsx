@@ -94,31 +94,14 @@ function DayRibbon({ ribbon }: { ribbon: Ribbon }) {
   );
 }
 
-/** The top of Home, on the ground with no panel: the date with the ways to Log and to Settings (and the bell, when
- * there is something to read), Prime's one line, the month's key figure, the sentence that says what it is and the
- * month's day ribbon. */
-function Headline({
-  date,
-  prime,
-  hl,
-  ribbon,
-  query,
-  bell,
-  onLog,
-}: {
+function DailyBrief({ date, prime, bell, onLog }: {
   date: string;
-  /** Prime's one line (see `primeLine`); null until what it is made from has loaded. */
   prime: string | null;
-  ribbon: Ribbon | null;
-  hl: ReturnType<typeof headline>;
-  /** The query behind the figure: when it failed, the figure says so, with a Retry. */
-  query: { isError: boolean; isFetching: boolean; refetch: () => unknown };
   bell: boolean;
   onLog: () => void;
 }) {
   return (
-    <section className="home-head" aria-label="This month">
-      <h1 className="sr-only">Today</h1>
+    <section className="home-head" aria-label="Daily brief">
       <div className="home-label">
         <p className="home-date">{date}</p>
         <div className="home-label-actions">
@@ -136,12 +119,41 @@ function Headline({
           )}
         </div>
       </div>
-      {prime && (
-        <p className="home-prime">
-          <NexusMark size={18} state="idle" />
-          <span>{prime}</span>
-        </p>
-      )}
+      <div className="brief-lead">
+        <div>
+          <h1>Today</h1>
+          {prime && (
+            <p className="home-prime">
+              <NexusMark size={18} state="idle" />
+              <span>{prime}</span>
+            </p>
+          )}
+        </div>
+        <svg className="brief-hills" viewBox="0 0 270 112" aria-hidden="true" fill="none">
+          <circle cx="166" cy="36" r="24" fill="var(--pal-earth-ochre)" />
+          <path d="M2 90 Q68 55 101 60 Q145 67 186 43 Q223 24 268 42 L268 90Z" fill="currentColor" opacity=".13" />
+          <path d="M17 91 Q80 52 117 73 T212 71 Q245 61 268 73 L268 91Z" fill="currentColor" opacity=".24" />
+          <g stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+            <path d="M1 91 H268 M42 98 H119 M140 98 H228 M114 105 H149 M84 35 q6 -1 9 4 q2 -5 8 -6 M107 24 q5 0 7 3 q2 -4 7 -5" />
+            <path d="M2 90 Q68 55 101 60 Q145 67 186 43 Q223 24 268 42" />
+            <path d="M21 91 Q63 71 114 84 T210 83 Q245 73 268 78" />
+          </g>
+          <g fill="currentColor">
+            <path d="M205 82 l9 -40 9 37 M219 79 l7 -29 7 28 M48 82 l6 -24 6 23" />
+          </g>
+        </svg>
+      </div>
+    </section>
+  );
+}
+
+function MonthSummary({ hl, ribbon, query }: {
+  hl: ReturnType<typeof headline>;
+  ribbon: Ribbon | null;
+  query: { isError: boolean; isFetching: boolean; refetch: () => unknown };
+}) {
+  return (
+    <section className="home-month" aria-label="This month">
       <p className={`home-figure${hl?.over ? " is-over" : ""}`}>
         {hl && <span className="sr-only">{hl.figure.currency} </span>}
         <Roll value={hl ? formatAmount(hl.figure) : query.isError ? "–" : "…"} />
@@ -406,12 +418,9 @@ export function Home({ me, onLog }: { me: Me; onLog: () => void }) {
   // The order on a phone is the order here; from 1024px home.css puts them in two columns.
   return (
     <div className="home">
-      <Headline
+      <DailyBrief
         date={dateLabel(timezone)}
         prime={prime}
-        ribbon={dayRibbon(flow)}
-        hl={hl}
-        query={summaryQuery}
         bell={(history?.length ?? 0) > 0}
         onLog={onLog}
       />
@@ -428,6 +437,7 @@ export function Home({ me, onLog }: { me: Me; onLog: () => void }) {
       )}
       <GetStarted me={me} onLog={onLog} />
       <div className="home-glance">
+        <MonthSummary hl={hl} ribbon={dayRibbon(flow)} query={summaryQuery} />
         <MoneyGlance
           spent={spent}
           spentInHeadline={hl?.kind === "spent"}

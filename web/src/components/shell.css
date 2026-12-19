@@ -13,22 +13,25 @@
 .rail, .bottom-nav { --dot-color: var(--bar-indicator); }
 .rail .nav-link:focus-visible, .bottom-nav .nav-link:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
-/* The way into chat. In the rail: a small mark and "Ask Nexus", a text-style item like the others. */
+/* The way into chat. In the rail: a small mark and "Ask Prime", a text-style item like the others. */
 button.nav-ask { gap: var(--space-2); border: 0; background: none; font: inherit; font-weight: 500; text-align: left; cursor: pointer; width: 100%; color: var(--text-secondary); }
 button.nav-ask:hover { background: var(--bg-card-hover); color: var(--text-primary); }
 button.nav-ask .nexus-mark { color: var(--text-strong); }
-/* In the bar: the one-colour mark (ink, spark in --accent), no fill, glow or shadow; the hit area is 56 x 48. */
-.bar-nexus {
-  display: none; grid-column: 3; width: 56px; height: 48px; padding: 0; border: 0; border-radius: 14px; background: transparent;
-  box-shadow: none; place-items: center; cursor: pointer;
-}
-.bar-nexus:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-
+button.nav-library { border: 0; background: transparent; font: inherit; font-weight: 500; cursor: pointer; }
+.rail-shortcuts { border-block: 1px solid var(--border-subtle); padding-block: var(--space-2); margin-block: var(--space-2); }
+.rail-shortcuts .nav-link { min-height: 44px; font-size: 0.9375rem; }
+.library { display: grid; gap: var(--space-3); }
+.library-filter, .library nav a { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.library-filter { font-size: 0.875rem; color: var(--text-secondary); }
+.library nav a { padding: var(--space-4) var(--space-2); color: var(--text-strong); border-bottom: 1px solid var(--border-subtle); text-decoration: none; }
+.library nav a:hover { background: var(--bg-card-hover); }
+.library nav span { flex: 1; display: grid; gap: var(--space-1); }
+.library small { color: var(--text-secondary); font-size: 0.875rem; }
+.library-settings { display: flex; min-height: 44px; align-items: center; color: var(--accent-text); }
 .bottom-nav { display: none; }
 @media (max-width: 900px) {
   .bottom-nav {
-    /* Five columns: two places, the mark (always the middle), two places. */
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto minmax(0, 1fr) minmax(0, 1fr);
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 15; align-items: center; gap: var(--space-1);
     padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
     background: var(--bar-bg); background-image: var(--grain); border: 0; border-radius: 0; box-shadow: none;
@@ -40,10 +43,9 @@ button.nav-ask .nexus-mark { color: var(--text-strong); }
     gap: 2px; border-radius: 14px; color: var(--bar-text); font-size: 0.8125rem; font-weight: 500; line-height: 1.2;
     white-space: nowrap;
   }
-  .bar-nexus { display: grid; }
-  @media (max-width: 359px) { .bar-nexus { width: 44px; } }
-  /* More is a button that looks like the other labels. */
-  .bottom-nav button.nav-more { border: 0; background: transparent; font-family: inherit; cursor: pointer; }
+  .bottom-nav button.nav-ask { flex-direction: row; gap: 6px; padding: 0; color: var(--bar-text-active); }
+  .bottom-nav button.nav-ask::after { display: none; }
+  @media (max-width: 359px) { .bottom-nav .nav-ask .nexus-mark { display: none; } }
   .bottom-nav .nav-link:hover { background: transparent; color: var(--bar-text); }
   .bottom-nav .nav-link.active { color: var(--bar-text-active); font-weight: 600; }
   .bottom-nav .nav-label { display: block; max-width: 100%; overflow: hidden; text-overflow: clip; }

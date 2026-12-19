@@ -32,82 +32,44 @@ function shell(me: Me, at = "/travel") {
 describe("the shell", () => {
   it("gives a member every department, Settings and the chat", () => {
     shell(user("member", undefined, everything));
-    for (const name of ["Home", "Money", "Investment", "Travel", "Settings"]) {
+    for (const name of ["Today (Home)", "Money", "Investment", "Travel", "Settings"]) {
       expect(screen.getAllByRole("link", { name }).length).toBeGreaterThan(0);
     }
-    expect(screen.getAllByRole("button", { name: "Ask Nexus" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Ask Prime" }).length).toBeGreaterThan(0);
   });
 
-  it("has text labels in the bottom bar with the Nexus mark in the middle, and the full names in the rail", () => {
-    shell(user("member", undefined, everything));
-    const bar = screen.getByRole("navigation", { name: "Main (mobile)" });
-    const links = within(bar).getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual(["Today", "Money", "Invest", "Trips"]);
-    // The accessible names still say what each one is.
-    expect(links.map((l) => l.getAttribute("aria-label") ?? l.textContent)).toEqual([
-      "Today (Home)",
-      "Money",
-      "Invest (Investment)",
-      "Trips (Travel)",
-    ]);
-    expect(within(bar).getByRole("link", { name: "Money" })).toHaveAttribute("href", "/accounting");
-    // The one-colour Nexus mark is the way into chat, in the middle: Today, Money, [N], Invest, Trips.
-    const ask = within(bar).getByRole("button", { name: "Ask Nexus" });
-    expect(ask.querySelector("svg.nexus-mark")).not.toBeNull();
-    expect(ask).toHaveTextContent("");
-    // (the bar's one dot, .current-dot, is aria-hidden and not an item)
-    expect([...bar.children].filter((c) => !c.classList.contains("current-dot"))).toEqual([links[0], links[1], ask, links[2], links[3]]);
-    expect(within(bar).getAllByRole("link").every((l) => l.querySelector("svg") === null)).toBe(true);
-    const rail = screen.getByRole("navigation", { name: "Main" });
-    expect(within(rail).getAllByRole("link").every((l) => l.querySelector("svg") === null)).toBe(true);
-    expect(within(rail).getByRole("button", { name: "Ask Nexus" })).toHaveTextContent("Ask Nexus");
-    expect(within(rail).getAllByRole("link").map((l) => l.textContent)).toEqual([
-      "Home",
-      "Money",
-      "Investment",
-      "Travel",
-      "Settings",
-    ]);
-  });
-
-  it("keeps the Nexus mark in the middle of the bar, with More holding the rest past four places", async () => {
+  it("keeps three stable controls and opens a searchable Library", async () => {
     shell(user("member", undefined, { ...everything, show_health: true }), "/health");
     const bar = screen.getByRole("navigation", { name: "Main (mobile)" });
-    const items = [...bar.children].filter((c) => !c.classList.contains("current-dot")) as HTMLElement[];
-    // Today, Money, [N], Invest, More: two each side, the mark in the middle column.
-    expect(items.map((c) => c.getAttribute("aria-label") ?? c.textContent)).toEqual([
-      "Today (Home)",
-      "Money",
-      "Ask Nexus",
-      "Invest (Investment)",
-      "More (Travel, Health)",
-    ]);
-    expect(items.map((c) => c.style.gridColumn)).toEqual(["1", "2", "", "4", "5"]);
-    // On a page that lives under More, More is the current item and carries the dot.
-    const more = within(bar).getByRole("button", { name: "More (Travel, Health)" });
-    expect(more).toHaveAttribute("aria-current", "page");
-    await userEvent.click(more);
-    const sheet = screen.getByRole("dialog", { name: "More" });
-    expect(within(sheet).getAllByRole("link").map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
-      ["Travel", "/travel"],
-      ["Health", "/health"],
-    ]);
+    expect([...bar.querySelectorAll("a, button")].map((el) => el.textContent)).toEqual(["Today", "Ask Prime", "Library"]);
+    expect(within(bar).getByRole("button", { name: "Ask Prime" }).querySelector("svg.nexus-mark")).not.toBeNull();
+    const library = within(bar).getByRole("button", { name: "Library" });
+    expect(library).toHaveAttribute("aria-current", "page");
+    await userEvent.click(library);
+    const sheet = screen.getByRole("dialog", { name: "Library" });
+    const links = () => within(sheet).getAllByRole("link").map((a) => a.getAttribute("href"));
+    expect(links()).toEqual(["/accounting", "/investment", "/travel", "/health", "/settings"]);
+    const search = within(sheet).getByRole("searchbox");
+    await userEvent.type(search, "family");
+    expect(links()).toEqual(["/travel", "/settings"]);
+    await userEvent.clear(search);
+    await userEvent.type(search, "history");
+    expect(links()).toEqual(["/health/gym/history", "/settings"]);
+    await userEvent.click(within(sheet).getByRole("link", { name: /Workout history/ }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("leaves a slot empty rather than move the mark off centre with three places", () => {
-    shell(member(false, true), "/travel");
+  it("lets people explore hidden areas without changing their preferences", async () => {
+    shell(member(false, false), "/accounting/ledger");
     const bar = screen.getByRole("navigation", { name: "Main (mobile)" });
-    const items = [...bar.children].filter((c) => !c.classList.contains("current-dot")) as HTMLElement[];
-    expect(items.map((c) => c.getAttribute("aria-label") ?? c.textContent)).toEqual(["Today (Home)", "Money", "Ask Nexus", "Trips (Travel)"]);
-    expect(items.map((c) => c.style.gridColumn)).toEqual(["1", "2", "", "4"]);
-    expect(within(bar).queryByRole("button", { name: /^More/ })).toBeNull();
-  });
-
-  it("marks the current place in the bottom bar", () => {
-    shell(user("member", undefined, everything), "/accounting/ledger");
-    const bar = screen.getByRole("navigation", { name: "Main (mobile)" });
-    expect(within(bar).getByRole("link", { name: "Money" })).toHaveAttribute("aria-current", "page");
     expect(within(bar).getByRole("link", { name: "Today (Home)" })).not.toHaveAttribute("aria-current");
+    await userEvent.click(within(bar).getByRole("button", { name: "Library" }));
+    const sheet = screen.getByRole("dialog", { name: "Library" });
+    expect(within(sheet).queryByRole("link", { name: /Travel/ })).toBeNull();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Browse all" }));
+    expect(within(sheet).getByRole("link", { name: /Travel/ })).toHaveAttribute("href", "/travel");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("keeps Settings current on the pages inside it, with no department tabs", () => {
@@ -134,10 +96,10 @@ describe("the shell", () => {
     shell(user("guest"));
     expect(screen.getByText("The trips")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
-    for (const name of ["Home", "Money", "Investment", "Settings"]) {
+    for (const name of ["Today (Home)", "Money", "Investment", "Settings"]) {
       expect(screen.queryByRole("link", { name })).toBeNull();
     }
-    expect(screen.queryByRole("button", { name: "Ask Nexus" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Ask Prime" })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
     expect(screen.queryByRole("navigation", { name: "Main (mobile)" })).toBeNull();
     // The app's name is the only link, and it goes to Travel.
@@ -163,27 +125,28 @@ describe("Invest and Travel in the menu", () => {
   it("hides both until they are on: not decided, absent and switched off all read as hidden", () => {
     for (const me of [member(null, null), member(), member(false, false), user("member")]) {
       const { unmount } = shell(me, "/accounting");
-      expect(labels(bar())).toEqual(["Today", "Money"]);
-      expect(labels(rail())).toEqual(["Home", "Money", "Settings"]);
+      expect(labels(bar())).toEqual(["Today"]);
+      expect(labels(rail())).toEqual(["Today", "Money", "Settings"]);
       unmount();
     }
   });
 
   it("shows just Invest when only it is on", () => {
     shell(member(true, null), "/accounting");
-    expect(labels(bar())).toEqual(["Today", "Money", "Invest"]);
-    expect(labels(rail())).toEqual(["Home", "Money", "Investment", "Settings"]);
+    expect(labels(bar())).toEqual(["Today"]);
+    expect(labels(rail())).toEqual(["Today", "Money", "Investment", "Settings"]);
   });
 
-  it("shows just Travel, as Trips on the bar, when only it is on", () => {
+  it("shows just Travel in the rail, when only it is on", () => {
     shell(member(false, true), "/accounting");
-    expect(labels(bar())).toEqual(["Today", "Money", "Trips"]);
-    expect(labels(rail())).toEqual(["Home", "Money", "Travel", "Settings"]);
+    expect(labels(bar())).toEqual(["Today"]);
+    expect(labels(rail())).toEqual(["Today", "Money", "Travel", "Settings"]);
   });
 
   it("shows both", () => {
     shell(member(true, true), "/accounting");
-    expect(labels(bar())).toEqual(["Today", "Money", "Invest", "Trips"]);
+    expect(labels(rail())).toEqual(["Today", "Money", "Investment", "Travel", "Settings"]);
+    expect(labels(bar())).toEqual(["Today"]);
   });
 
   it("keeps a hidden section's pages open, with its own tabs and no tab current in the menu", () => {
@@ -197,7 +160,7 @@ describe("Invest and Travel in the menu", () => {
 
   it("marks the section when it is in the menu", () => {
     shell(member(true, null), "/investment/plans");
-    expect(within(bar()).getByRole("link", { name: "Invest (Investment)" })).toHaveAttribute("aria-current", "page");
+    expect(within(bar()).getByRole("button", { name: "Library" })).toHaveAttribute("aria-current", "page");
   });
 
   it("does not hide a guest's trips or give them the menu", () => {
@@ -248,7 +211,7 @@ describe("the way into chat", () => {
     );
     const user_ = userEvent.setup();
     for (const nav of ["Main (mobile)", "Main"]) {
-      await user_.click(within(screen.getByRole("navigation", { name: nav })).getByRole("button", { name: "Ask Nexus" }));
+      await user_.click(within(screen.getByRole("navigation", { name: nav })).getByRole("button", { name: "Ask Prime" }));
     }
     expect(onOpenChat).toHaveBeenCalledTimes(2);
   });

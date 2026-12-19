@@ -83,7 +83,7 @@ test("a trip you were added to has no Money tab, no cost field and says whose it
   await expect(page.getByText("No budget yet")).toHaveCount(0);
 
   // Adding a booking or a plan has no cost or currency.
-  await page.locator(".trip-fab-button, .trip-add-desktop").filter({ visible: true }).click();
+  await page.locator(".trip-tab-add, .trip-add-desktop").filter({ visible: true }).click();
   const add = page.getByRole("dialog", { name: "Add to Lisbon" });
   // The chat of their own account finds the trip by name, so a member can type it (a guest has no chat).
   await expect(add.getByRole("button", { name: "Type it" })).toHaveCount(1);
@@ -177,7 +177,7 @@ test("a guest on a trip is asked for nothing a guest can't have", async ({ page 
   await page.getByRole("link", { name: "Lisbon" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Lisbon" })).toBeVisible();
   await expect(tabs(page).getByRole("button")).toHaveText(["Plan", "Ideas", "Prep"]);
-  await page.locator(".trip-fab-button, .trip-add-desktop").filter({ visible: true }).click();
+  await page.locator(".trip-tab-add, .trip-add-desktop").filter({ visible: true }).click();
   await expect(page.getByRole("button", { name: "Type it" })).toHaveCount(0);
   expect(state.forbidden).toEqual([]);
 });

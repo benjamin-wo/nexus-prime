@@ -160,7 +160,7 @@ describe("Home: the headline", () => {
     serve();
     const { container } = renderHome();
     const head = await headlineOf();
-    expect(head).toHaveTextContent("Wednesday, 21 October");
+    expect(screen.getByRole("region", { name: "Daily brief" })).toHaveTextContent("Wednesday, 21 October");
     await waitFor(() => expect(head).toHaveTextContent("412.00"));
     expect(screen.queryByText(/Good (morning|afternoon|evening)/)).toBeNull();
     expect(container.querySelector(".round-btn, .hero, .hero-brief")).toBeNull();
@@ -221,7 +221,7 @@ describe("Home: the date line", () => {
     serve({ history: [{ id: "n1", kind: "bill_reminder", level: "now", text: "Rent is due", link: null, status: "sent", created_at: "2026-10-20T01:00:00Z", sent_at: null, held_until: null }] });
     const onLog = vi.fn();
     renderHome(onLog);
-    const head = await headlineOf();
+    const head = screen.getByRole("region", { name: "Daily brief" });
     // A quick manual entry beside the chat, for when there's no time to chat.
     await userEvent.click(within(head).getByRole("button", { name: "Log expense" }));
     expect(onLog).toHaveBeenCalledOnce();
@@ -234,7 +234,7 @@ describe("Home: the date line", () => {
     renderHome();
     const head = await headlineOf();
     await waitFor(() => expect(head).toHaveTextContent("412.00"));
-    expect(within(head).queryByRole("link", { name: "Notifications" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Daily brief" })).queryByRole("link", { name: "Notifications" })).toBeNull();
   });
 });
 
@@ -275,13 +275,13 @@ describe("Home: Prime's line, the day ribbon and a row's when", () => {
     onThe21st();
     serve({ home: [rent] });
     const { container, unmount } = renderHome();
-    const head = await headlineOf();
+    const head = screen.getByRole("region", { name: "Daily brief" });
     expect(await within(head).findByText("Rent is due tomorrow.")).toBeInTheDocument();
     expect(container.querySelector(".home-prime .nexus-mark-idle")).not.toBeNull();
     unmount();
     serve();
     renderHome();
-    expect(await within(await headlineOf()).findByText("Nothing needs you today.")).toBeInTheDocument();
+    expect(await within(screen.getByRole("region", { name: "Daily brief" })).findByText("Nothing needs you today.")).toBeInTheDocument();
   });
 
   it("leads a row with when it is due, in the warning colour within a day", async () => {
@@ -653,8 +653,19 @@ describe("Home: trip mode", () => {
     renderHome();
     const next = await screen.findByRole("region", { name: "Next trip" });
     await waitFor(() => expect(next).toHaveTextContent("Tokyo in 12 days"));
+    expect(within(next).getByRole("link", { name: "Watch a day with Radar" })).toHaveAttribute("href", "/travel/trips/t1?tab=prep&watch=day");
     expect(next).toHaveTextContent(/(2 Nov|Nov 2) to (6 Nov|Nov 6)/);
     expect(screen.queryByRole("region", { name: /^Day \d+ in/ })).toBeNull();
+  });
+
+  it("keeps private Radar controls out of a companion's next trip", async () => {
+    const shared = trip("upcoming");
+    shared.trip.role = "member";
+    serve({ next: shared });
+    renderHome();
+    const next = await screen.findByRole("region", { name: "Next trip" });
+    await waitFor(() => expect(next).toHaveTextContent("Tokyo in 12 days"));
+    expect(within(next).queryByRole("link", { name: /Radar/ })).toBeNull();
   });
 
   it("is not shown for a trip that is over", async () => {
@@ -809,7 +820,7 @@ describe("Home: the order of the sections", () => {
     await screen.findByRole("region", { name: "Get started" });
     await screen.findByRole("region", { name: "Working on" });
     await screen.findByRole("region", { name: "Day 3 in Tokyo" });
-    order(["This month", "Day 3 in Tokyo", "For today", "Working on", "Get started", "Money this month", "Portfolio today"]);
+    order(["Daily brief", "Day 3 in Tokyo", "For today", "Working on", "Get started", "This month", "Money this month", "Portfolio today"]);
     expect(screen.queryByRole("region", { name: "Next trip" })).toBeNull();
   });
 
@@ -817,7 +828,7 @@ describe("Home: the order of the sections", () => {
     serve({ next: trip("upcoming") });
     renderHome();
     await screen.findByRole("region", { name: "Next trip" });
-    order(["This month", "For today", "Money this month", "Portfolio today", "Next trip"]);
+    order(["Daily brief", "For today", "This month", "Money this month", "Portfolio today", "Next trip"]);
     expect(screen.queryByRole("region", { name: "Working on" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();
   });

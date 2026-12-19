@@ -23,8 +23,8 @@ async function openTab(page: Page, name: "Plan" | "Ideas" | "Money" | "Prep") {
   await expect(tab).toHaveAttribute("aria-current", "page");
 }
 
-/** The trip page's + for the open tab: a floating button on a phone, a button in the header on a wide screen. */
-const tripAdd = (page: Page) => page.locator(".trip-fab-button, .trip-add-desktop").filter({ visible: true });
+/** The trip page's + for the open tab: beside the tabs on a phone, a button in the header on a wide screen. */
+const tripAdd = (page: Page) => page.locator(".trip-tab-add, .trip-add-desktop").filter({ visible: true });
 const gettingReady = (page: Page) => page.getByRole("region", { name: "Getting ready" });
 const coverCard = (page: Page) => page.getByRole("region", { name: "Cover and documents" });
 
@@ -237,4 +237,33 @@ test("a member sees cover without its cost or a way to log it, and can add a to-
   expect(state.todos.shared1.map((t) => t.text)).toEqual(["Book the airport taxi"]);
   await expect(page.getByRole("navigation", { name: "Trip sections" }).getByRole("button")).toHaveText(["Plan", "Ideas", "Prep"]);
   expect(state.prepRequests.every((r) => !r.request.endsWith("/log"))).toBe(true);
+});
+
+test("trip controls stay clear of the itinerary on narrow screens", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "phone controls");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.clock.setFixedTime(new Date("2027-01-01T04:00:00Z"));
+  await fakeApi(page);
+  await addTrip(page, "Tokyo", "2027-01-21", "2027-01-31");
+  const menu = page.getByRole("button", { name: "Trip options" });
+  const add = tripAdd(page);
+  const tabs = page.getByRole("navigation", { name: "Trip sections" });
+  for (const width of [320, 405]) {
+    await page.setViewportSize({ width, height: 840 });
+    await expect(menu).toBeVisible();
+    const dots = (await menu.boundingBox())!;
+    expect(dots.width).toBeGreaterThanOrEqual(44);
+    expect(dots.height).toEqual(dots.width);
+    expect(dots.x + dots.width).toBeLessThanOrEqual(width);
+    const strip = (await tabs.boundingBox())!;
+    const plus = (await add.boundingBox())!;
+    expect(plus.x).toBeGreaterThanOrEqual(strip.x + strip.width - 1);
+    expect(plus.y).toBeCloseTo(strip.y, 0);
+    expect(plus.y + plus.height).toBeLessThanOrEqual((await page.locator(".plan-layout").boundingBox())!.y);
+  }
+  await menu.click();
+  await expect(page.getByRole("menuitem", { name: "Edit trip" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await add.click();
+  await expect(page.getByRole("dialog", { name: "Add to Tokyo" })).toBeVisible();
 });

@@ -118,7 +118,9 @@ function TripMenu({ trip, onEdit, onDelete, onChange }: { trip: Trip; onEdit: ()
   return (
     <div className="trip-menu">
       <Button className="trip-bar-button trip-bar-button-icon" aria-label="Trip options" aria-haspopup="menu" aria-expanded={open} onClick={() => { setOpen(!open); setConfirming(false); }}>
-        ⋯
+        <svg width="22" height="22" viewBox="0 0 22 22" fill="currentColor" aria-hidden="true">
+          {[4, 11, 18].map((x) => <circle key={x} cx={x} cy="11" r="1.8" />)}
+        </svg>
       </Button>
       {open && confirming && (
         <div className="trip-menu-list">

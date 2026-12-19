@@ -36,7 +36,7 @@ describe("a page that crashes", () => {
     expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
     const rail = screen.getByRole("navigation", { name: "Main" });
 
-    fireEvent.click(within(rail).getByRole("link", { name: "Home" }));
+    fireEvent.click(within(rail).getByRole("link", { name: "Today (Home)" }));
     expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/app");
     expect(screen.queryByText("This page hit a problem.")).toBeNull();

@@ -123,7 +123,7 @@ describe("Health", () => {
     expect(within(tabs).getAllByRole("link").map((l) => l.textContent)).toEqual(["Today", "Gym"]);
     expect(within(tabs).getByRole("link", { name: "Gym" })).toHaveAttribute("aria-current", "page");
     expect(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Health" })).toHaveAttribute("aria-current", "page");
-    expect(within(screen.getByRole("navigation", { name: "Main (mobile)" })).getByRole("link", { name: "Health" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Main (mobile)" })).getByRole("button", { name: "Library" })).toHaveAttribute("aria-current", "page");
     const gym = screen.getByRole("navigation", { name: "Gym pages" });
     expect(within(gym).getAllByRole("link").map((l) => l.textContent)).toEqual(["Workout", "Routines", "Library", "History"]);
     fireEvent.click(within(gym).getByRole("link", { name: "History" }));
