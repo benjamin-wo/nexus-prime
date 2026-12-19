@@ -20,7 +20,7 @@ import { LoadError } from "../components/LoadError";
 import { MonthPicker } from "../components/MonthPicker";
 import { PastBudgets, usePastBudgets } from "../components/PastBudgets";
 import { StatTile } from "../components/StatTile";
-import { Button, ButtonLink, Chip, ChipGroup, Figure, Row, RowList } from "../components/ui";
+import { Button, ButtonLink, Chip, ChipGroup, Figure, Row, RowList, Skeleton, SkeletonChart, SkeletonRows, SkeletonSplit } from "../components/ui";
 import {
   formatChange,
   formatDate,
@@ -213,7 +213,7 @@ function SpendingByMonth({
       ) : query.isError ? (
         <LoadError message="Couldn't load spending by month." query={query} />
       ) : (
-        <p className="state">Loading…</p>
+        <SkeletonChart />
       )}
       <div className={`mini-tiles${past ? " single" : ""}`}>
         {past ? null : overall ? (
@@ -307,14 +307,23 @@ function Headline({
   month,
   budgetsLoaded,
   overall,
+  loading = false,
 }: {
   spent?: Money;
   past: boolean;
   month: MonthKey;
   budgetsLoaded: boolean;
   overall?: Budget;
+  /** Still on its way: the line's place is held, one line of the headline's size. */
+  loading?: boolean;
 }) {
-  if (!spent) return null;
+  if (loading || !spent)
+    return loading ? (
+      <p className="overview-headline" role="status" aria-busy="true">
+        <span className="sr-only">Loading…</span>
+        <Skeleton width="78%" height="1em" />
+      </p>
+    ) : null;
   const when = past ? `in ${monthName(month)}` : "this month";
   const budget = past ? undefined : overall;
   const over = budget !== undefined && Number(budget.remaining.amount) < 0;
@@ -356,7 +365,7 @@ function Latest({ page, query, timezone }: { page?: Page; query: Query; timezone
       }
     >
       {!page ? (
-        query.isError ? <LoadError message="Couldn't load your latest entries." query={query} /> : <p className="state">Loading…</p>
+        query.isError ? <LoadError message="Couldn't load your latest entries." query={query} /> : <SkeletonRows rows={5} />
       ) : page.items.length === 0 ? (
         <p className="state">Nothing logged yet.</p>
       ) : (
@@ -429,10 +438,11 @@ export function Dashboard({
     queryKey: ["summary", month],
     queryFn: () => api<Summary>(past ? `/summary?${rangeParams(month)}` : "/summary"),
   });
-  const budgets = useQuery({
+  const budgetsQuery = useQuery({
     queryKey: ["budgets"],
     queryFn: () => api<Budget[]>("/budgets"),
-  }).data;
+  });
+  const budgets = budgetsQuery.data;
   const spendingQuery = useQuery({
     queryKey: ["spending-months"],
     queryFn: () => api<Spending>("/spending/months"),
@@ -510,12 +520,24 @@ export function Dashboard({
         <div>
           <h1>{past ? "Looking back" : "This month"}</h1>
           {past ? (
-            spent &&
-            beforeSpent && <p className="muted">{compare(spent.total, beforeSpent, before)}</p>
+            spent && beforeSpent ? (
+              <p className="muted">{compare(spent.total, beforeSpent, before)}</p>
+            ) : (
+              // Held open while it loads, so the headline under it does not move when the line arrives.
+              (summary.isLoading || spendingQuery.isLoading || beforeSummary.isLoading) && (
+                <p className="muted">
+                  <Skeleton width={190} />
+                </p>
+              )
+            )
+          ) : summary.data ? (
+            <p className="muted">
+              {formatDate(summary.data.start)} to {formatDate(summary.data.end)}
+            </p>
           ) : (
-            summary.data && (
+            summary.isLoading && (
               <p className="muted">
-                {formatDate(summary.data.start)} to {formatDate(summary.data.end)}
+                <Skeleton width={190} />
               </p>
             )
           )}
@@ -530,6 +552,7 @@ export function Dashboard({
         month={month}
         budgetsLoaded={budgets !== undefined}
         overall={overall}
+        loading={summary.isLoading || (!past && budgetsQuery.isLoading)}
       />
       {/* The headline already says what was spent; the tiles below add the rest. What went into it is a note under it. */}
       {conversionNote(spent) && <p className="caption">{conversionNote(spent)}</p>}
@@ -578,7 +601,7 @@ export function Dashboard({
             ) : summary.isError ? (
               <LoadError message={`Couldn't load where ${past ? `${monthName(month)}'s` : "this month's"} money went.`} query={summary} />
             ) : (
-              <p className="state">Loading…</p>
+              <SkeletonSplit />
             )}
             {foreign && (
               <p className="muted">
@@ -607,7 +630,7 @@ export function Dashboard({
               title="Budgets"
               action={<span className="caption">Against today's limits</span>}
             >
-              {pastBudgets.isLoading && <p className="state">Loading…</p>}
+              {pastBudgets.isLoading && <SkeletonRows rows={3} />}
               {pastBudgets.isError && <LoadError message="Couldn't load that month's budgets." query={pastBudgets} />}
               {pastBudgets.data && (
                 <PastBudgets budgets={pastBudgets.data} month={month} timezone={me.user.timezone} />
@@ -617,7 +640,7 @@ export function Dashboard({
             <>
               <Latest page={latest} query={latestQuery} timezone={me.user.timezone} />
               <Block id="owed" title="Who owes you">
-            {ious.isLoading && <p className="state">Loading…</p>}
+            {ious.isLoading && <SkeletonRows rows={2} />}
             {ious.isError && <LoadError message="Couldn't load who owes you." query={ious} />}
             {ious.data?.length === 0 && (
               <p className="state">Nobody owes you anything.</p>

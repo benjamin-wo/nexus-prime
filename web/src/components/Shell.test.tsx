@@ -1,9 +1,10 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { Link, MemoryRouter, useLocation, useNavigate } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Me } from "../api";
+import { BackLink } from "./BackLink";
 import { Shell } from "./Shell";
 
 type Menu = NonNullable<Me["preferences"]>;
@@ -214,5 +215,131 @@ describe("the way into chat", () => {
       await user_.click(within(screen.getByRole("navigation", { name: nav })).getByRole("button", { name: "Ask Prime" }));
     }
     expect(onOpenChat).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("scroll between pages", () => {
+  function Pages() {
+    const navigate = useNavigate();
+    const { pathname } = useLocation();
+    return (
+      <>
+        <p>at {pathname}</p>
+        <Link to="/investment">Go to Invest</Link>
+        <button onClick={() => navigate(-1)}>Back</button>
+      </>
+    );
+  }
+  const open = () => {
+    render(
+      <MemoryRouter initialEntries={["/accounting"]}>
+        <Shell me={user("member", undefined, everything)} onOpenChat={() => {}} onLogout={() => {}}>
+          <Pages />
+        </Shell>
+      </MemoryRouter>,
+    );
+    return document.querySelector("main.main-viewport") as HTMLElement;
+  };
+  const scrollTo = (el: HTMLElement, top: number) => {
+    el.scrollTop = top;
+    el.dispatchEvent(new Event("scroll"));
+  };
+
+  it("opens a new page at the top and restores a page's place when going back", async () => {
+    const main = open();
+    scrollTo(main, 420);
+    await userEvent.click(screen.getByRole("link", { name: "Go to Invest" }));
+    expect(screen.getByText("at /investment")).toBeInTheDocument();
+    expect(main.scrollTop).toBe(0);
+    scrollTo(main, 90);
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByText("at /accounting")).toBeInTheDocument();
+    expect(main.scrollTop).toBe(420);
+  });
+});
+
+describe("the in-app back control and Telegram's own", () => {
+  afterEach(() => {
+    delete (window as { Telegram?: unknown }).Telegram;
+  });
+
+  it("marks the shell while Telegram's back button shows, on a page inside a section only", () => {
+    const BackButton = { show: vi.fn(), hide: vi.fn(), onClick: vi.fn(), offClick: vi.fn() };
+    (window as { Telegram?: unknown }).Telegram = { WebApp: { BackButton } };
+    const { unmount } = shell(user("member", undefined, everything), "/travel/trips/t1");
+    expect(BackButton.show).toHaveBeenCalled();
+    expect(document.querySelector(".shell")).toHaveAttribute("data-native-back");
+    unmount();
+    shell(user("member", undefined, everything), "/travel");
+    expect(document.querySelector(".shell")).not.toHaveAttribute("data-native-back");
+  });
+
+  it("does not mark the shell outside Telegram", () => {
+    shell(user("member", undefined, everything), "/travel/trips/t1");
+    expect(document.querySelector(".shell")).not.toHaveAttribute("data-native-back");
+  });
+
+  it("goes back to where you came from, and falls back to the parent page when there is none", async () => {
+    const Page = () => {
+      const { pathname } = useLocation();
+      return pathname === "/settings/email" ? <BackLink to="/settings">Back to Settings</BackLink> : <Link to="/settings/email">Open email</Link>;
+    };
+    const home = render(
+      <MemoryRouter initialEntries={["/app"]}>
+        <Shell me={user("member")} onOpenChat={() => {}} onLogout={() => {}}>
+          <Page />
+        </Shell>
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Open email" }));
+    // Came from Home, not Settings: goes there and says only "Back".
+    const back = screen.getByRole("link", { name: "Back" });
+    expect(back).toHaveAttribute("href", "/settings");
+    await userEvent.click(back);
+    expect(screen.getByRole("link", { name: "Open email" })).toBeInTheDocument();
+    home.unmount();
+    // Opened directly: the parent page, named.
+    render(
+      <MemoryRouter initialEntries={["/settings/email"]}>
+        <Shell me={user("member")} onOpenChat={() => {}} onLogout={() => {}}>
+          <Page />
+        </Shell>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Back to Settings" })).toHaveAttribute("href", "/settings");
+  });
+
+  it("keeps the parent's name when the previous page is that parent", async () => {
+    const Page = () => {
+      const { pathname } = useLocation();
+      return pathname === "/settings/email" ? <BackLink to="/settings">Back to Settings</BackLink> : <Link to="/settings/email">Open email</Link>;
+    };
+    render(
+      <MemoryRouter initialEntries={["/settings"]}>
+        <Shell me={user("member")} onOpenChat={() => {}} onLogout={() => {}}>
+          <Page />
+        </Shell>
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Open email" }));
+    await userEvent.click(screen.getByRole("link", { name: "Back to Settings" }));
+    expect(screen.getByRole("link", { name: "Open email" })).toBeInTheDocument();
+  });
+});
+
+describe("Settings in the new navigation", () => {
+  it("marks Library on the bottom bar for Settings and the pages inside it", () => {
+    for (const at of ["/settings", "/settings/email"]) {
+      const { unmount } = shell(user("member", undefined, everything), at);
+      const bar = screen.getByRole("navigation", { name: "Main (mobile)" });
+      expect(within(bar).getByRole("button", { name: "Library" })).toHaveAttribute("aria-current", "page");
+      unmount();
+    }
+  });
+
+  it("marks Settings in the open Library", async () => {
+    shell(user("member", undefined, everything), "/settings");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Main (mobile)" })).getByRole("button", { name: "Library" }));
+    expect(within(screen.getByRole("dialog", { name: "Library" })).getByRole("link", { name: /Settings/ })).toHaveAttribute("aria-current", "page");
   });
 });

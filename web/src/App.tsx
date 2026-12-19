@@ -8,10 +8,12 @@ import { ErrorBoundary, pageFallback } from "./components/ErrorBoundary";
 import { EntrySheet } from "./components/EntrySheet";
 import { Shell } from "./components/Shell";
 import { Toast } from "./components/Toast";
+import { SkeletonRows } from "./components/ui";
 import { DEPARTMENTS } from "./departments";
 import { EditTransactionProvider } from "./editTransaction";
 import { nativeHaptic } from "./native";
 import { isWaiting, outboxUser, useOnline, useOutbox, useOutboxSync } from "./outbox";
+import { clearPersisted, usePersistedQueries } from "./queryPersist";
 import { refetchActive, useRefreshOnReturn } from "./refreshOnReturn";
 import { DemoPage } from "./pages/DemoPage";
 import { Home } from "./pages/Home";
@@ -58,7 +60,9 @@ const StagePage = lazyNamed(() => import("./unreleased/stage/StagePage"), "Stage
  * build, so the import is dropped and the page never ships. */
 const BlocksGallery = import.meta.env.DEV ? lazyNamed(() => import("./pages/BlocksGallery"), "BlocksGallery") : null;
 
-const pageLoading = <p className="state">Loading…</p>;
+/** A page's code is on its way: held as a quiet block under the page head's height, not a line of text that the page then
+ * pushes down. */
+const pageLoading = <SkeletonRows rows={3} />;
 
 /** The routed page, with its own error boundary: a page that crashes shows a notice in its place while
  * the rail, bottom bar and chat around it keep working, and going to another page tries again. */
@@ -143,6 +147,7 @@ function useLogout() {
  * here asks the server for anything it refuses a guest. */
 function GuestApp({ me }: { me: Me }) {
   const logout = useLogout();
+  usePersistedQueries(useQueryClient(), me.user.telegram_user_id);
   const [notice, setNotice] = useRouteNotice();
   const closeNotice = useCallback(() => setNotice(null), [setNotice]);
   return (
@@ -162,6 +167,8 @@ function GuestApp({ me }: { me: Me }) {
 function Cockpit({ me }: { me: Me }) {
   const client = useQueryClient();
   const logout = useLogout();
+  // Last answers from the previous visit (a cold start of the Mini App) show at once and are refetched.
+  usePersistedQueries(client, me.user.telegram_user_id);
   // Tells Nexus where this browser is, once per page load, without holding anything up.
   useReportTimeZone(me.user);
   // The chat drawer, opened empty, with a question to send, or with a prefill to edit before sending.
@@ -407,11 +414,17 @@ function landing(me: Me): string {
 
 function Gate() {
   const me = useMe();
+  const client = useQueryClient();
   useEffect(() => {
     // Signed in: a note left for the sign-in page about a trip invite is out of date.
     if (me.data) forgetTripNote();
-  }, [me.data]);
-  if (me.isLoading) return <p className="state">Loading…</p>;
+    // Signed out (or the account deleted): nothing of the last person's stays in memory or on the phone.
+    if (me.data === null) {
+      clearPersisted();
+      client.removeQueries({ type: "inactive", predicate: (query) => query.queryKey[0] !== "me" });
+    }
+  }, [me.data, client]);
+  if (me.isLoading) return <SkeletonRows rows={3} />;
   if (me.isError) return <p className="state error-text">Couldn't reach Nexus. Please reload.</p>;
   return (
     <Routes>

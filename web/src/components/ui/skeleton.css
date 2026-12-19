@@ -1,0 +1,40 @@
+/* Skeletons (DESIGN.md §5 States): a quiet block that stands where content will be, the size of that content, so the
+   page does not move when it arrives. Existing surface tokens only; a slow opacity breathe, none under reduced motion. */
+.skeleton {
+  display: inline-block; vertical-align: middle; max-width: 100%;
+  width: var(--sk-w, 100%); height: var(--sk-h, 1em);
+  border-radius: var(--radius-inner); background: var(--bg-raised);
+  animation: skeleton-breathe 1.6s ease-in-out infinite;
+}
+.skeleton.is-block { display: block; }
+.skeleton.is-round { border-radius: 999px; }
+.skeleton-stack { display: grid; gap: var(--space-2); }
+.skeleton-line { height: 0.875em; }
+
+/* A row the size of a real one: a 56px line with a title and a muted sub-line left, a figure right. */
+.skeleton-rows { list-style: none; margin: 0; padding: 0; display: grid; }
+.skeleton-rows > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 66px; box-sizing: border-box; padding: var(--space-3) 0; }
+.skeleton-rows > li + li { border-top: 1px solid var(--border-card); }
+.skeleton-rows .skeleton-text { display: grid; gap: var(--space-2); flex: 1 1 auto; min-width: 0; }
+
+/* Where it went: the share bar, then rows the height of .split-row (12px padding, a 21px line, a hairline). */
+.skeleton-split-rows { display: grid; }
+.skeleton-split-row {
+  display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3);
+  min-height: 46px; box-sizing: border-box; padding: var(--space-3) 0; border-top: 1px solid var(--border-card);
+}
+
+/* Spending by month: the plot at the chart's height, bars standing on the dashed floor. */
+.skeleton-plot {
+  height: 200px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: clamp(8px, 3vw, 18px);
+  align-items: end; border-bottom: 1px dashed var(--border-card);
+}
+@media (max-width: 720px) { .skeleton-plot { height: 160px; } }
+
+@keyframes skeleton-breathe {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; opacity: 0.8; }
+}

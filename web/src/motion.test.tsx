@@ -139,4 +139,33 @@ describe("Roll", () => {
     // the value is still said in full
     expect(container.querySelector(".sr-only")).toHaveTextContent("42.00");
   });
+  it("rolls an id'd figure once per session: coming back shows it in place, and a changed value still rolls", () => {
+    const flush = setup(true);
+    const first = render(<Roll id="once" value="442.13" />);
+    // Before its first frame it waits at zero, then rolls.
+    expect(digits(first.container)).toEqual(["0", "0", "0", "0", "0"]);
+    flush();
+    expect(digits(first.container)).toEqual(["4", "4", "2", "1", "3"]);
+    first.unmount();
+    // Back on the page: already in place on the first paint, with no frame needed.
+    const again = render(<Roll id="once" value="442.13" />);
+    expect(digits(again.container)).toEqual(["4", "4", "2", "1", "3"]);
+    again.unmount();
+    // A figure without an id keeps rolling each time it mounts.
+    const plain = render(<Roll value="442.13" />);
+    expect(digits(plain.container)).toEqual(["0", "0", "0", "0", "0"]);
+    plain.unmount();
+    // A different value for the same id rolls to it.
+    const changed = render(<Roll id="once" value="442.13" />);
+    changed.rerender(<Roll id="once" value="450.00" />);
+    flush();
+    expect(digits(changed.container)).toEqual(["4", "5", "0", "0", "0"]);
+  });
+
+  it("never rolls under reduced motion", () => {
+    setup(true);
+    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} })));
+    const { container } = render(<Roll id="reduced" value="12.50" />);
+    expect(digits(container)).toEqual(["1", "2", "5", "0"]);
+  });
 });
