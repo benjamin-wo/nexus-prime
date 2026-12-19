@@ -50,3 +50,8 @@
 .holding-detail dt { color: var(--text-muted); }
 .holding-detail dd { margin: 0; text-align: right; display: grid; justify-items: end; }
 .holding-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+
+.watch-ticker { font-family: var(--font-ui); font-weight: 600; }
+.btn.watch-remove { color: var(--text-muted); font-weight: 500; }
+.btn.watch-remove:is(:hover, :focus-visible) { color: var(--rose-accent); }
+.record-note { margin: 0 0 var(--space-3); }

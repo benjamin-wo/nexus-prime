@@ -38,7 +38,7 @@ export function BudgetsPage({ me }: { me: Me }) {
         <MonthPicker month={month} current={current} onChange={setMonth} ahead={MONTHS_AHEAD} />
       </div>
       {future ? (
-        <Section id="next-budgets" title="Budgets">
+        <Section id="next-budgets" title="Monthly limits">
           {budgets.isLoading && <p className="state">Loading…</p>}
           {budgets.isError && <LoadError message="Couldn't load that month's budgets." query={budgets} />}
           {budgets.data && (
@@ -50,7 +50,7 @@ export function BudgetsPage({ me }: { me: Me }) {
           )}
         </Section>
       ) : past ? (
-        <Section id="past-budgets" title="Budgets" action={<span className="caption">Against today's limits</span>}>
+        <Section id="past-budgets" title="Monthly limits" action={<span className="caption">Against today's limits</span>}>
           {budgets.isLoading && <p className="state">Loading…</p>}
           {budgets.isError && <LoadError message="Couldn't load that month's budgets." query={budgets} />}
           {budgets.data && (

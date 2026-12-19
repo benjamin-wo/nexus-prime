@@ -201,7 +201,7 @@ function BudgetRow({
             <Button variant="text" onClick={() => setEditing(true)}>
               Change
             </Button>
-            <Button variant="text" onClick={() => setConfirming(true)}>
+            <Button variant="danger" onClick={() => setConfirming(true)}>
               Remove
             </Button>
           </span>
@@ -261,9 +261,11 @@ function BudgetRow({
  * then what's left to spend after the month's bills, next to what's left of the overall
  * budget (the lower of the two is marked). */
 function MonthPlan({ plan }: { plan: BudgetMonth }) {
-  const tighter = plan.budget_left ? plan.tighter : null;
+  const remaining = plan.budget_left_after_due ?? plan.budget_left;
+  const equal = remaining && Number(remaining.amount) === Number(plan.left_to_spend.amount);
+  const tighter = remaining && !equal ? plan.tighter : null;
   const watch = (which: "budget" | "left_to_spend") =>
-    tighter === which ? <span className="badge badge-watch">Watch this</span> : null;
+    tighter === which ? <span className="budget-watch">Watch this</span> : null;
   return (
     <div className="month-plan">
       <div className="month-figures" role="group" aria-label="This month">
@@ -279,28 +281,41 @@ function MonthPlan({ plan }: { plan: BudgetMonth }) {
         <Figure
           size="sm"
           role="group"
-          aria-label="Left to spend"
+          aria-label="Income after bills"
           className={`month-figure${tighter === "left_to_spend" ? " month-watch" : ""}`}
-          label={<>Left to spend {watch("left_to_spend")}</>}
+          label="Income after bills"
           value={formatMoney(plan.left_to_spend)}
-          extra={`after what's still due this month (${formatMoney(plan.still_due_out)})`}
+          extra={
+            <>
+              {formatMoney(plan.still_due_out)} still due this month
+              {watch("left_to_spend")}
+            </>
+          }
         />
-        {plan.budget_left && (
+        {plan.budget_left && remaining && (
           <Figure
             size="sm"
             role="group"
-            aria-label="Budget left"
+            aria-label="Budget after bills"
             className={`month-figure${tighter === "budget" ? " month-watch" : ""}`}
-            label={<>Budget left {watch("budget")}</>}
-            value={formatMoney(plan.budget_left)}
+            label="Budget after bills"
+            value={formatMoney(remaining)}
             extra={
-              plan.budget_left_after_due && Number(plan.spending_due.amount) > 0
-                ? `of your overall budget · ${formatMoney(plan.budget_left_after_due)} after bills due`
-                : "of your overall budget"
+              <>
+                {Number(plan.spending_due.amount) > 0 && `${formatMoney(plan.budget_left)} before bills`}
+                {watch("budget")}
+              </>
             }
           />
         )}
       </div>
+      {plan.budget_left && (
+        <p className="caption">
+          {equal
+            ? "Your expected income and spending limit leave the same amount after bills."
+            : "Use the lower amount to stay within both your expected income and your spending limit."}
+        </p>
+      )}
       {plan.plan_warning && (
         <p className="callout" role="note">
           {plan.plan_warning}
@@ -356,11 +371,8 @@ export function BudgetsSection({ me }: { me: Me }) {
   }
 
   return (
-    <Section
-      id="budgets"
-      title="Budgets"
-      action={!none ? <span className="caption">Monthly in {home} · alerts at 50/80/100%</span> : undefined}
-    >
+    <Section id="budgets" title="Monthly limits">
+      {!none && <p className="caption">Alerts at 50%, 80% and 100%</p>}
       {budgets.isLoading && <p className="state">Loading…</p>}
       {budgets.isError && <LoadError message="Couldn't load budgets." query={budgets} />}
       {none && (
