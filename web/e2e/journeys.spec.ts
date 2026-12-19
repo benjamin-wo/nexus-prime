@@ -517,11 +517,11 @@ test("set a budget, see how much is used, change and remove it", async ({ page }
   await fakeApi(page);
   await page.goto("/accounting/budgets");
   await expect(page.getByRole("heading", { name: "Budgets", level: 1 })).toBeVisible();
-  const budgets = page.getByRole("region", { name: "Budgets" });
+  const budgets = page.getByRole("region", { name: "Monthly limits" });
   // With none yet it is just a short form, and none of the month's figures.
   await expect(budgets.getByRole("heading", { name: "Set a monthly limit" })).toBeVisible();
   await expect(budgets.getByRole("group", { name: "Total spent" })).toHaveCount(0);
-  await expect(budgets.getByRole("group", { name: "Left to spend" })).toHaveCount(0);
+  await expect(budgets.getByRole("group", { name: "Income after bills" })).toHaveCount(0);
   await expect(budgets.getByLabel("Category")).toHaveValue("overall");
 
   await budgets.getByLabel("Category").selectOption({ label: "Dining Out" });
@@ -546,20 +546,23 @@ test("set a budget, see how much is used, change and remove it", async ({ page }
   await expect(budgets.getByRole("heading", { name: "Set a monthly limit" })).toBeVisible();
 });
 
-test("the budgets card shows total out and left to spend, with the lower of that and budget left marked", async ({ page }) => {
+test("the budgets card shows total out and avoids flagging either limit when the balances match", async ({ page }) => {
   const state = await fakeApi(page);
   state.budgets.push({ id: "b1", category_id: null, limit: 2000, spent: 600 });
   await page.goto("/accounting/budgets");
-  const budgets = page.getByRole("region", { name: "Budgets" });
+  const budgets = page.getByRole("region", { name: "Monthly limits" });
   const total = budgets.getByRole("group", { name: "Total spent" });
   await expect(total).toContainText(/SGD.2,600\.00/);
   await expect(total).toContainText("spending plus transfers to your wallets");
-  const left = budgets.getByRole("group", { name: "Left to spend" });
+  const left = budgets.getByRole("group", { name: "Income after bills" });
   await expect(left).toContainText(/SGD.1,100\.00/);
-  await expect(left).toContainText(/after what's still due this month \(SGD.1,300\.00\)/);
-  await expect(left.getByText("Watch this")).toBeVisible();
-  const budgetLeft = budgets.getByRole("group", { name: "Budget left" });
-  await expect(budgetLeft).toContainText(/SGD.1,400\.00/);
+  await expect(left).toContainText(/SGD.1,300\.00 still due this month/);
+  await expect(left.getByText("Watch this")).toHaveCount(0);
+  await expect(budgets.getByText(/leave the same amount after bills/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Budgets", exact: true })).toHaveCount(1);
+  const budgetLeft = budgets.getByRole("group", { name: "Budget after bills" });
+  await expect(budgetLeft.locator(".mini-value")).toContainText(/SGD.1,100\.00/);
+  await expect(budgetLeft).toContainText(/SGD.1,400\.00 before bills/);
   await expect(budgetLeft.getByText("Watch this")).toHaveCount(0);
   await expect(budgets.getByRole("note")).toHaveCount(0);
   // They sit under the overall budget, ahead of the form.
@@ -571,10 +574,10 @@ test("without an overall budget, but with another, the card still shows total ou
   const state = await fakeApi(page, { planWarning: true });
   state.budgets.push({ id: "b1", category_id: "food", limit: 100, spent: 90 });
   await page.goto("/accounting/budgets");
-  const budgets = page.getByRole("region", { name: "Budgets" });
+  const budgets = page.getByRole("region", { name: "Monthly limits" });
   await expect(budgets.getByRole("group", { name: "Total spent" })).toContainText(/SGD.2,600\.00/);
-  await expect(budgets.getByRole("group", { name: "Left to spend" })).toContainText(/SGD.1,100\.00/);
-  await expect(budgets.getByRole("group", { name: "Budget left" })).toHaveCount(0);
+  await expect(budgets.getByRole("group", { name: "Income after bills" })).toContainText(/SGD.1,100\.00/);
+  await expect(budgets.getByRole("group", { name: "Budget after bills" })).toHaveCount(0);
   await expect(budgets.getByText("Watch this")).toHaveCount(0);
   await expect(budgets.getByRole("note")).toContainText("add up to more than you usually bring in");
 });
@@ -938,7 +941,7 @@ test("delete a category and find its expense under Other", async ({ page }) => {
 test("the cog opens Settings, which is grouped, and Budgets keeps only budgeting", async ({ page }, info) => {
   await fakeApi(page);
   await page.goto("/accounting/budgets");
-  await expect(page.getByRole("region", { name: "Budgets" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Monthly limits" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Categories" })).toHaveCount(0);
   // On a phone Settings is the cog at the top of Home; on a wide screen, in the rail.
   if (info.project.name === "mobile") await page.getByRole("link", { name: "Home" }).filter({ visible: true }).click();
@@ -1552,6 +1555,10 @@ test("a watched stock shows its levels, earnings date and news", async ({ page }
   await form.getByRole("button", { name: "Watch" }).click();
   const list = page.getByRole("list", { name: "Watched stocks" });
   await expect(list).toContainText("AMD · USD 129.50");
+  await expect(list.getByRole("link", { name: "AMD" }).locator("strong")).toHaveCSS("font-family", /Bricolage/);
+  const remove = list.getByRole("button", { name: "Stop watching AMD" });
+  await expect(remove).toHaveClass(/watch-remove/);
+  await expect(remove).not.toHaveClass(/btn-danger/);
   expect(state.watching).toEqual(["AMD"]);
 
   await list.getByRole("link", { name: "AMD" }).click();
@@ -1593,6 +1600,11 @@ test("a research plan is started from a stock and read with its chart and source
   await page.goto("/investment/plans");
   // The track record counts finished plans; each plan shows how it's going.
   const record = page.getByRole("region", { name: "Track record" });
+  const heading = record.getByRole("heading", { name: "Track record" });
+  await expect(heading).toBeVisible();
+  expect(await heading.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))).toBeLessThan(1.1);
+  const note = record.getByText(/Scored after each US market close/);
+  expect((await note.boundingBox())!.y).toBeGreaterThan((await heading.boundingBox())!.y);
   await expect(record.getByLabel("Plan results")).toContainText("Hit target1");
   await expect(record).toContainText("Average result+4.6%");
   await expect(record.getByLabel("Plan results")).toContainText("Odds gave target 141%");

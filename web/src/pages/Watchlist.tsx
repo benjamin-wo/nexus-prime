@@ -68,7 +68,7 @@ export function WatchlistPage() {
                 title={
                   <>
                     <Link to={`/investment/stocks/${s.symbol}`}>
-                      <strong>{s.symbol}</strong>
+                      <strong className="watch-ticker">{s.symbol}</strong>
                     </Link>
                     {s.price && (
                       <>
@@ -94,7 +94,7 @@ export function WatchlistPage() {
                   )
                 }
                 actions={
-                  <Button variant="danger" size="sm" onClick={() => void remove(s.symbol)} aria-label={`Stop watching ${s.symbol}`}>
+                  <Button variant="text" className="watch-remove" size="sm" onClick={() => void remove(s.symbol)} aria-label={`Stop watching ${s.symbol}`}>
                     Remove
                   </Button>
                 }

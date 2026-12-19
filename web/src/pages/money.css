@@ -32,7 +32,12 @@
 /* Budgets: this month's plan, three figures and a note. */
 .month-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .month-figure:first-child, .month-figure:last-child:nth-child(even) { grid-column: 1 / -1; }
-.month-figure > .caption:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.budget-watch {
+  display: block; width: fit-content; margin-top: var(--space-2); padding: 3px var(--space-2);
+  border: 1px solid currentColor; border-radius: 999px; color: var(--status-warning);
+  font-family: var(--font-ui); font-size: 0.75rem; font-weight: 600; line-height: 1.25;
+}
+.month-plan > .caption { margin: 0; }
 .month-watch .mini-value { font-weight: 700; }
 
 /* Cash flow: what was logged and what is expected, and the month's arrows. */

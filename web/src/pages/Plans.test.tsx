@@ -227,6 +227,21 @@ describe("the plan's notes", () => {
 });
 
 describe("the plans list", () => {
+  it("keeps the scoring note below the heading and avoids repeating the results", async () => {
+    mockApi({
+      "GET /investments/plans/record": () => ({
+        ...record, finished: 2, targets: 1, expired: 1, never_entered: 1, text: "A repeated breakdown",
+      }),
+      "GET /investments/plans": () => [],
+    });
+    renderList();
+    const heading = await screen.findByRole("heading", { name: "Track record" });
+    expect(heading.parentElement).not.toHaveTextContent("Scored after");
+    expect(screen.getByText(/Scored after each US market close/)).toBeVisible();
+    expect(screen.getByText(/1 never reached the buy zone/)).toBeVisible();
+    expect(screen.queryByText("A repeated breakdown")).toBeNull();
+  });
+
   it("is called Trade plans, and a single plan links back to it", async () => {
     mockApi({
       "GET /investments/plans/record": () => record,
