@@ -147,6 +147,11 @@ export function TripGlance({ detail, query }: { detail?: TripDetail | null; quer
             {formatShortDate(coming.start, "UTC")} to {formatShortDate(coming.end, "UTC")}
             {gaps > 0 && ` · ${gaps} ${gaps === 1 ? "night" : "nights"} with no place to stay yet`}
           </p>
+          {coming.role !== "member" && (
+            <Link className="glance-radar" to={`/travel/trips/${coming.id}?tab=prep&watch=day`}>
+              {detail?.day_watch ? "Review Personal Radar" : "Watch a day with Radar"}
+            </Link>
+          )}
         </>
       ) : (
         <p className="muted">

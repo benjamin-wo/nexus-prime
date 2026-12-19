@@ -1038,18 +1038,18 @@ test("the Nexus mark sits in the middle of the bar on a phone, in the rail on a 
   await fakeApi(page);
   await page.goto("/accounting/budgets");
   const where = info.project.name === "mobile" ? "Main (mobile)" : "Main";
-  const ask = page.getByRole("navigation", { name: where, exact: true }).getByRole("button", { name: "Ask Nexus", exact: true });
+  const ask = page.getByRole("navigation", { name: where, exact: true }).getByRole("button", { name: "Ask Prime", exact: true });
   await expect(ask).toBeVisible();
   if (info.project.name === "mobile") {
-    // The mark alone in the middle of the bar: two tabs either side, a hit area of at least 44 x 44.
+    // The mark and label in the middle of the bar: one control either side, a hit area of at least 44 x 44.
     await expect(ask.locator("svg.nexus-mark")).toHaveCount(1);
     const box = (await ask.boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
     expect(box.height).toBeGreaterThanOrEqual(44);
     const bar = page.getByRole("navigation", { name: "Main (mobile)" });
-    await expect(bar.locator(":scope > *").nth(2)).toHaveAccessibleName("Ask Nexus");
+    await expect(bar.locator(":scope > *").nth(1)).toHaveAccessibleName("Ask Prime");
   } else {
-    await expect(ask).toHaveText("Ask Nexus");
+    await expect(ask).toHaveText("Ask Prime");
     await expect(ask.locator("svg.nexus-mark")).toHaveCount(1);
   }
   await ask.click();
@@ -1189,7 +1189,8 @@ test("departments have their own pages, and old links still work", async ({ page
   await expect(page).toHaveURL(/\/accounting\/budgets$/);
   await expect(page.getByRole("heading", { name: "Budgets", level: 1 })).toBeVisible();
   const nav = page.getByRole("navigation", { name: isMobile ? "Main (mobile)" : "Main", exact: true });
-  await nav.getByRole("link", { name: "Travel" }).click();
+  if (isMobile) await nav.getByRole("button", { name: "Library" }).click();
+  await (isMobile ? page.getByRole("dialog", { name: "Library" }) : nav).getByRole("link", { name: /Travel/ }).click();
   await expect(page.getByRole("heading", { name: "Your trips", level: 1 })).toBeVisible();
   await expect(page.getByText(/never books anything/)).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Money pages" })).toHaveCount(0);
@@ -1709,8 +1710,8 @@ async function openSection(page: Page, name: string) {
   return page.getByRole("region", { name, exact: true });
 }
 
-/** The trip page's + for the open tab: a floating button on a phone, a button in the header beside Share on a wide screen. */
-const tripAdd = (page: Page) => page.locator(".trip-fab-button, .trip-add-desktop").filter({ visible: true });
+/** The trip page's + for the open tab: beside the tabs on a phone, a button in the header beside Share on a wide screen. */
+const tripAdd = (page: Page) => page.locator(".trip-tab-add, .trip-add-desktop").filter({ visible: true });
 
 /** The Itinerary card on the Plan tab. */
 const itineraryOf = (page: Page) => page.getByRole("region", { name: "Itinerary" });

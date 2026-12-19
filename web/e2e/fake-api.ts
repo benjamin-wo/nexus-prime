@@ -152,9 +152,9 @@ const VIEWS: Record<string, { params: Record<string, unknown>; caption: string; 
 /** Months before those, for the chart. */
 const EARLIER_SPENDING: Record<string, number> = { "2026-06": 2210, "2026-07": 1190.25, "2026-08": 1655 };
 
-/** Opens the chat from its entry: "Ask" in the phone's bottom bar, "Ask Nexus" in the wide screen's rail. */
+/** Opens the chat from its entry: "Ask" in the phone's bottom bar, "Ask Prime" in the wide screen's rail. */
 export async function openChat(page: Page) {
-  await page.getByRole("button", { name: "Ask Nexus", exact: true }).filter({ visible: true }).click();
+  await page.getByRole("button", { name: "Ask Prime", exact: true }).filter({ visible: true }).click();
 }
 
 export async function fakeApi(

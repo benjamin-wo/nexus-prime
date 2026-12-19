@@ -11,11 +11,18 @@ function menu(page: import("@playwright/test").Page, isMobile: boolean) {
   return page.getByRole("navigation", isMobile ? { name: "Main (mobile)" } : { name: "Main", exact: true });
 }
 
+async function openMenu(page: import("@playwright/test").Page, isMobile: boolean) {
+  const nav = menu(page, isMobile);
+  if (!isMobile) return nav;
+  await nav.getByRole("button", { name: "Library" }).click();
+  return page.getByRole("navigation", { name: "Library pages" });
+}
+
 test("Invest and Travel are not in the menu until they are on", async ({ page, isMobile }) => {
   await fakeApi(page, { showInvest: null, showTravel: null });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
-  const nav = menu(page, isMobile);
+  const nav = await openMenu(page, isMobile);
   await expect(nav.getByRole("link", { name: /^Money|^Money/ })).toBeVisible();
   await expect(nav.getByRole("link", { name: /Invest/ })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: /Travel/ })).toHaveCount(0);
@@ -24,7 +31,7 @@ test("Invest and Travel are not in the menu until they are on", async ({ page, i
 test("a section that was switched off stays out of the menu", async ({ page, isMobile }) => {
   await fakeApi(page, { showInvest: false, showTravel: true });
   await page.goto("/");
-  const nav = menu(page, isMobile);
+  const nav = await openMenu(page, isMobile);
   await expect(nav.getByRole("link", { name: /Travel/ })).toBeVisible();
   await expect(nav.getByRole("link", { name: /Invest/ })).toHaveCount(0);
 });
@@ -38,16 +45,20 @@ test("a switch in Settings puts the tab in the menu, and turning it off takes it
   await expect(page.getByText("Trips and trip research in the menu")).toBeVisible();
   await expect(invest).not.toBeChecked();
   await expect(travel).not.toBeChecked();
-  const nav = menu(page, isMobile);
+  const nav = await openMenu(page, isMobile);
   await expect(nav.getByRole("link", { name: /Invest/ })).toHaveCount(0);
 
+  if (isMobile) await page.keyboard.press("Escape");
   await invest.click();
   await expect(invest).toBeChecked();
   await expect.poll(() => state.preferencePuts).toEqual([{ show_invest: true }]);
+  await openMenu(page, isMobile);
   await expect(nav.getByRole("link", { name: /Invest/ })).toBeVisible();
   await expect(nav.getByRole("link", { name: /Travel/ })).toHaveCount(0);
 
+  if (isMobile) await page.keyboard.press("Escape");
   await travel.click();
+  await openMenu(page, isMobile);
   await expect(nav.getByRole("link", { name: /Travel/ })).toBeVisible();
   // Still there after a reload: it was saved, not just shown.
   await page.reload();
@@ -55,6 +66,8 @@ test("a switch in Settings puts the tab in the menu, and turning it off takes it
   await expect(page.getByRole("switch", { name: "Travel" })).toBeChecked();
 
   await page.getByRole("switch", { name: "Investing" }).click();
+  await expect(page.getByRole("switch", { name: "Investing" })).not.toBeChecked();
+  await openMenu(page, isMobile);
   await expect(nav.getByRole("link", { name: /Invest/ })).toHaveCount(0);
   await expect.poll(() => state.preferencePuts).toEqual([{ show_invest: true }, { show_travel: true }, { show_invest: false }]);
 });
@@ -84,24 +97,24 @@ test("a hidden section's page still opens by its address, with no tab marked", a
 test.describe("the bottom bar on a phone", () => {
   test.skip(({ isMobile }) => !isMobile, "the bottom bar is a phone thing");
 
-  for (const [name, invest, travel, count] of [
-    ["3", null, null, 2],
-    ["4", true, null, 3],
-    ["5", true, true, 4],
+  for (const [name, invest, travel] of [
+    ["Money", null, null],
+    ["Invest", true, null],
+    ["Travel", true, true],
   ] as const) {
-    test(`shares the bar equally between ${name} items and the mark`, async ({ page }) => {
+    test(`keeps three equal controls with ${name} enabled`, async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 700 });
       await fakeApi(page, { showInvest: invest, showTravel: travel });
       await page.goto("/");
       await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
       const bar = page.getByRole("navigation", { name: "Main (mobile)" });
-      await expect(bar.getByRole("link")).toHaveCount(count);
+      await expect(bar.locator("a, button")).toHaveText(["Today", "Ask Prime", "Library"]);
       // Equal widths, and the Nexus mark in the middle.
-      const widths = await bar.getByRole("link").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+      const widths = await bar.locator("a, button").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
       for (const w of widths) expect(Math.abs(w - widths[0])).toBeLessThan(1.5);
-      await expect(bar.getByRole("button", { name: "Ask Nexus" })).toBeVisible();
+      await expect(bar.getByRole("button", { name: "Ask Prime" })).toBeVisible();
       // Nothing is cut off or crowded: every label is fully inside the bar and the links don't overlap.
-      const boxes = await bar.getByRole("link").evaluateAll((els) =>
+      const boxes = await bar.locator("a, button").evaluateAll((els) =>
         els.map((el) => {
           const r = el.getBoundingClientRect();
           return { left: r.left, right: r.right, label: el.scrollWidth <= el.clientWidth + 1 };

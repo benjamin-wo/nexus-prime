@@ -48,6 +48,13 @@ describe("a day with nothing on it", () => {
 });
 
 describe("next up while planning", () => {
+  it("condenses consecutive nights and keeps separate gaps distinct", () => {
+    const d = detail({ ready: { nights_without_stay: ["2027-04-02", "2027-04-03", "2027-04-05"] } });
+    const next = nextUp(d, ideas(0));
+    expect(next?.text).toMatch(/^3 nights without a place to stay \(.*–.*, .*\)$/);
+    expect(next?.go).toEqual({ fix: { kind: "hotel", day: "2027-04-02" } });
+  });
+
   it("asks for the first thing still to sort", () => {
     const d = detail({ ready: { nights_without_stay: ["2027-04-03"], has_transport: false } });
     const next = nextUp(d, ideas(2));

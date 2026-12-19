@@ -16,11 +16,11 @@ test("a long ledger gets a floating Add once the header's has scrolled away", as
   await expect(header).toBeVisible();
   await expect(floating).toHaveCount(0);
 
-  // Down the page the floating one appears, and stays while scrolling down (unlike the trip's, which
-  // steps aside on a phone): no scroll back up is needed.
+  // The Ledger keeps Add available as the page moves past the header.
   await scrollTo(page, 600);
   await scrollTo(page, 1200);
-  await expect(page.locator(".shell")).toHaveClass(/scrolling-down/);
+  await expect.poll(() => page.locator(".main-viewport").evaluate((el) => el.scrollTop)).toBeGreaterThan(600);
+  await expect(header).not.toBeInViewport();
   await expect(floating).toBeVisible();
   await expect(floating).toHaveCSS("opacity", "1");
   await expect(floating).toHaveCSS("pointer-events", "auto");

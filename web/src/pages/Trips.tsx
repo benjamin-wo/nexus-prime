@@ -339,6 +339,11 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
                 </button>
               ))}
             </nav>
+            {canAdd && (
+              <button type="button" className="trip-tab-add" aria-label={add.label} title={add.label} onClick={add.run}>
+                <Icon name="plus" size={20} />
+              </button>
+            )}
           </div>
 
           {tab === "plan" && (
@@ -385,12 +390,6 @@ export function TripPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
             </div>
           )}
 
-          {stage !== "after" && (
-            <button type="button" className="fab trip-fab-button" aria-label={add.label} onClick={add.run}>
-              <Icon name="plus" size={20} />
-              Add
-            </button>
-          )}
           {sheet && (
             <AddSheet
               trip={data.trip}

@@ -7,20 +7,21 @@ import { fakeApi } from "./fake-api";
 test("Home reads top to bottom: the headline, For today, then the cards at a glance", async ({ page }) => {
   await fakeApi(page);
   await page.goto("/");
-  const order = ["This month", "For today", "Money this month", "Portfolio today", "Next trip"];
+  const order = ["Daily brief", "For today", "This month", "Money this month", "Portfolio today", "Next trip"];
   const tops: number[] = [];
   for (const name of order) {
     const region = page.getByRole("region", { name, exact: true });
     await expect(region).toBeVisible();
     tops.push((await region.boundingBox())!.y);
   }
-  const [hero, needs, money, portfolio, trip] = tops;
+  const [hero, needs, month, money, portfolio, trip] = tops;
   expect(hero).toBeLessThan(needs);
   // No ask panel: the chat opens from the Nexus mark.
   await expect(page.getByRole("region", { name: "Just ask Nexus", exact: true })).toHaveCount(0);
   if (page.viewportSize()!.width < 1024) {
     // One column on a phone: the cards at a glance come last.
-    expect(needs).toBeLessThan(money);
+    expect(needs).toBeLessThan(month);
+    expect(month).toBeLessThan(money);
     expect(money).toBeLessThan(portfolio);
     expect(portfolio).toBeLessThan(trip);
   } else {
@@ -28,7 +29,7 @@ test("Home reads top to bottom: the headline, For today, then the cards at a gla
     const needsBox = (await page.getByRole("region", { name: "For today", exact: true }).boundingBox())!;
     const moneyBox = (await page.getByRole("region", { name: "Money this month" }).boundingBox())!;
     expect(moneyBox.x).toBeGreaterThan(needsBox.x + needsBox.width - 1);
-    expect(money).toBeLessThanOrEqual(hero + 1);
+    expect(Math.abs(month - needs)).toBeLessThanOrEqual(1);
   }
 });
 

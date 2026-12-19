@@ -74,7 +74,7 @@ test.describe("Notifications", () => {
     await fakeApi(page);
     await page.clock.setFixedTime(new Date("2026-10-22T04:00:00Z"));
     await page.goto("/");
-    const head = page.getByRole("region", { name: "This month", exact: true });
+    const head = page.getByRole("region", { name: "Daily brief", exact: true });
     const bell = head.getByRole("link", { name: "Notifications" });
     await expect(bell).toBeVisible();
     // Log, Settings and the bell sit on the date's line, inside the page, apart from each other and 44px high.
@@ -248,13 +248,13 @@ test("the bottom bar on a phone is text labels with the Nexus mark in the middle
     await page.goto("/");
     const bar = page.getByRole("navigation", { name: "Main (mobile)" });
     await expect(bar).toBeVisible();
-    for (const label of ["Today", "Money", "Invest", "Trips"]) {
+    for (const label of ["Today", "Ask Prime", "Library"]) {
       await expect(bar.getByText(label, { exact: true }), `${label} at ${width}px`).toBeVisible();
     }
     // The names a screen reader hears still say what each is.
     const names = await bar.getByRole("link").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? e.textContent));
-    expect(names).toEqual(["Today (Home)", "Money", "Invest (Investment)", "Trips (Travel)"]);
-    await expect(bar.getByRole("button")).toHaveCount(1); // the Nexus mark
+    expect(names).toEqual(["Today (Home)"]);
+    await expect(bar.getByRole("button")).toHaveCount(2); // Ask Prime and Library
     await expect(bar.getByRole("link").locator("svg")).toHaveCount(0);
 
     const problems = await bar.evaluate((el, w) => {
@@ -282,11 +282,11 @@ test("the bottom bar marks where you are, by weight as well as colour", async ({
   await fakeApi(page);
   await page.goto("/accounting/ledger");
   const bar = page.getByRole("navigation", { name: "Main (mobile)" });
-  const money = bar.getByRole("link", { name: "Money" });
-  await expect(money).toHaveAttribute("aria-current", "page");
+  const library = bar.getByRole("button", { name: "Library" });
+  await expect(library).toHaveAttribute("aria-current", "page");
   const weight = (name: string) =>
-    bar.getByRole("link", { name }).locator(".nav-label").evaluate((e) => Number(getComputedStyle(e).fontWeight));
-  expect(await weight("Money")).toBeGreaterThan(await weight("Today (Home)"));
+    bar.getByRole(name === "Library" ? "button" : "link", { name }).locator(".nav-label").evaluate((e) => Number(getComputedStyle(e).fontWeight));
+  expect(await weight("Library")).toBeGreaterThan(await weight("Today (Home)"));
 });
 
 test("the rail on a wide screen keeps the full names", async ({ page }, info) => {
@@ -294,5 +294,5 @@ test("the rail on a wide screen keeps the full names", async ({ page }, info) =>
   await fakeApi(page);
   await page.goto("/");
   const rail = page.getByRole("navigation", { name: "Main", exact: true });
-  await expect(rail.getByRole("link")).toHaveText(["Home", "Money", "Investment", "Travel", "Settings"]);
+  await expect(rail.getByRole("link")).toHaveText(["Today", "Money", "Investment", "Travel", "Settings"]);
 });

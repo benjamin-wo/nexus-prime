@@ -21,6 +21,17 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export type Fix = { kind: "hotel" | "flight"; day?: string } | "budget";
 
+/** Group only consecutive nights, so a booked night never appears in a gap. */
+function missingDates(nights: string[]) {
+  const ranges: string[] = [];
+  for (let i = 0; i < nights.length; i++) {
+    const start = nights[i];
+    while (i + 1 < nights.length && Date.parse(nights[i + 1]) - Date.parse(nights[i]) === DAY_MS) i++;
+    ranges.push(start === nights[i] ? day(start) : `${day(start)}–${day(nights[i])}`);
+  }
+  return ranges.join(", ");
+}
+
 /** What the trip still needs, each with the one action that fixes it. */
 export function stillToSort(detail: TripDetail): { text: string; action: string; fix: Fix }[] {
   const r = detail.ready;
@@ -28,7 +39,7 @@ export function stillToSort(detail: TripDetail): { text: string; action: string;
   const nights = r.nights_without_stay;
   if (nights.length > 0) {
     items.push({
-      text: `${plural(nights.length, "night")} without a place to stay (${nights.map(day).join(", ")})`,
+      text: `${plural(nights.length, "night")} without a place to stay (${missingDates(nights)})`,
       action: "Add",
       fix: { kind: "hotel", day: nights[0] },
     });
