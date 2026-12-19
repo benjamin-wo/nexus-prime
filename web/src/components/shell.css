@@ -52,3 +52,9 @@ button.nav-library { border: 0; background: transparent; font: inherit; font-wei
   /* The dot's space under every label, so the labels do not shift; the dot itself is the bar's one .current-dot. */
   .bottom-nav .nav-link::after { content: ""; width: 4px; height: 4px; }
 }
+
+/* Inside Telegram its own back button (top left) is showing on a page inside a section, so the page's own back
+   control would be a second arrow for the same step: the in-app pill, and the trip's "Back to trips" button. */
+.shell[data-native-back] .back-link,
+.shell[data-native-back] .trip-back { display: none; }
+.shell[data-native-back] .trip-hero-bar { justify-content: flex-end; }

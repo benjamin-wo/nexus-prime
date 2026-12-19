@@ -6,7 +6,13 @@ import { formatAmount, formatMoney } from "./format";
 export type Part = { text: string; hl?: boolean };
 
 /** The biggest move among the stocks held, when it is big enough to be worth a line. */
-export type MarketMove = { symbol: string; percent: number; session: Session };
+export type MarketMove = {
+  symbol: string;
+  percent: number;
+  session: Session;
+  /** The trading day (New York, "2026-12-18") the figure belongs to: the close, when the session is not live. */
+  day?: string;
+};
 
 /** A move this big, in percent, gets a row in For today. */
 export const NOTABLE_MOVE = 3;
@@ -15,12 +21,20 @@ export const NOTABLE_MOVE = 3;
  * `NOTABLE_MOVE` percent. */
 export function notableMove(today?: Today | null): MarketMove | null {
   let best: MarketMove | null = null;
+  for (const m of heldMoves(today)) if (!best || Math.abs(m.percent) > Math.abs(best.percent)) best = m;
+  return best && Math.abs(best.percent) >= NOTABLE_MOVE ? best : null;
+}
+
+/** Every held stock in the latest session's movers, with the figure the Invest page shows for it and the day it
+ * is from. */
+export function heldMoves(today?: Today | null): MarketMove[] {
+  const moves: MarketMove[] = [];
   for (const m of today?.movers ?? []) {
     const percent = Number(m.day_percent);
     if (!m.held || !Number.isFinite(percent)) continue;
-    if (!best || Math.abs(percent) > Math.abs(best.percent)) best = { symbol: m.symbol, percent, session: today!.session };
+    moves.push({ symbol: m.symbol, percent, session: today!.session, day: m.price_day || today!.day });
   }
-  return best && Math.abs(best.percent) >= NOTABLE_MOVE ? best : null;
+  return moves;
 }
 
 export type BriefInput = {
@@ -34,6 +48,11 @@ export type BriefInput = {
   plan?: BudgetMonth;
   /** The biggest held mover of the latest session, when notable (see `notableMove`). */
   move?: MarketMove | null;
+  /** Every held mover of the latest session: a "big move" the server already sent for one of these is not shown a
+   * second time, and is told with this figure (see `heldMoves`). */
+  moves?: MarketMove[];
+  /** The moment it is, for naming a past close ("on Friday"). */
+  now?: Date;
 };
 
 function money(amount: number, currency: string, whole = false): string {
@@ -47,7 +66,7 @@ export function monthShare(timezone: string, now: Date = new Date()): number {
 }
 
 export type Pace = {
-  /** "Ahead of pace", "On pace" or "Under pace"; only against a budget. */
+  /** "Spending ahead of pace", "Spending on pace" or "Spending under pace"; only against a budget. */
   label?: string;
   /** Spending is running ahead of the month. */
   ahead?: boolean;
@@ -70,7 +89,7 @@ export function pace({
   if (overall) {
     const gone = monthShare(timezone, now);
     const used = overall.percent;
-    const label = used > gone + 5 ? "Ahead of pace" : used < gone - 5 ? "Under pace" : "On pace";
+    const label = used > gone + 5 ? "Spending ahead of pace" : used < gone - 5 ? "Spending under pace" : "Spending on pace";
     return { label, ahead: used > gone + 5, used, gone, detail: `${used}% of your budget used, ${gone}% through the month` };
   }
   if (lastMonthToDate) return { detail: `Last month by now: ${formatMoney(lastMonthToDate)}` };
@@ -163,7 +182,7 @@ export type TodayRow = {
   kind: "market" | "trip" | "plan" | "need";
   title: string;
   sub?: string;
-  /** The plain word at the right: "Look", ... */
+  /** The short verb at the right, for where the row goes: "See budget", "Open trip", "See stock", "Review". */
   word: string;
   /** How soon: `now` puts the word in the warning colour, `today` says Today quietly. */
   when: "now" | "today" | "soon";
@@ -189,6 +208,32 @@ function dayLead(days: number): string {
   return days < 0 ? "Overdue" : days === 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days} days`;
 }
 
+/** The short verb a row ends in, by what it is about: where tapping it goes. */
+const WORDS: Record<string, string> = {
+  budget: "See budget",
+  trip_budget: "See budget",
+  bill: "See bill",
+  email: "Review",
+  duplicates: "Review",
+  missed_move: "Review",
+  plan_hit: "See plan",
+  big_move: "See stock",
+  earnings: "See stock",
+  booking: "Open trip",
+  booking_soon: "Open trip",
+  prep: "Open trip",
+  settle_up: "Open trip",
+  rate_watch: "Review",
+  family_watch: "Review",
+  travel_watch: "Review",
+  weather_watch: "Review",
+};
+const wordFor = (kind: string): string => WORDS[kind] ?? "Open";
+
+/** What a "soon" item with no date leads with: things waiting on the person to look at them (receipts, a possible
+ * duplicate) are "Waiting"; the rest is "To do". */
+const WAITING = new Set(["email", "duplicates", "missed_move"]);
+
 /** A category's name inside a sentence: "Dining Out" reads "dining out"; a name with a capital or a digit inside
  * ("NVDA", "Citi PremierMiles") stays as it is. */
 const inSentence = (name: string): string => (/^[A-Z][a-z]+( [A-Z][a-z]+)*$/.test(name) ? name.toLowerCase() : name);
@@ -200,7 +245,7 @@ function needRow(item: FeedItem): TodayRow {
   const label = DEPARTMENTS.find((d) => d.name === item.department)?.label;
   const { subject, days_until: days, percent } = item;
   let title = item.text;
-  let lead = item.when === "soon" ? "Soon" : "Today";
+  let lead = item.when === "soon" ? (WAITING.has(item.kind) ? "Waiting" : "To do") : "Today";
   let clause = item.text;
   let meter: TodayRow["meter"];
   let warn = item.when === "now";
@@ -236,7 +281,7 @@ function needRow(item: FeedItem): TodayRow {
     kind: "need",
     title,
     sub,
-    word: "Look",
+    word: wordFor(item.kind),
     when: item.when,
     lead,
     warn,
@@ -264,14 +309,59 @@ export function primeLine(rows: TodayRow[]): string {
   return two.length <= 96 ? two : one;
 }
 
+const weekday = (day: string) =>
+  new Intl.DateTimeFormat("en", { weekday: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+
+/** When a past close was: "on Friday" within the last week, else "on 4 Dec"; "in the last session" when the data
+ * carries no day. */
+function onDay(day: string | undefined, now: Date): string {
+  if (!day) return "in the last session";
+  const ago = (Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - Date.parse(`${day}T00:00:00Z`)) / 86400000;
+  return `on ${ago >= 0 && ago < 7 ? weekday(day) : dayName(day)}`;
+}
+
+/** A stock's move as a row: "NVDA is down 5.1% today" while the market is open, "rose 4.4% today" once it has
+ * closed, and on a day it is closed (a weekend) "rose 7.56% on Friday". The figure is the Invest page's own. */
+function marketRow(move: MarketMove, now: Date): TodayRow {
+  const down = move.percent < 0;
+  const shown = `${Math.abs(move.percent).toLocaleString("en", { maximumFractionDigits: 2 })}%`;
+  const title =
+    move.session === "live"
+      ? `${move.symbol} is ${down ? "down" : "up"} ${shown} today`
+      : `${move.symbol} ${down ? "fell" : "rose"} ${shown} ${move.session === "closed_today" ? "today" : onDay(move.day, now)}`;
+  return {
+    key: `market:${move.symbol}`,
+    kind: "market",
+    title,
+    sub: "One of your holdings",
+    word: "See stock",
+    when: "soon",
+    lead: move.session === "previous" ? "Last close" : "Today",
+    warn: false,
+    clause: title,
+    link: `/investment/stocks/${move.symbol}`,
+  };
+}
+
 /** For today, written in code from the user's own figures: a need that is urgent (or due within a day, or a budget nearly spent), the trip, a notable move in the
  * stocks held, a tighter plan than the budget says, then everything else that needs the person, in the order the
  * server gave. A row says what it is; none counts how many things there are. */
-export function forToday({ trip, tripNext, needs, plan, overall, move }: BriefInput): TodayRow[] {
+export function forToday({ trip, tripNext, needs, plan, overall, move, moves, now = new Date() }: BriefInput): TodayRow[] {
   const urgent: TodayRow[] = [];
   const pressing: TodayRow[] = [];
   const later: TodayRow[] = [];
+  // A stock is one row, with the figure the Invest page shows for it. The server's own "big move" item for it
+  // ("CRWV +5.4% today") was written when the alert fired, so it goes when the latest session has the stock.
+  const known = new Map<string, MarketMove>();
+  for (const m of [...(moves ?? []), ...(move ? [move] : [])]) known.set(m.symbol, m);
+  const marketMoves: MarketMove[] = move ? [move] : [];
   for (const item of needs ?? []) {
+    const symbol = item.kind === "big_move" ? item.link.split("/").pop() : undefined;
+    const seen = symbol ? known.get(symbol) : undefined;
+    if (seen) {
+      if (!marketMoves.some((m) => m.symbol === seen.symbol)) marketMoves.push(seen);
+      continue;
+    }
     const row = needRow(item);
     // Ahead of the trip and the market: what is urgent, a bill due within a day and a budget nearly spent.
     (item.when === "now" ? urgent : row.warn || row.meter ? pressing : later).push(row);
@@ -290,7 +380,7 @@ export function forToday({ trip, tripNext, needs, plan, overall, move }: BriefIn
           kind: "trip",
           title: tripNext.text,
           sub: `${t.destination}${tripNext.time ? `, from ${tripNext.time}` : ""}`,
-          word: "Look",
+          word: "Open trip",
           when: "today",
           lead: "Today",
           warn: false,
@@ -303,32 +393,13 @@ export function forToday({ trip, tripNext, needs, plan, overall, move }: BriefIn
       const lead = dayLead(t.days_until);
       const warn = t.days_until <= 1;
       if (gaps > 0)
-        rows.push({ key: "trip", kind: "trip", title: `${t.destination} still needs a place to stay`, sub: `Starts ${starts}`, word: "Look", when: "soon", lead, warn, clause: `${t.destination} still needs a place to stay`, link });
+        rows.push({ key: "trip", kind: "trip", title: `${t.destination} still needs a place to stay`, sub: `Starts ${starts}`, word: "Open trip", when: "soon", lead, warn, clause: `${t.destination} still needs a place to stay`, link });
       else if (t.days_until <= 7 && !needs?.some((item) => item.link.startsWith(link + "?") && item.kind.endsWith("_watch")))
-        rows.push({ key: "trip", kind: "trip", title: `${t.destination} starts ${starts}`, sub: "Your next trip", word: "Look", when: "soon", lead, warn, clause: `${t.destination} starts ${starts}`, link });
+        rows.push({ key: "trip", kind: "trip", title: `${t.destination} starts ${starts}`, sub: "Your next trip", word: "Open trip", when: "soon", lead, warn, clause: `${t.destination} starts ${starts}`, link });
     }
   }
 
-  if (move) {
-    const down = move.percent < 0;
-    const shown = `${Math.round(Math.abs(move.percent))}%`;
-    const title =
-      move.session === "live"
-        ? `${move.symbol} is ${down ? "down" : "up"} ${shown} today`
-        : `${move.symbol} ${down ? "fell" : "rose"} ${shown} ${move.session === "closed_today" ? "today" : "in the last session"}`;
-    rows.push({
-      key: "market",
-      kind: "market",
-      title,
-      sub: "One of your holdings",
-      word: "Look",
-      when: "soon",
-      lead: move.session === "previous" ? "Last session" : "Today",
-      warn: false,
-      clause: title,
-      link: `/investment/stocks/${move.symbol}`,
-    });
-  }
+  for (const m of marketMoves) rows.push(marketRow(m, now));
 
   // Only worth a row when the budget on its own would mislead: less is really left to spend than it says, or
   // the bills still due take it from left to over.
@@ -339,7 +410,7 @@ export function forToday({ trip, tripNext, needs, plan, overall, move }: BriefIn
         kind: "plan",
         title: "Less to spend than your budget says",
         sub: `Left to spend is ${formatMoney(plan.left_to_spend)} after what's still due, below the ${formatMoney(plan.budget_left)} budget left.`,
-        word: "Look",
+        word: "See budget",
         when: "soon",
         lead: "This month",
         warn: false,
@@ -357,7 +428,7 @@ export function forToday({ trip, tripNext, needs, plan, overall, move }: BriefIn
         kind: "plan",
         title: "Bills still due take you over budget",
         sub: `Once the ${formatMoney(plan.spending_due)} still due is paid you'll be ${formatMoney({ ...plan.budget_left_after_due, amount: String(-Number(plan.budget_left_after_due.amount)) })} over.`,
-        word: "Look",
+        word: "See budget",
         when: "soon",
         lead: "This month",
         warn: false,

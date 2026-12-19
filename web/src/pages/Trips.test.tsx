@@ -561,3 +561,56 @@ describe("a plan row on Plan", () => {
     expect(row).toHaveAttribute("aria-expanded", "true");
   });
 });
+
+describe("while a trip loads, and when it is opened again", () => {
+  const answers = {
+    "GET /me": () => me("member"),
+    "GET /travel/trips/t2": () => planOnly(shared),
+    "GET /travel/trips/t2/members": () => [owner, sam],
+    "GET /travel/trips/t2/activity": () => [] as TripActivity[],
+  };
+
+  it("holds the title, the dates line and the plan's rows as placeholders, not a bare 'Trip / Loading…'", async () => {
+    mockApi({ ...answers, "GET /travel/trips/t2": () => new Promise(() => undefined) });
+    renderTrip("/travel/trips/t2");
+    expect(document.querySelector(".trip-hero-title .skeleton")).not.toBeNull();
+    expect(document.querySelector(".trip-hero-meta .skeleton")).not.toBeNull();
+    expect(document.querySelectorAll("p.state")).toHaveLength(0);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Trip");
+  });
+
+  it("opens straight on the trip's last answer on a second visit, and refreshes it behind", async () => {
+    const calls = mockApi(answers);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = () => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/travel/trips/t2"]}>
+          <Routes>
+            <Route path="/travel/trips/:id" element={<TripPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const first = render(view());
+    await screen.findByRole("navigation", { name: "Trip sections" });
+    first.unmount();
+    const before = calls.filter((c) => c.path === "/travel/trips/t2").length;
+    render(view());
+    // The first frame already has the trip: no placeholder, no 'Trip' title.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Lisbon");
+    expect(document.querySelector(".trip-hero-title .skeleton")).toBeNull();
+    await waitFor(() => expect(calls.filter((c) => c.path === "/travel/trips/t2").length).toBeGreaterThan(before));
+  });
+});
+
+describe("the trips list while it loads", () => {
+  it("holds a card's place above Where to next, so the trips do not push it down when they arrive", async () => {
+    mockApi({ "GET /me": () => me("owner"), "GET /travel/trips": () => new Promise(() => undefined), "GET /travel/bookings": () => [], "GET /runs": () => [] });
+    renderWithProviders(<TripsPage />);
+    expect(document.querySelector(".trip-cards .trip-card .skeleton")).not.toBeNull();
+    expect(document.querySelectorAll("p.state")).toHaveLength(0);
+    const group = document.querySelector(".trip-group");
+    const next = await screen.findByRole("heading", { name: "Where to next?" });
+    expect(group?.compareDocumentPosition(next)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+});

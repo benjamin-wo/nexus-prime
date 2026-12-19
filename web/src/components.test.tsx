@@ -242,9 +242,9 @@ describe("pace", () => {
 
   it("compares the share of the budget used with the share of the month gone", () => {
     const at = (percent: number) => pace({ overall: budget(percent), timezone: "Asia/Singapore", now: midMonth });
-    expect(at(70)).toMatchObject({ label: "Ahead of pace", ahead: true, used: 70, detail: "70% of your budget used, 52% through the month" });
-    expect(at(50)).toMatchObject({ label: "On pace", ahead: false });
-    expect(at(40)).toMatchObject({ label: "Under pace", ahead: false });
+    expect(at(70)).toMatchObject({ label: "Spending ahead of pace", ahead: true, used: 70, detail: "70% of your budget used, 52% through the month" });
+    expect(at(50)).toMatchObject({ label: "Spending on pace", ahead: false });
+    expect(at(40)).toMatchObject({ label: "Spending under pace", ahead: false });
   });
 
   it("falls back to last month by this date, and to nothing", () => {

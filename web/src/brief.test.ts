@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { Budget, BudgetMonth, CashFlow, FeedItem, TripDetail } from "./api";
-import { dateLabel, dayRibbon, forToday, headline, notableMove, primeLine, type Part } from "./brief";
+import type { Budget, BudgetMonth, CashFlow, FeedItem, Today, TripDetail } from "./api";
+import { dateLabel, dayRibbon, forToday, headline, heldMoves, notableMove, primeLine, type Part } from "./brief";
 
 const sgd = (amount: string) => ({ amount, currency: "SGD" });
 const text = (parts: Part[]) => parts.map((p) => p.text).join("");
@@ -83,7 +83,7 @@ describe("notableMove", () => {
   });
 
   it("takes the held stock that moved most, when it moved by 3% or more", () => {
-    expect(notableMove(today([mover("AMD", "1.2"), mover("NVDA", "-5.1")]))).toEqual({ symbol: "NVDA", percent: -5.1, session: "live" });
+    expect(notableMove(today([mover("AMD", "1.2"), mover("NVDA", "-5.1")]))).toMatchObject({ symbol: "NVDA", percent: -5.1, session: "live" });
     expect(notableMove(today([mover("AMD", "2.9"), mover("NVDA", "-2.1")]))).toBeNull();
     expect(notableMove(today([mover("AMD", "3")]))).toMatchObject({ symbol: "AMD" });
     // A watched stock is not the user's, and no session is nothing to say.
@@ -115,14 +115,72 @@ describe("forToday", () => {
   });
 
   it("writes a market row from the move, by session", () => {
-    expect(forToday({ move: move(-5.1) })[0]).toMatchObject({ title: "NVDA is down 5% today", word: "Look", link: "/investment/stocks/NVDA" });
-    expect(forToday({ move: move(4.4, "closed_today") })[0].title).toBe("NVDA rose 4% today");
-    expect(forToday({ move: move(-5.1, "previous") })[0].title).toBe("NVDA fell 5% in the last session");
+    expect(forToday({ move: move(-5.1) })[0]).toMatchObject({ title: "NVDA is down 5.1% today", word: "See stock", link: "/investment/stocks/NVDA" });
+    expect(forToday({ move: move(4.4, "closed_today") })[0].title).toBe("NVDA rose 4.4% today");
+    // No day in the data: still not "today".
+    expect(forToday({ move: move(-5.1, "previous") })[0].title).toBe("NVDA fell 5.1% in the last session");
+  });
+
+  it("names the close when the price is from a past day: Friday's on a Saturday", () => {
+    const saturday = new Date("2026-12-19T09:00:00Z");
+    const friday = { symbol: "CRWV", percent: 7.56, session: "previous" as const, day: "2026-12-18" };
+    expect(forToday({ move: friday, now: saturday })[0]).toMatchObject({ title: "CRWV rose 7.56% on Friday", lead: "Last close", word: "See stock" });
+    expect(forToday({ move: { ...friday, percent: -4 }, now: saturday })[0].title).toBe("CRWV fell 4% on Friday");
+    // A close more than a week old reads as a date.
+    expect(forToday({ move: { ...friday, day: "2026-12-04" }, now: saturday })[0].title).toBe("CRWV rose 7.56% on 4 Dec");
+    // After today's close it is still today.
+    expect(forToday({ move: { ...friday, session: "closed_today" }, now: saturday })[0].title).toBe("CRWV rose 7.56% today");
+    expect(primeLine(forToday({ move: friday, now: saturday }))).toBe("CRWV rose 7.56% on Friday.");
+  });
+
+  it("carries the close's day and the Invest page's figure from the session's movers", () => {
+    const today = {
+      session: "previous", day: "2026-12-18",
+      movers: [
+        { symbol: "CRWV", held: true, day_percent: "7.56", price_day: "2026-12-18" },
+        { symbol: "TSLA", held: false, day_percent: "9.1", price_day: "2026-12-18" },
+        { symbol: "AMD", held: true, day_percent: "1.2", price_day: "2026-12-18" },
+      ],
+    } as unknown as Today;
+    expect(heldMoves(today)).toEqual([
+      { symbol: "CRWV", percent: 7.56, session: "previous", day: "2026-12-18" },
+      { symbol: "AMD", percent: 1.2, session: "previous", day: "2026-12-18" },
+    ]);
+    expect(notableMove(today)).toMatchObject({ symbol: "CRWV", percent: 7.56, day: "2026-12-18" });
+  });
+
+  it("shows a stock once: the server's big-move item for it gives way to the session's own figure", () => {
+    const saturday = new Date("2026-12-19T09:00:00Z");
+    const crwv = { symbol: "CRWV", percent: 7.56, session: "previous" as const, day: "2026-12-18" };
+    const alert = need({ department: "investment", kind: "big_move", text: "CRWV +5.4% today", link: "/investment/stocks/CRWV", when: "today" });
+    const rows = forToday({ needs: [alert], move: crwv, moves: [crwv], now: saturday });
+    expect(rows.map((r) => r.title)).toEqual(["CRWV rose 7.56% on Friday"]);
+    // A held stock below the notable line still replaces its alert, in the session's figure.
+    const amd = { symbol: "AMD", percent: 1.2, session: "previous" as const, day: "2026-12-18" };
+    const amdAlert = need({ department: "investment", kind: "big_move", text: "AMD +5.4% today", link: "/investment/stocks/AMD", when: "today" });
+    expect(forToday({ needs: [amdAlert], moves: [amd], now: saturday }).map((r) => r.title)).toEqual(["AMD rose 1.2% on Friday"]);
+    // A stock the session does not have keeps the server's item; other items on the same stock stay.
+    expect(forToday({ needs: [alert] }).map((r) => r.title)).toEqual(["CRWV +5.4% today"]);
+    const stop = need({ department: "investment", kind: "plan_hit", text: "CRWV reached its stop", link: "/investment/plans/p1", when: "now", urgent: true });
+    expect(forToday({ needs: [stop, alert], move: crwv, moves: [crwv], now: saturday }).map((r) => r.title)).toEqual(["CRWV reached its stop", "CRWV rose 7.56% on Friday"]);
+  });
+
+  it("ends each row in a short verb for where it goes, and leads waiting things with Waiting or To do", () => {
+    const word = (over: Partial<FeedItem>) => forToday({ needs: [need(over)] })[0];
+    expect(word({ kind: "budget", subject: "Dining Out", percent: 91, text: "Dining Out budget is at 91% (1 of 2)" }).word).toBe("See budget");
+    expect(word({ kind: "bill", subject: "Rent", days_until: 3, text: "Rent due in 3 days" }).word).toBe("See bill");
+    expect(word({ kind: "email", text: "7 receipts from email waiting for you" })).toMatchObject({ word: "Review", lead: "Waiting" });
+    expect(word({ kind: "duplicates", text: "1 possible duplicate to check" })).toMatchObject({ word: "Review", lead: "Waiting" });
+    expect(word({ kind: "prep", text: "2 things to sort before Tokyo" })).toMatchObject({ word: "Open trip", lead: "To do" });
+    expect(word({ kind: "plan_hit", text: "NVDA reached its stop", when: "now" }).word).toBe("See plan");
+    expect(word({ kind: "big_move", text: "AMD +5.4% today", when: "today" }).word).toBe("See stock");
+    expect(word({ kind: "something_new" }).word).toBe("Open");
+    expect(forToday({ trip: trip("upcoming", 1, 3) })[0].word).toBe("Open trip");
   });
 
   it("writes a trip row: the next plan while it is on, lodging or a start close by while it is coming", () => {
     expect(forToday({ trip: trip("ongoing"), tripNext: { text: "Check in at Hotel Kumo", time: "15:00" } })[0]).toMatchObject({
-      title: "Check in at Hotel Kumo", sub: "Tokyo, from 15:00", word: "Look", when: "today", lead: "Today", link: "/travel/trips/t1",
+      title: "Check in at Hotel Kumo", sub: "Tokyo, from 15:00", word: "Open trip", when: "today", lead: "Today", link: "/travel/trips/t1",
     });
     expect(forToday({ trip: trip("ongoing"), tripNext: null })).toEqual([]);
     expect(forToday({ trip: trip("upcoming", 2) })[0]).toMatchObject({ title: "Tokyo still needs a place to stay", sub: "Starts in 12 days" });
@@ -137,9 +195,9 @@ describe("forToday", () => {
       trip: trip("upcoming", 1),
       move: move(-5.1),
     });
-    expect(rows.map((r) => r.title)).toEqual(["B now", "Tokyo still needs a place to stay", "NVDA is down 5% today", "A soon", "C today"]);
-    expect(rows.find((r) => r.title === "C today")).toMatchObject({ word: "Look", when: "today", lead: "Today" });
-    expect(rows.find((r) => r.title === "B now")).toMatchObject({ word: "Look", when: "now", sub: "Money" });
+    expect(rows.map((r) => r.title)).toEqual(["B now", "Tokyo still needs a place to stay", "NVDA is down 5.1% today", "A soon", "C today"]);
+    expect(rows.find((r) => r.title === "C today")).toMatchObject({ word: "See bill", when: "today", lead: "Today" });
+    expect(rows.find((r) => r.title === "B now")).toMatchObject({ word: "See bill", when: "now", sub: "Money" });
   });
 
   it("says when less is left to spend than the budget shows, and when paying what is due tips it over", () => {
@@ -194,8 +252,8 @@ describe("For today's leads and meters", () => {
   });
 
   it("leads the rest by how soon, and a market row by its session", () => {
-    expect(forToday({ needs: [item({ text: "2 receipts", when: "soon" }), item({ text: "A", when: "today" })] }).map((r) => r.lead)).toEqual(["Soon", "Today"]);
-    expect(forToday({ move: { symbol: "NVDA", percent: -8.2, session: "previous" } })[0]).toMatchObject({ lead: "Last session" });
+    expect(forToday({ needs: [item({ text: "2 receipts", when: "soon" }), item({ text: "A", when: "today" })] }).map((r) => r.lead)).toEqual(["To do", "Today"]);
+    expect(forToday({ move: { symbol: "NVDA", percent: -8.2, session: "previous" } })[0]).toMatchObject({ lead: "Last close" });
     expect(forToday({ move: { symbol: "NVDA", percent: -8.2, session: "live" } })[0]).toMatchObject({ lead: "Today" });
   });
 });
@@ -223,7 +281,7 @@ describe("primeLine", () => {
 
   it("says a budget is over, and uses the market and trip in their own words", () => {
     expect(primeLine(forToday({ needs: [item({ ...dining, percent: 104 })] }))).toBe("Dining out is over budget.");
-    expect(primeLine(forToday({ move: { symbol: "NVDA", percent: -8.2, session: "previous" } }))).toBe("NVDA fell 8% in the last session.");
+    expect(primeLine(forToday({ move: { symbol: "NVDA", percent: -8.2, session: "previous" } }))).toBe("NVDA fell 8.2% in the last session.");
     expect(primeLine(forToday({ needs: [item({ kind: "budget", text: "Overall budget is at 90% (a of b)", subject: "Overall", percent: 90 })] }))).toBe(
       "The month's budget is nearly spent.",
     );
@@ -231,7 +289,7 @@ describe("primeLine", () => {
 
   it("keeps a proper name's capital in the second clause, and drops the second clause when it runs long", () => {
     const rows = forToday({ needs: [item({ text: "Visa due in 3 days", subject: "Visa", days_until: 3 })], move: { symbol: "NVDA", percent: -8.2, session: "previous" } });
-    expect(primeLine(rows)).toBe("NVDA fell 8% in the last session and Visa is due in 3 days.");
+    expect(primeLine(rows)).toBe("NVDA fell 8.2% in the last session and Visa is due in 3 days.");
     const long = item({ text: "A very long sentence about something that needs to be looked at today at length, please" });
     expect(primeLine(forToday({ needs: [rent, long] }))).toBe("Rent is due tomorrow.");
   });

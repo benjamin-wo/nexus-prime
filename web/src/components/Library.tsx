@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { DEPARTMENTS, inMenu, type MenuPreferences } from "../departments";
 import { Icon, type IconName } from "./Icon";
@@ -15,6 +15,8 @@ const areas: Record<string, { icon: IconName; hint: string; keywords?: string }>
 
 /** A local index of destinations. Searches never leave this component. */
 export function Library({ preferences, close }: { preferences?: MenuPreferences; close: () => void }) {
+  const { pathname } = useLocation();
+  const inSettings = pathname === "/settings" || pathname.startsWith("/settings/");
   const [query, setQuery] = useState("");
   const [all, setAll] = useState(false);
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -49,7 +51,7 @@ export function Library({ preferences, close }: { preferences?: MenuPreferences;
         )}
         <nav aria-label="Library pages">
           {links.map(({ to, label, hint, icon }) => (
-            <Link key={to} to={to} onClick={close}>
+            <Link key={to} to={to} onClick={close} aria-current={!inSettings && (pathname === to || pathname.startsWith(`${to}/`)) ? "page" : undefined}>
               <Icon name={icon} size={22} />
               <span><strong>{label}</strong><small>{hint}</small></span>
               <Icon name="chevron" size={16} />
@@ -57,7 +59,7 @@ export function Library({ preferences, close }: { preferences?: MenuPreferences;
           ))}
           {!links.length && <p role="status">No pages found. Try “budget”, “trips” or “workout”.</p>}
         </nav>
-        <Link className="library-settings" to="/settings" onClick={close}>Settings and menu preferences</Link>
+        <Link className="library-settings" to="/settings" onClick={close} aria-current={inSettings ? "page" : undefined}>Settings and menu preferences</Link>
       </div>
     </Sheet>
   );

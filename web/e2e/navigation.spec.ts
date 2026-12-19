@@ -114,9 +114,11 @@ test.describe("Notifications", () => {
       await expect(rail.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
     }
     await expect(page.getByRole("navigation", { name: "Money pages" })).toHaveCount(0);
-    await page.getByRole("link", { name: "Back to Settings" }).click();
-    await expect(page).toHaveURL(/\/settings$/);
+    // Opened from the bell on Home, so the way back is to Home, not up to Settings.
+    await page.getByRole("link", { name: "Back", exact: true }).click();
+    await expect(page).toHaveURL(/\/app$/);
 
+    await page.goto("/settings");
     await page.getByRole("link", { name: /^Notifications/ }).click();
     await expect(page).toHaveURL(/\/settings\/notifications$/);
   });

@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, Fragment, Suspense, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -21,7 +22,7 @@ import { Icon } from "./Icon";
 import { NexusMark } from "./NexusMark";
 import { PHONE_QUERY, useMediaQuery } from "./overlay/breakpoints";
 import { Overlay } from "./overlay/Overlay";
-import { Button, ButtonLink, Chip, ChipGroup } from "./ui";
+import { Button, ButtonLink, Chip, ChipGroup, Loading, Skeleton } from "./ui";
 
 // The cards under a line are fetched when first needed: they bring their charts and figures with them.
 const ViewCards = lazyNamed(() => import("../views/ViewCard"), "ViewCards");
@@ -51,6 +52,35 @@ function fromHistory(history: ChatHistory): Message[] {
     views: line.views?.map((v) => ({ kind: v.kind, params: v.params, focus: v.focus })),
     stored: true,
   }));
+}
+
+/** The newest page of the history, kept by the query client: the drawer opens on it at once and swaps in
+ * what the server says when that arrives. */
+const HISTORY_KEY = ["chat-history"] as const;
+
+/** The history as messages, with the question Prime is waiting on (its buttons) at the end. */
+function linesOf(history: ChatHistory): Message[] {
+  const earlier = fromHistory(history);
+  const pending = history.pending;
+  if (pending) {
+    const last = earlier.at(-1);
+    if (last && last.from === "bot" && last.text === pending.text) last.buttons = pending.buttons;
+    else earlier.push({ from: "bot", text: pending.text, buttons: pending.buttons, stored: true });
+  }
+  return earlier;
+}
+
+/** Where the history will be while it loads: three quiet lines of about the size of Prime's and the person's. */
+function HistoryPlaceholder() {
+  return (
+    <Loading className="chat-history-skeleton">
+      <div aria-hidden="true" style={{ display: "grid", gap: "var(--space-3)" }}>
+        <Skeleton width="62%" height={64} style={{ justifySelf: "start", marginLeft: 36 }} />
+        <Skeleton width="44%" height={44} style={{ justifySelf: "end" }} />
+        <Skeleton width="70%" height={84} style={{ justifySelf: "start", marginLeft: 36 }} />
+      </div>
+    </Loading>
+  );
 }
 
 /** What the person's side of the chat says while a voice note is on its way. */
@@ -216,7 +246,10 @@ export function ChatDrawer({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const client = useQueryClient();
+  // The last history seen this session, if any: the conversation is there on the first frame.
+  const [seen] = useState(() => client.getQueryData<ChatHistory>(HISTORY_KEY) ?? null);
+  const [messages, setMessages] = useState<Message[]>(() => (seen ? linesOf(seen) : []));
   // The views of the turn running now, as they arrive (before its replies).
   const [shown, setShown] = useState<CardView[]>([]);
   const viewsOn = useViewsEnabled();
@@ -229,10 +262,10 @@ export function ChatDrawer({
   const [steps, setSteps] = useState<Progress[]>([]);
   const [stopping, setStopping] = useState(false);
   const [recovering, setRecovering] = useState(false);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(seen?.more ?? false);
   // The history has come back (or failed), so an empty chat really is empty.
-  const [loaded, setLoaded] = useState(false);
-  const [oldest, setOldest] = useState<number | null>(null);
+  const [loaded, setLoaded] = useState(seen !== null);
+  const [oldest, setOldest] = useState<number | null>(seen ? (seen.lines[0]?.id ?? null) : null);
   // A line under the messages about the mic: the one-time "not available" hint or why a note failed.
   const [note, setNote] = useState<{ kind: "hint" | "error"; text: string } | null>(null);
   // The mic was refused (or broke) in this browser: stop offering it.
@@ -281,24 +314,13 @@ export function ChatDrawer({
     let live = true;
     api<ChatHistory>("/chat/history")
       .then((history) => {
-        if (!live) return;
-        const earlier = fromHistory(history);
-        const pending = history.pending;
-        if (pending) {
-          const last = earlier.at(-1);
-          if (last && last.from === "bot" && last.text === pending.text)
-            last.buttons = pending.buttons;
-          else
-            earlier.push({
-              from: "bot",
-              text: pending.text,
-              buttons: pending.buttons,
-              stored: true,
-            });
-        }
+        if (history) client.setQueryData(HISTORY_KEY, history);
+        if (!live || !history) return;
+        // Unchanged since the copy the drawer opened on: leave the list (and where it is scrolled to) alone.
+        if (seen && JSON.stringify(seen) === JSON.stringify(history)) return;
         setMore(history.more);
         setOldest(history.lines[0]?.id ?? null);
-        setMessages((m) => [...earlier, ...m]);
+        setMessages((m) => [...linesOf(history), ...m.filter((line) => !line.stored)]);
       })
       .catch(() => undefined) // the chat still works without its history
       .finally(() => {
@@ -307,6 +329,7 @@ export function ChatDrawer({
     return () => {
       live = false;
     };
+    // Once per opening: `seen` is the copy it opened on.
   }, []);
 
   async function loadEarlier() {
@@ -613,6 +636,7 @@ export function ChatDrawer({
           )}
           </Fragment>
         ))}
+        {messages.length === 0 && !loaded && !busy && <HistoryPlaceholder />}
         {messages.length === 0 && loaded && !busy && (
           // An empty chat is Prime, waiting: its mark breathing in the middle, with no words to read.
           <div className="chat-hush" aria-hidden="true">
