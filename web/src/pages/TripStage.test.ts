@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Balance, Booking, TripDetail } from "../api";
-import { dayIsFree, nextUp } from "./TripStage";
+import { dayIsFree, missingDates, nextUp } from "./TripStage";
 
 // Made-up trips and bookings, with only the fields the rules read.
 const booking = (extra: Partial<Booking>): Booking =>
@@ -52,6 +52,15 @@ describe("next up while planning", () => {
     const d = detail({ ready: { nights_without_stay: ["2027-04-02", "2027-04-03", "2027-04-05"] } });
     const next = nextUp(d, ideas(0));
     expect(next?.text).toMatch(/^3 nights without a place to stay \(.*–.*, .*\)$/);
+    expect(next?.go).toEqual({ fix: { kind: "hotel", day: "2027-04-02" } });
+  });
+
+  it("sorts and dedupes the nights before grouping them", () => {
+    const sorted = missingDates(["2027-04-02", "2027-04-03", "2027-04-05"]);
+    expect(missingDates(["2027-04-05", "2027-04-03", "2027-04-02", "2027-04-03"])).toBe(sorted);
+    const d = detail({ ready: { nights_without_stay: ["2027-04-05", "2027-04-03", "2027-04-02", "2027-04-03"] } });
+    const next = nextUp(d, ideas(0));
+    expect(next?.text).toMatch(/^3 nights without a place to stay/);
     expect(next?.go).toEqual({ fix: { kind: "hotel", day: "2027-04-02" } });
   });
 

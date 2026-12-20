@@ -213,9 +213,11 @@ export function Shell({
     </NavLink>
   );
   const library = (mobile: boolean) => {
-    // Settings is opened from the Library, so its pages mark Library as the place you are.
+    // On a phone, Library is the way to every department and to Settings, so any of their pages marks it.
+    // On the rail, departments in the menu and Settings have their own links; Library is current only for
+    // a department hidden from the menu, which has no other entry there.
     const inSettings = pathname === "/settings" || pathname.startsWith("/settings/");
-    const current = mobile && (inSettings || (!!here && menu.includes(here)));
+    const current = mobile ? inSettings || !!here : !!here && !menu.includes(here);
     return (
       <button type="button" className={`nav-link nav-library${current ? " active" : ""}`}
         aria-current={current ? "page" : undefined} aria-haspopup="dialog" aria-expanded={libraryOpen}

@@ -555,7 +555,14 @@ export function Dashboard({
         loading={summary.isLoading || (!past && budgetsQuery.isLoading)}
       />
       {/* The headline already says what was spent; the tiles below add the rest. What went into it is a note under it. */}
-      {conversionNote(spent) && <p className="caption">{conversionNote(spent)}</p>}
+      {/* Its line is held while loading, so a converted month's note does not push the tiles down when it arrives. */}
+      {summary.isLoading ? (
+        <p className="caption" aria-hidden="true">
+          <Skeleton width="55%" height="1em" />
+        </p>
+      ) : (
+        conversionNote(spent) && <p className="caption">{conversionNote(spent)}</p>
+      )}
 
       {!past && <Nudge budgets={budgets} timezone={me.user.timezone} onAsk={onAsk} />}
       <div className="tiles tiles-quiet">

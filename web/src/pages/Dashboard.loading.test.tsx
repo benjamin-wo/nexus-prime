@@ -46,4 +46,44 @@ describe("Money while it loads", () => {
     expect(document.querySelector(".overview-headline")).toHaveTextContent("700.00");
     expect(await screen.findByText("Dining Out")).toBeInTheDocument();
   });
+
+  it("holds a line for the conversion note, and fills that same line when the month has foreign spending", async () => {
+    let answer!: (s: Summary) => void;
+    mockApi({
+      "GET /summary": () => new Promise((resolve) => (answer = resolve)),
+      "GET /spending/months": () => ({ currency: "SGD", months: [], last_month_to_date: sgd("0"), budget: null }),
+      "GET /budgets": () => [],
+      "GET /transactions": () => new Promise(() => undefined),
+      "GET /ious": () => [],
+      "GET /wallets": () => [],
+    });
+    renderWithProviders(<Dashboard me={me} onAsk={() => {}} />);
+
+    const held = document.querySelector(".overview-headline + p.caption");
+    expect(held?.querySelector(".skeleton")).not.toBeNull();
+
+    answer({
+      ...summary,
+      totals: [{ direction: "out", total: sgd("700.00"), count: 8, converted: [{ amount: "10.34", currency: "USD" }], unconverted: [] }],
+    });
+    await waitFor(() => expect(document.querySelector(".overview-headline")).toHaveTextContent("700.00"));
+    const note = document.querySelector(".overview-headline + p.caption");
+    expect(note).toBe(held);
+    expect(note?.querySelector(".skeleton")).toBeNull();
+    expect(note).toHaveTextContent(/Includes USD\s10\.34, converted/);
+  });
+
+  it("shows no note line once a month with no foreign spending has loaded", async () => {
+    mockApi({
+      "GET /summary": () => summary,
+      "GET /spending/months": () => ({ currency: "SGD", months: [], last_month_to_date: sgd("0"), budget: null }),
+      "GET /budgets": () => [],
+      "GET /transactions": () => new Promise(() => undefined),
+      "GET /ious": () => [],
+      "GET /wallets": () => [],
+    });
+    renderWithProviders(<Dashboard me={me} onAsk={() => {}} />);
+    await waitFor(() => expect(document.querySelector(".overview-headline")).toHaveTextContent("700.00"));
+    expect(document.querySelector(".overview-headline + p.caption")).toBeNull();
+  });
 });

@@ -301,6 +301,8 @@ test("the Library sheet marks the area you are in", async ({ page }, info) => {
   await expect(here).toHaveAttribute("aria-current", "page");
   const colour = (name: RegExp) => pages.getByRole("link", { name }).locator("strong").evaluate((e) => getComputedStyle(e).color);
   expect(await colour(/Investment/)).not.toBe(await colour(/Money/));
+  const weight = (name: RegExp) => pages.getByRole("link", { name }).locator("strong").evaluate((e) => Number(getComputedStyle(e).fontWeight));
+  expect(await weight(/Investment/)).toBeGreaterThan(await weight(/Money/));
 });
 
 test("the rail on a wide screen keeps the full names", async ({ page }, info) => {
