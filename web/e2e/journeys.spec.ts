@@ -808,6 +808,22 @@ test("subscriptions: a proposal is tracked on request, and a price change shows"
   await expect(card.getByText(/^About SGD\s28\.96 a month$/)).toBeVisible();
 });
 
+test("cash flow's month arrows are drawn icons and each total stays on one line", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await fakeApi(page);
+  await page.goto("/accounting/cashflow");
+  for (const name of ["Previous month", "Next month"]) {
+    const step = page.getByRole("button", { name });
+    await expect(step.locator("svg")).toHaveCount(1);
+    expect((await step.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  }
+  for (const label of ["Money in so far", "Money out so far", "Expected in", "Expected out"]) {
+    const value = page.locator(".flow-totals .mini-tile").filter({ hasText: label }).locator(".mini-value");
+    const lineHeight = await value.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight) || parseFloat(getComputedStyle(e).fontSize) * 1.3);
+    expect((await value.boundingBox())!.height).toBeLessThan(lineHeight * 1.5);
+  }
+});
+
 test("cash flow shows logged and expected days, with detail on tap", async ({ page }) => {
   await fakeApi(page);
   await page.goto("/accounting/cashflow");

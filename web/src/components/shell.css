@@ -25,6 +25,9 @@ button.nav-library { border: 0; background: transparent; font: inherit; font-wei
 .library-filter { font-size: 0.875rem; color: var(--text-secondary); }
 .library nav a { padding: var(--space-4) var(--space-2); color: var(--text-strong); border-bottom: 1px solid var(--border-subtle); text-decoration: none; }
 .library nav a:hover { background: var(--bg-card-hover); }
+/* The area you are in: its name and icon take the accent, as the active bottom tab does. */
+.library nav a[aria-current="page"] strong, .library nav a[aria-current="page"] > svg:first-child { color: var(--accent-text); }
+.library-settings[aria-current="page"] { font-weight: 600; }
 .library nav span { flex: 1; display: grid; gap: var(--space-1); }
 .library small { color: var(--text-secondary); font-size: 0.875rem; }
 .library-settings { display: flex; min-height: 44px; align-items: center; color: var(--accent-text); }

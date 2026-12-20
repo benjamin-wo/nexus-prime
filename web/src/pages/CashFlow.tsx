@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api, type CashDay, type CashFlow, type Money } from "../api";
+import { Icon } from "../components/Icon";
 import { LoadError } from "../components/LoadError";
 import { formatMoney } from "../format";
 import { monthLabel, shiftMonth } from "../months";
@@ -192,11 +193,11 @@ export function CashFlowPage() {
         title={key ? monthLabel(key) : "This month"}
         action={
           <span className="month-nav">
-            <Button variant="text" onClick={() => go(-1)} aria-label="Previous month">
-              ‹
+            <Button variant="text" className="month-step" onClick={() => go(-1)} aria-label="Previous month">
+              <Icon name="chevronLeft" size={18} />
             </Button>
-            <Button variant="text" onClick={() => go(1)} aria-label="Next month">
-              ›
+            <Button variant="text" className="month-step" onClick={() => go(1)} aria-label="Next month">
+              <Icon name="chevron" size={18} />
             </Button>
           </span>
         }
@@ -206,16 +207,10 @@ export function CashFlowPage() {
         {data && (
           <>
             <div className="flow-totals">
-              <Figure
-                size="sm"
-                label="Money in / out so far"
-                value={`${formatMoney(data.logged_in)} / ${formatMoney(data.logged_out)}`}
-              />
-              <Figure
-                size="sm"
-                label="Expected in / out"
-                value={`${formatMoney(data.expected_in)} / ${formatMoney(data.expected_out)}`}
-              />
+              <Figure size="sm" label="Money in so far" value={formatMoney(data.logged_in)} />
+              <Figure size="sm" label="Money out so far" value={formatMoney(data.logged_out)} />
+              <Figure size="sm" label="Expected in" value={formatMoney(data.expected_in)} />
+              <Figure size="sm" label="Expected out" value={formatMoney(data.expected_out)} />
             </div>
             <div className="cal" role="group" aria-label="Days">
               {WEEKDAYS.map((w) => (

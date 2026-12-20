@@ -126,8 +126,10 @@ describe("Cash flow calendar", () => {
   it("keeps the month totals", async () => {
     mockApi({ "GET /cashflow": () => flow });
     renderWithProviders(<CashFlowPage />);
-    expect(await screen.findByText("Money in / out so far")).toBeInTheDocument();
+    expect(await screen.findByText("Money in so far")).toBeInTheDocument();
+    expect(screen.getByText("Money out so far")).toBeInTheDocument();
     expect(screen.getByText(/Cash flow includes split-bill repayments/)).toBeInTheDocument();
-    expect(screen.getByText("Expected in / out")).toBeInTheDocument();
+    expect(screen.getByText("Expected in")).toBeInTheDocument();
+    expect(screen.getByText("Expected out")).toBeInTheDocument();
   });
 });
