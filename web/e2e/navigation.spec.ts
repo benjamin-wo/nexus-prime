@@ -291,6 +291,18 @@ test("the bottom bar marks where you are, by weight as well as colour", async ({
   expect(await weight("Library")).toBeGreaterThan(await weight("Today (Home)"));
 });
 
+test("the Library sheet marks the area you are in", async ({ page }, info) => {
+  test.skip(info.project.name !== "mobile", "the Library sheet opens from the phone's bottom bar");
+  await fakeApi(page);
+  await page.goto("/investment");
+  await page.getByRole("navigation", { name: "Main (mobile)" }).getByRole("button", { name: "Library" }).click();
+  const pages = page.getByRole("navigation", { name: "Library pages" });
+  const here = pages.getByRole("link", { name: /Investment/ });
+  await expect(here).toHaveAttribute("aria-current", "page");
+  const colour = (name: RegExp) => pages.getByRole("link", { name }).locator("strong").evaluate((e) => getComputedStyle(e).color);
+  expect(await colour(/Investment/)).not.toBe(await colour(/Money/));
+});
+
 test("the rail on a wide screen keeps the full names", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "the rail is for wide screens");
   await fakeApi(page);

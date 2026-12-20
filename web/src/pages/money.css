@@ -43,6 +43,7 @@
 /* Cash flow: what was logged and what is expected, and the month's arrows. */
 .flow-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
 .month-nav { display: flex; align-items: center; gap: var(--space-1); }
+.flow-totals .mini-value { white-space: nowrap; }
 
 /* Saved on this phone: rows like the others, with the reason a sync failed under the line. */
 .outbox { margin-bottom: var(--space-2); }
