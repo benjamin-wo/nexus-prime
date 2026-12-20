@@ -1127,7 +1127,8 @@ test("home is the front desk: what is for today, what's running, and each depart
   await expect(working.getByText("Plan for NVDA")).toBeVisible();
   await expect(working.getByText("1/3 · reading the news")).toBeVisible();
   await working.getByRole("button", { name: "Cancel" }).click();
-  await expect(working.getByText("Cancelled")).toBeVisible();
+  // A cancelled run is no longer being worked on: the section goes.
+  await expect(working).toHaveCount(0);
   expect(state.cancelled).toEqual(["r1"]);
   // The headline is from the user's own figures: what was spent and how it compares, with no count of things to do.
   const headline = page.getByRole("region", { name: "This month", exact: true });
@@ -1142,7 +1143,7 @@ test("home is the front desk: what is for today, what's running, and each depart
   const money = page.getByRole("region", { name: "Money this month" });
   await expect(money).toContainText("Last month by now:");
   await expect(money).not.toContainText("37.40");
-  await expect(money.getByRole("link", { name: "Details" })).toHaveAttribute("href", "/accounting");
+  await expect(money.getByRole("link", { name: "Open money this month" })).toHaveAttribute("href", "/accounting");
   await expect(page.getByRole("region", { name: "Portfolio today" })).toContainText("No holdings yet");
   await expect(page.getByRole("region", { name: "Next trip" })).toContainText("No trip coming up");
 });

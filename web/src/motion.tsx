@@ -90,9 +90,9 @@ const ROLL_STAGGER_MS = 25;
 
 /** A digit column: sits at 0, then (once the figure is on screen) rolls to its digit. A frame is
  * waited for, and the style read, so the browser has seen the 0 before it is asked to move. */
-function RollDigit({ digit, index, active }: { digit: number; index: number; active: boolean }) {
+function RollDigit({ digit, index, active, still }: { digit: number; index: number; active: boolean; still: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [shown, setShown] = useState(() => (reducedMotion() ? digit : 0));
+  const [shown, setShown] = useState(() => (still || reducedMotion() ? digit : 0));
   useEffect(() => {
     if (!active) return;
     const frame = requestAnimationFrame(() => {
@@ -109,14 +109,21 @@ function RollDigit({ digit, index, active }: { digit: number; index: number; act
   return <span ref={ref} className="roll-d" style={style} />;
 }
 
+/** The figures (by `id`) that have rolled in once this session: coming back to a page does not replay them. */
+const rolled = new Set<string>();
+
 /** A formatted figure ("S$1,234.50", "71%") whose digits roll into place like a counter, left to right,
  * the first time it's on screen and when its value changes. The format (currency, separators, sign) is
  * kept as it is and never re-flows: digits are tabular and each column is one line high. A placeholder
  * ("…") shows as it is, and the first number to arrive rolls in. Screen readers get the value once, as
- * text; the columns are hidden from them. For reduced motion the value shows at once. */
-export function Roll({ value }: { value: string }) {
+ * text; the columns are hidden from them. For reduced motion the value shows at once. Given an `id`, the figure
+ * rolls in only the first time it is seen in a session: coming back to the page shows it as it is, and only a
+ * changed value rolls again. */
+export function Roll({ value, id }: { value: string; id?: string }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const [active, setActive] = useState(() => reducedMotion() || typeof IntersectionObserver === "undefined");
+  // Decided on the first render only: a figure that has rolled before is already in place.
+  const still = useRef(id !== undefined && rolled.has(id));
+  const [active, setActive] = useState(() => still.current || reducedMotion() || typeof IntersectionObserver === "undefined");
   useEffect(() => {
     const el = ref.current;
     if (active || !el) return;
@@ -132,6 +139,10 @@ export function Roll({ value }: { value: string }) {
   }, [active]);
   const parts = splitRoll(value);
   let digits = 0;
+  const hasDigits = parts.some((p) => "digit" in p);
+  useEffect(() => {
+    if (id !== undefined && active && hasDigits) rolled.add(id);
+  }, [id, active, hasDigits]);
   return (
     <span className="roll" ref={ref}>
       <span className="sr-only">{value}</span>
@@ -147,7 +158,7 @@ export function Roll({ value }: { value: string }) {
               </span>
             );
           }
-          return <RollDigit key={key} digit={part.digit} index={digits++} active={active} />;
+          return <RollDigit key={key} digit={part.digit} index={digits++} active={active} still={still.current} />;
         })}
       </span>
     </span>

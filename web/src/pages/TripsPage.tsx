@@ -8,7 +8,7 @@ import { LoadError } from "../components/LoadError";
 import { ResearchList } from "./Research";
 import { TripCard, TripRow, isMember, useAppRole, useHome } from "./TripBits";
 import { NameChips } from "./TripMoney";
-import { Button, Chip } from "../components/ui";
+import { Button, Chip, Loading, Skeleton } from "../components/ui";
 import { LooseBookings } from "./TripHeader";
 
 type FormRow = { name: string; amount: string };
@@ -259,6 +259,37 @@ function WhereNext({ onAsk, onAdd }: { onAsk?: (text: string) => void; onAdd: ()
   );
 }
 
+/** The place of the trip cards while the list loads: a group heading and one card of their size, so "Where to next?"
+ * under it starts where it will once the trips are in (a person with one trip sees no move at all). */
+function TripsLoading() {
+  return (
+    <Loading>
+      <section className="trip-group" aria-hidden="true">
+        <h2>
+          <Skeleton width={110} height="1em" />
+        </h2>
+        <ul className="trip-cards">
+          <li className="trip-card">
+            <Skeleton block height={140} style={{ borderRadius: 0 }} />
+            <div className="trip-card-body">
+              <div className="trip-card-top">
+                <Skeleton width="50%" height={26} />
+                <Skeleton width={72} height={24} round />
+              </div>
+              <div className="trip-card-line">
+                <Skeleton width="60%" height={14} />
+              </div>
+              <div className="trip-card-line">
+                <Skeleton width="40%" height={14} />
+              </div>
+            </div>
+          </li>
+        </ul>
+      </section>
+    </Loading>
+  );
+}
+
 /** Travel's dashboard: where to next, trips on now, coming up and past, and research. */
 export function TripsPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
   const client = useQueryClient();
@@ -311,7 +342,7 @@ export function TripsPage({ onAsk }: { onAsk?: (text: string) => void } = {}) {
           />
         </section>
       )}
-      {trips.isLoading && <p className="state">Loading…</p>}
+      {trips.isLoading && <TripsLoading />}
       {failed && <LoadError message="Couldn't load your trips." query={trips} variant="page" />}
       {/* Someone with trips of their own and none yet is led by "Where to next?" below, which already
           offers to add one or have Nexus research it; only a guest, who has no such card, is told. */}

@@ -46,15 +46,16 @@ test("items from every area come in the server's order, the urgent ones in warni
   await expect(items.nth(3)).toContainText("2 receipts from email waiting for you");
   await expect(items.nth(4)).toContainText("Rent (SGD 1,800.00) due tomorrow");
   // The urgent ones have their word in the warning colour; the one about today leads with Today, quietly, and ends
-  // in Look like the rest (the when column, not the word, says the day); no badges.
+  // in a short verb for where it goes (the when column, not the word, says the day); no badges.
   await expect(items.nth(0).locator(".today-word")).toHaveClass(/is-now/);
   await expect(items.nth(1).locator(".today-word")).toHaveClass(/is-now/);
   await expect(items.nth(2).locator(".today-when")).toHaveText("Today");
   await expect(items.nth(2).locator(".today-when")).not.toHaveClass(/is-warn/);
-  await expect(items.nth(2).locator(".today-word")).toHaveText("Look");
+  await expect(items.nth(2).locator(".today-word")).toHaveText("See stock");
   await expect(items.nth(2)).toContainText("Investment");
   await expect(items.nth(1)).toContainText("Travel");
-  await expect(items.nth(3).locator(".today-word")).toHaveText("Look");
+  await expect(items.nth(3).locator(".today-word")).toHaveText("Review");
+  await expect(items.nth(3).locator(".today-when")).toHaveText("Waiting");
   await expect(needs.locator(".badge, .row-icon")).toHaveCount(0);
   await expect(items.nth(0).getByRole("link")).toHaveAttribute("href", "/investment/plans/p1");
 

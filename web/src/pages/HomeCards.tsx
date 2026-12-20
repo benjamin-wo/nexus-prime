@@ -40,8 +40,8 @@ export function MoneyGlance({
       title="Money this month"
       className="glance"
       action={
-        <ButtonLink variant="text" size="sm" to="/accounting">
-          Details
+        <ButtonLink variant="text" size="sm" to="/accounting" aria-label="Open money this month">
+          Open
         </ButtonLink>
       }
     >
@@ -87,7 +87,7 @@ export function PortfolioGlance({ portfolio, query }: { portfolio?: Portfolio; q
       title="Portfolio today"
       className="glance"
       action={
-        <ButtonLink variant="text" size="sm" to="/investment">
+        <ButtonLink variant="text" size="sm" to="/investment" aria-label="Open portfolio">
           Open
         </ButtonLink>
       }
@@ -128,7 +128,7 @@ export function TripGlance({ detail, query }: { detail?: TripDetail | null; quer
       className="glance"
       action={
         coming ? (
-          <ButtonLink variant="text" size="sm" to={`/travel/trips/${coming.id}`}>
+          <ButtonLink variant="text" size="sm" to={`/travel/trips/${coming.id}`} aria-label="Open next trip">
             Open
           </ButtonLink>
         ) : undefined
@@ -236,8 +236,8 @@ export function TripMode({ detail, timezone, now }: { detail: TripDetail; timezo
       title={t.day_number ? `Day ${t.day_number} in ${t.destination}` : `On now in ${t.destination}`}
       className="trip-mode"
       action={
-        <ButtonLink variant="text" size="sm" to={`/travel/trips/${t.id}`}>
-          Open trip
+        <ButtonLink variant="text" size="sm" to={`/travel/trips/${t.id}`} aria-label="Open trip">
+          Open
         </ButtonLink>
       }
     >

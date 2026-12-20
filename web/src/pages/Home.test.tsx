@@ -358,13 +358,13 @@ describe("Home: For today", () => {
     await waitFor(() => expect(rows).toHaveLength(5));
     expect(container.querySelector(".row-icon, .badge, .badge-now")).toBeNull();
     // now: its word in the warning colour (is-now) and the area underneath
-    expect(within(rows[0]).getByText("Look")).toHaveClass("is-now");
+    expect(within(rows[0]).getByText("Open")).toHaveClass("is-now");
     expect(rows[0]).toHaveTextContent("Travel");
     expect(rows[1]).toHaveTextContent("Investment");
     // today: "Today" quietly, in place of a figure
     expect(within(rows[2]).getByText("Today")).toHaveClass("is-today");
-    // soon: a plain Look; the row is a link to where it is settled
-    expect(within(rows[4]).getByText("Look")).toHaveClass("is-soon");
+    // soon: a plain verb; the row is a link to where it is settled
+    expect(within(rows[4]).getByText("Open")).toHaveClass("is-soon");
     expect(within(rows[4]).getByRole("link")).toHaveAttribute("href", "/accounting/budgets");
     expect(within(today).queryByText("Now")).toBeNull();
   });
@@ -373,12 +373,29 @@ describe("Home: For today", () => {
     serve({ home: [item("Rent due tomorrow", "soon")], today: session([mover("NVDA", "-5.1")]), next: trip("upcoming") });
     renderHome();
     const today = await region();
-    expect(await within(today).findByText("NVDA is down 5% today")).toBeInTheDocument();
+    expect(await within(today).findByText("NVDA is down 5.1% today")).toBeInTheDocument();
     expect(within(today).getByText("Rent due tomorrow")).toBeInTheDocument();
     expect(today).not.toHaveTextContent(/\bthings? need/);
-    expect(within(today).getByRole("link", { name: /NVDA is down 5% today/ })).toHaveAttribute("href", "/investment/stocks/NVDA");
+    expect(within(today).getByRole("link", { name: /NVDA is down 5.1% today/ })).toHaveAttribute("href", "/investment/stocks/NVDA");
     // The trip is 12 days away with nothing missing: not a row of today's.
     expect(today).not.toHaveTextContent("Tokyo");
+  });
+
+  it("shows a stock once, with the session's figure and the close's day, when the server also sent its big move", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-19T09:00:00Z")); // Saturday
+    const crwv = { ...mover("CRWV", "7.56"), price_day: "2026-12-18" };
+    serve({
+      home: [item("CRWV +5.4% today", "today", { kind: "big_move", department: "investment", link: "/investment/stocks/CRWV" })],
+      today: { ...session([crwv], "previous"), day: "2026-12-18" },
+    });
+    renderHome();
+    const today = await region();
+    expect(await within(today).findByText("CRWV rose 7.56% on Friday")).toBeInTheDocument();
+    expect(today).not.toHaveTextContent("CRWV +5.4%");
+    expect(within(today).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(today).getByText("See stock")).toBeInTheDocument();
+    expect(within(today).getByText("Last close")).toBeInTheDocument();
   });
 
   it("keeps an item's first action as a compact pill at the right of its row, that settles it there", async () => {
@@ -390,7 +407,7 @@ describe("Home: For today", () => {
     renderHome();
     const button = await screen.findByRole("button", { name: "It went through" });
     expect(button).toHaveClass("btn-primary", "btn-xs");
-    expect(button.closest("li")).toContainElement(screen.getByText("Soon"));
+    expect(button.closest("li")).toContainElement(screen.getByText("To do"));
     await userEvent.setup().click(button);
     await waitFor(() => expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/bills/m1/paid"]));
   });
@@ -748,7 +765,7 @@ describe("Home: at a glance", () => {
     expect(money).not.toHaveTextContent(/412\.00/);
     expect(screen.getByRole("region", { name: "This month" })).toHaveTextContent(/412\.00/);
     expect(within(money).queryByRole("meter")).toBeNull();
-    expect(within(money).getByRole("link", { name: "Details" })).toHaveAttribute("href", "/accounting");
+    expect(within(money).getByRole("link", { name: "Open money this month" })).toHaveAttribute("href", "/accounting");
   });
 
   it("shows the month against the overall budget when there is one", async () => {
@@ -764,7 +781,7 @@ describe("Home: at a glance", () => {
     const meter = await within(money).findByRole("meter", { name: "Budget used" });
     expect(meter).toHaveAttribute("aria-valuenow", "41");
     expect(money).toHaveTextContent(/41% of your budget used, \d+% through the month/);
-    expect(money).toHaveTextContent(/On pace|Under pace|Ahead of pace/);
+    expect(money).toHaveTextContent(/Spending (on|under|ahead of) pace/);
   });
 
   it("shows the portfolio's value in the home currency, its change and when the prices are from", async () => {
@@ -775,7 +792,7 @@ describe("Home: at a glance", () => {
     expect(card).toHaveTextContent(/−SGD.80\.00 \(−4\.76%\)/);
     expect(card.querySelector(".down")).not.toBeNull();
     expect(card).toHaveTextContent("Close of");
-    expect(within(card).getByRole("link", { name: "Open" })).toHaveAttribute("href", "/investment");
+    expect(within(card).getByRole("link", { name: "Open portfolio" })).toHaveAttribute("href", "/investment");
   });
 });
 
@@ -831,6 +848,30 @@ describe("Home: the order of the sections", () => {
     order(["Daily brief", "For today", "This month", "Money this month", "Portfolio today", "Next trip"]);
     expect(screen.queryByRole("region", { name: "Working on" })).toBeNull();
     expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();
+  });
+
+  it("lists only what is still going: a finished plan is not Working on", async () => {
+    mockApi({
+      "GET /home": () => [],
+      "GET /runs": () => [
+        { ...running[0], id: "d1", title: "Plan for AMD", status: "done", steps_done: 3 },
+        { ...running[0], id: "c1", title: "Plan for TSLA", status: "cancelled" },
+        { ...running[0], id: "r2", title: "Plan for MSFT" },
+      ],
+    });
+    renderHome();
+    const working = await screen.findByRole("region", { name: "Working on" });
+    await within(working).findByText("Plan for MSFT");
+    expect(working).not.toHaveTextContent("Plan for AMD");
+    expect(working).not.toHaveTextContent("Plan for TSLA");
+  });
+
+  it("leaves Working on out when everything has finished", async () => {
+    mockApi({ "GET /home": () => [], "GET /runs": () => [{ ...running[0], status: "done", steps_done: 3 }] });
+    renderHome();
+    await screen.findByRole("region", { name: "For today" });
+    await screen.findByRole("region", { name: "Money this month" });
+    expect(screen.queryByRole("region", { name: "Working on" })).toBeNull();
   });
 
   it("gives a run a title, a progress line, a thin bar and Cancel", async () => {
