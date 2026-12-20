@@ -268,6 +268,25 @@ test("trip controls stay clear of the itinerary on narrow screens", async ({ pag
   await expect(page.getByRole("dialog", { name: "Add to Tokyo" })).toBeVisible();
 });
 
+test("the travel day watch opens from Prep or directly from Today", async ({ page }) => {
+  await fakeApi(page);
+  await addTrip(page, "Tokyo", daysAhead(10), daysAhead(13));
+  await openTab(page, "Prep");
+  const watch = page.getByRole("region", { name: "Watch a travel day" });
+  const form = watch.getByRole("form", { name: "Watch a trip day" });
+  await expect(watch.getByRole("heading")).toBeVisible();
+  await expect(form).toBeHidden();
+  await watch.getByRole("button", { name: "Set up" }).click();
+  await form.getByLabel("Weather city").fill("Tokyo");
+  await watch.getByRole("button", { name: "Hide" }).click();
+  await expect(form).toBeHidden();
+  await watch.getByRole("button", { name: "Set up" }).click();
+  await expect(form.getByLabel("Weather city")).toHaveValue("Tokyo");
+  await page.goto("/travel/trips/trip1?tab=prep&watch=day");
+  await expect(form).toBeVisible();
+  await expect(watch.getByRole("button", { name: "Hide" })).toHaveAttribute("aria-expanded", "true");
+});
+
 test("nothing floats over the trip's content and the last stop chip can be read in full", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 });
   const state = await fakeApi(page);

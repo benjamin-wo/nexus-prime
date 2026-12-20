@@ -13,7 +13,7 @@ test("set and clear a limit for a coming month on the Budgets page, other months
   await page.goto("/accounting/budgets");
   const picker = page.getByRole("group", { name: "Month", exact: true });
   await expect(picker).toContainText(/November.*2026/);
-  await expect(page.getByRole("region", { name: "Budgets" })).toContainText(/SGD.600\.00/);
+  await expect(page.getByRole("region", { name: "Monthly limits" })).toContainText(/SGD.600\.00/);
 
   // A month ahead: its limits, at the usual one.
   await picker.getByRole("button", { name: "Next month" }).click();
@@ -32,9 +32,9 @@ test("set and clear a limit for a coming month on the Budgets page, other months
 
   // November and January keep the usual limit.
   await picker.getByRole("button", { name: "Previous month" }).click();
-  await expect(page.getByRole("region", { name: "Budgets" })).toContainText(/SGD.600\.00/);
-  await expect(page.getByRole("region", { name: "Budgets" })).not.toContainText(/SGD.900\.00/);
-  await expect(page.getByRole("region", { name: "Budgets" })).toContainText(/Own limit also for.*December.*2026/);
+  await expect(page.getByRole("region", { name: "Monthly limits" })).toContainText(/SGD.600\.00/);
+  await expect(page.getByRole("region", { name: "Monthly limits" })).not.toContainText(/SGD.900\.00/);
+  await expect(page.getByRole("region", { name: "Monthly limits" })).toContainText(/Own limit also for.*December.*2026/);
   await picker.getByRole("button", { name: "Next month" }).click();
   await picker.getByRole("button", { name: "Next month" }).click();
   await expect(picker).toContainText(/January.*2027/);

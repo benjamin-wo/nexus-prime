@@ -117,7 +117,7 @@ test("the Budgets page has the same picker, and last month shows each budget's s
   await picker.getByRole("button", { name: "Previous month" }).click();
   await expect(page).toHaveURL(/\/accounting\/budgets\?month=2026-10$/);
   await expect(picker).toContainText(/October.*2026/);
-  const budgets = page.getByRole("region", { name: "Budgets" });
+  const budgets = page.getByRole("region", { name: "Monthly limits" });
   const overall = budgets.getByRole("listitem").filter({ hasText: "Overall" });
   await expect(overall).toContainText(/SGD.2,140\.00\s+of SGD.2,000\.00/);
   await expect(overall).toContainText(/107% used · Over by SGD.140\.00/);

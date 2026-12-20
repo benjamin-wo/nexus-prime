@@ -32,7 +32,7 @@ describe("the Budgets page for a past month", () => {
     });
     renderWithProviders(<BudgetsPage me={me} />, "/accounting/budgets?month=2026-10");
     expect(screen.getByRole("group", { name: "Month" })).toHaveTextContent(/October.*2026/);
-    const card = await screen.findByRole("region", { name: "Budgets" });
+    const card = await screen.findByRole("region", { name: "Monthly limits" });
     const rows = await within(card).findAllByRole("listitem");
     expect(rows[0]).toHaveTextContent(/Overall.*SGD.2,140\.00 of SGD.2,000\.00.*Over by SGD.140\.00/s);
     expect(rows[1]).toHaveTextContent(/Dining Out.*SGD.900\.00 of SGD.1,000\.00.*SGD.100\.00 under/s);
@@ -82,7 +82,7 @@ describe("the Budgets page for this month", () => {
     expect(within(form).getByLabelText("Category")).toHaveDisplayValue("All spending");
     expect(within(form).getByLabelText(/Monthly limit/)).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Total spent" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Left to spend" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Income after bills" })).toBeNull();
     expect(screen.queryByText(/No budgets yet/)).toBeNull();
     // The month picker stays.
     expect(screen.getByRole("group", { name: "Month" })).toBeInTheDocument();
@@ -92,7 +92,7 @@ describe("the Budgets page for this month", () => {
     serve([overall]);
     renderWithProviders(<BudgetsPage me={me} />, "/accounting/budgets");
     expect(await screen.findByRole("group", { name: "Total spent" })).toHaveTextContent(/SGD.2,600\.00/);
-    expect(screen.getByRole("group", { name: "Left to spend" })).toHaveTextContent(/SGD.1,100\.00/);
+    expect(screen.getByRole("group", { name: "Income after bills" })).toHaveTextContent(/SGD.1,100\.00/);
     expect(screen.queryByRole("heading", { name: "Set a monthly limit" })).toBeNull();
     expect(screen.getByRole("meter", { name: "Overall budget used" })).toBeInTheDocument();
   });
@@ -106,9 +106,12 @@ describe("the Budgets page for this month", () => {
       tighter: "budget",
     });
     renderWithProviders(<BudgetsPage me={me} />, "/accounting/budgets");
-    const card = await screen.findByRole("group", { name: "Budget left" });
+    const card = await screen.findByRole("group", { name: "Budget after bills" });
     expect(card).toHaveTextContent(/SGD.1,400\.00/);
-    expect(card).toHaveTextContent(/-SGD.100\.00 after bills due|SGD.-100\.00 after bills due/);
+    expect(card.querySelector(".mini-value")).toHaveTextContent(/-SGD.100\.00|SGD.-100\.00/);
+    expect(within(card).getByText("Watch this")).toHaveClass("budget-watch");
+    expect(screen.getAllByRole("heading", { name: "Budgets" })).toHaveLength(1);
+    expect(screen.getByText(/Use the lower amount/)).toBeInTheDocument();
   });
 });
 

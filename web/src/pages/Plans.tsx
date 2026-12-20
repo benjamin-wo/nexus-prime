@@ -54,11 +54,8 @@ function TrackRecord() {
   const r = record.data;
   if (!r) return null;
   return (
-    <Section
-      id="record"
-      title="Track record"
-      action={<span className="caption">Scored after each US close, misses included</span>}
-    >
+    <Section id="record" title="Track record">
+      <p className="caption record-note">Scored after each US market close, including misses.</p>
       {r.finished > 0 && (
         <dl className="totals" aria-label="Plan results">
           <div>
@@ -96,7 +93,15 @@ function TrackRecord() {
           )}
         </dl>
       )}
-      <p className="muted">{r.text}</p>
+      {r.finished === 0 ? (
+        <p className="muted">{r.text}</p>
+      ) : (
+        <p className="caption">
+          {r.finished} finished · {r.open} open
+          {r.never_entered > 0 && ` · ${r.never_entered} never reached the buy zone`}
+          {r.odds_plans > 0 && r.odds_plans < 10 && ". Too few plans to judge the odds yet."}
+        </p>
+      )}
     </Section>
   );
 }

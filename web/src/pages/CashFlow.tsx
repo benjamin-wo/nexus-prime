@@ -183,7 +183,7 @@ export function CashFlowPage() {
         <div>
           <h1>Cash flow</h1>
           <p className="muted">
-            Money in and out by day, plus what's coming.
+            Cash flow includes split-bill repayments. Overview deducts them from income and spending.
           </p>
         </div>
       </div>
@@ -208,7 +208,7 @@ export function CashFlowPage() {
             <div className="flow-totals">
               <Figure
                 size="sm"
-                label="Logged in / out"
+                label="Money in / out so far"
                 value={`${formatMoney(data.logged_in)} / ${formatMoney(data.logged_out)}`}
               />
               <Figure
