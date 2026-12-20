@@ -29,7 +29,7 @@ from nexus.domain.alerts import AlertKind, MarketAlert, moved_in
 from nexus.domain.bookings import Booking, BookingKind
 from nexus.domain.email import EmailStatus, ExpenseDraft, InboundEmail, read_amount
 from nexus.domain.ledger import Source, Transaction, User
-from nexus.domain.market import US_MARKET
+from nexus.domain.market import REGULAR_OPEN, US_MARKET, is_trading_day, previous_trading_day
 from nexus.domain.plans import SavedPlan
 from nexus.domain.trips import Trip, TripStatus
 
@@ -392,12 +392,39 @@ def _plan_hit(alert: MarketAlert, plans: list[SavedPlan]) -> FeedItem:
     return FeedItem("investment", "plan_hit", text, link, urgent=alert.urgent, today=True)
 
 
+def _latest_session(now: datetime) -> date:
+    """The trading day the latest big move belongs to: today once the session has opened,
+    else (before it opens, on a weekend or on a listed holiday) the trading day before."""
+    local = now.astimezone(US_MARKET)
+    if is_trading_day(local.date()) and local.time() >= REGULAR_OPEN:
+        return local.date()
+    return previous_trading_day(local.date())
+
+
+def _big_move(alert: MarketAlert, today: date) -> FeedItem:
+    """A big move, said of "today" when the alert is of today's session, else of its
+    weekday ("on Friday"): the move is the last session's and today's hasn't started."""
+    when = "today" if alert.day == today else f"on {alert.day:%A}"
+    change = moved_in(alert.text)
+    text = f"{alert.symbol} {change} {when}" if change else f"{alert.symbol} moved a lot {when}"
+    return FeedItem(
+        "investment",
+        "big_move",
+        text,
+        f"/investment/stocks/{alert.symbol}",
+        today=alert.day == today,
+    )
+
+
 async def _investment_items(uow: UowFactory, user: User, now: datetime) -> list[FeedItem]:
     """Plan prices reached, big moves and earnings. "Today" is the New York trading day,
-    which is how ``market_alerts`` keys an alert; earnings dates are New York dates too."""
+    which is how ``market_alerts`` keys an alert; earnings dates are New York dates too.
+    Big moves are only raised during a session, so until today's opens (and all weekend or
+    holiday) the latest session's are shown, worded by their weekday."""
     day = now.astimezone(US_MARKET).date()
     async with uow() as tx:
-        alerts = await tx.investments.alerts_on(user.id, day)
+        alerts = await tx.investments.alerts_on(user.id, _latest_session(now))
+        alerts = [a for a in alerts if a.kind is AlertKind.BIG_MOVE or a.day == day]
         plans = (
             await tx.investments.list_plans(user.id)
             if any(a.kind is not AlertKind.BIG_MOVE for a in alerts)
@@ -411,17 +438,7 @@ async def _investment_items(uow: UowFactory, user: User, now: datetime) -> list[
         if alert.kind is not AlertKind.BIG_MOVE:
             items.append(_plan_hit(alert, plans))
             continue
-        change = moved_in(alert.text)
-        text = f"{alert.symbol} {change} today" if change else f"{alert.symbol} moved a lot today"
-        items.append(
-            FeedItem(
-                "investment",
-                "big_move",
-                text,
-                f"/investment/stocks/{alert.symbol}",
-                today=True,
-            )
-        )
+        items.append(_big_move(alert, day))
     for symbol, earnings in sorted(reporting.items()):
         if earnings.day <= day + timedelta(days=1):
             reports_today = earnings.day == day
