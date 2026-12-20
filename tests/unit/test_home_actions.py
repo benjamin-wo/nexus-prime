@@ -1,19 +1,24 @@
 """When a "Needs you" item carries buttons, and what they call. Every name and figure here
 is made up."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from nexus.application import duplicates as duplicate_cases
 from nexus.application.bills import BillView
 from nexus.application.home import (
     FeedAction,
     FeedItem,
+    _big_move,
     _bill_actions,
     _duplicates_item,
     _email_item,
+    _latest_session,
 )
+from nexus.domain.alerts import AlertKind, MarketAlert, move_text
 from nexus.domain.email import EmailStatus, InboundEmail
 from nexus.domain.ledger import (
     Direction,
@@ -197,3 +202,50 @@ def test_a_pair_in_two_currencies_cannot_be_merged_from_home() -> None:
     )
     item = _duplicates_item([pair], USER)
     assert item.text == "1 possible duplicate to check" and item.actions == ()
+
+
+# --- big moves ----------------------------------------------------------------------------
+
+NY = ZoneInfo("America/New_York")
+FRIDAY = date(2026, 12, 18)
+
+
+def move(day: date, *, words: str | None = None) -> MarketAlert:
+    at = datetime.combine(day, time(11, 5), NY)
+    text = words or move_text("CRWV", Decimal("8.2"), Decimal("92.10"), at, NY)
+    return MarketAlert(uuid4(), ME, "CRWV", AlertKind.BIG_MOVE, day, text, False, at)
+
+
+def test_a_big_move_in_the_session_that_is_on_is_today() -> None:
+    now = datetime(2026, 12, 18, 13, 0, tzinfo=NY)  # Friday, mid-session
+    assert _latest_session(now) == FRIDAY
+    item = _big_move(move(FRIDAY), now.date())
+    assert item.text == "CRWV +8.2% today" and item.today
+    assert item.link == "/investment/stocks/CRWV"
+
+
+def test_a_big_move_stays_today_after_the_close() -> None:
+    now = datetime(2026, 12, 18, 20, 0, tzinfo=NY)
+    assert _latest_session(now) == FRIDAY
+    assert _big_move(move(FRIDAY), now.date()).text == "CRWV +8.2% today"
+
+
+def test_on_a_weekend_friday_s_move_is_said_of_friday_and_is_not_today() -> None:
+    saturday = datetime(2026, 12, 19, 10, 0, tzinfo=NY)
+    assert _latest_session(saturday) == FRIDAY
+    assert _latest_session(datetime(2026, 12, 20, 18, 0, tzinfo=NY)) == FRIDAY  # Sunday
+    item = _big_move(move(FRIDAY), saturday.date())
+    assert item.text == "CRWV +8.2% on Friday" and not item.today and item.when == "soon"
+
+
+def test_before_the_open_and_on_a_holiday_the_last_session_is_named() -> None:
+    assert _latest_session(datetime(2026, 12, 21, 9, 29, tzinfo=NY)) == FRIDAY  # Monday, pre-open
+    assert _latest_session(datetime(2026, 12, 21, 9, 30, tzinfo=NY)) == date(2026, 12, 21)
+    assert _latest_session(datetime(2026, 12, 25, 12, 0, tzinfo=NY)) == date(2026, 12, 24)
+
+
+def test_a_big_move_without_its_change_still_names_the_day() -> None:
+    plain = move(FRIDAY, words="CRWV had a big move")
+    assert _big_move(plain, FRIDAY).text == "CRWV moved a lot today"
+    item = _big_move(plain, date(2026, 12, 19))
+    assert item.text == "CRWV moved a lot on Friday" and not item.today
