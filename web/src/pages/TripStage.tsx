@@ -21,8 +21,12 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export type Fix = { kind: "hotel" | "flight"; day?: string } | "budget";
 
-/** Group only consecutive nights, so a booked night never appears in a gap. */
-function missingDates(nights: string[]) {
+/** The nights in date order, each once: ISO dates sort as text. */
+const orderedNights = (nights: string[]) => [...new Set(nights)].sort();
+
+/** Group only consecutive nights, so a booked night never appears in a gap. Sorts and dedupes first, whatever order they arrive in. */
+export function missingDates(unsorted: string[]) {
+  const nights = orderedNights(unsorted);
   const ranges: string[] = [];
   for (let i = 0; i < nights.length; i++) {
     const start = nights[i];
@@ -36,7 +40,7 @@ function missingDates(nights: string[]) {
 export function stillToSort(detail: TripDetail): { text: string; action: string; fix: Fix }[] {
   const r = detail.ready;
   const items: { text: string; action: string; fix: Fix }[] = [];
-  const nights = r.nights_without_stay;
+  const nights = orderedNights(r.nights_without_stay);
   if (nights.length > 0) {
     items.push({
       text: `${plural(nights.length, "night")} without a place to stay (${missingDates(nights)})`,

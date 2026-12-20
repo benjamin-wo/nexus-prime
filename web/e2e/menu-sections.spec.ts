@@ -80,18 +80,21 @@ test("a switch goes back and says why when the save fails", async ({ page }) => 
   await expect(page.getByRole("switch", { name: "Investing" })).not.toBeChecked();
 });
 
-test("a hidden section's page still opens by its address, with no tab marked", async ({ page, isMobile }) => {
+test("a hidden section's page still opens by its address, with no area link marked, only Library", async ({ page, isMobile }) => {
   await fakeApi(page, { showInvest: null, showTravel: null });
   await page.goto("/investment/plans");
   await expect(page.getByRole("heading", { name: "Trade plans", level: 1 })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Investment pages" })).toBeVisible();
   const nav = menu(page, isMobile);
   await expect(nav.getByRole("link", { name: /Invest/ })).toHaveCount(0);
-  await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
+  // Library is the one place to mark: a hidden area has no link of its own.
+  await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
+  await expect(nav.getByRole("button", { name: "Library" })).toHaveAttribute("aria-current", "page");
   await page.goto("/travel");
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await expect(nav.getByRole("link", { name: /Travel/ })).toHaveCount(0);
-  await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
+  await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
+  await expect(nav.getByRole("button", { name: "Library" })).toHaveAttribute("aria-current", "page");
 });
 
 test.describe("the bottom bar on a phone", () => {

@@ -150,18 +150,34 @@ describe("Invest and Travel in the menu", () => {
     expect(labels(bar())).toEqual(["Today"]);
   });
 
-  it("keeps a hidden section's pages open, with its own tabs and no tab current in the menu", () => {
+  it("keeps a hidden section's pages open, with its own tabs and Library as the place you are", () => {
     shell(member(null, null), "/investment/plans");
     expect(screen.getByText("The trips")).toBeInTheDocument();
     expect(within(screen.getByRole("navigation", { name: "Investment pages" })).getAllByRole("link")).toHaveLength(3);
     for (const nav of [bar(), rail()]) {
       expect(within(nav).queryByRole("link", { current: "page" })).toBeNull();
+      expect(within(nav).getByRole("button", { name: "Library" })).toHaveAttribute("aria-current", "page");
     }
   });
 
-  it("marks the section when it is in the menu", () => {
+  it("marks Library on the phone for a section in the menu, and the rail's own link on the rail", () => {
     shell(member(true, null), "/investment/plans");
     expect(within(bar()).getByRole("button", { name: "Library" })).toHaveAttribute("aria-current", "page");
+    expect(within(rail()).getByRole("button", { name: "Library" })).not.toHaveAttribute("aria-current");
+    expect(within(rail()).getByRole("link", { name: "Investment" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("marks neither Library nor a department on the rail at Settings, only Settings", () => {
+    shell(member(true, null), "/settings");
+    expect(within(rail()).getByRole("button", { name: "Library" })).not.toHaveAttribute("aria-current");
+    expect(within(rail()).getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+    expect(within(bar()).getByRole("button", { name: "Library" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("does not mark Library on Today", () => {
+    shell(member(true, null), "/app");
+    expect(within(bar()).getByRole("button", { name: "Library" })).not.toHaveAttribute("aria-current");
+    expect(within(rail()).getByRole("button", { name: "Library" })).not.toHaveAttribute("aria-current");
   });
 
   it("does not hide a guest's trips or give them the menu", () => {

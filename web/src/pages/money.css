@@ -41,9 +41,11 @@
 .month-watch .mini-value { font-weight: 700; }
 
 /* Cash flow: what was logged and what is expected, and the month's arrows. */
-.flow-totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+.flow-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
 .month-nav { display: flex; align-items: center; gap: var(--space-1); }
-.flow-totals .mini-value { white-space: nowrap; }
+.flow-totals .mini-value { white-space: nowrap; font-size: clamp(0.75rem, 10cqi, 1.25rem); }
+/* Last resort: a tile too narrow for even the smallest size lets the amount wrap rather than spill out. */
+@container (max-width: 6.5rem) { .flow-totals .mini-value { white-space: normal; } }
 
 /* Saved on this phone: rows like the others, with the reason a sync failed under the line. */
 .outbox { margin-bottom: var(--space-2); }

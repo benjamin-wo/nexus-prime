@@ -675,6 +675,15 @@ describe("Home: trip mode", () => {
     expect(screen.queryByRole("region", { name: /^Day \d+ in/ })).toBeNull();
   });
 
+  it("offers to review Personal Radar, to the same Prep tab, once a day is being watched", async () => {
+    serve({ next: trip("upcoming", { day_watch: { day: "2026-11-03" } as unknown as TripDetail["day_watch"] }) });
+    renderHome();
+    const next = await screen.findByRole("region", { name: "Next trip" });
+    await waitFor(() => expect(next).toHaveTextContent("Tokyo in 12 days"));
+    expect(within(next).getByRole("link", { name: "Review Personal Radar" })).toHaveAttribute("href", "/travel/trips/t1?tab=prep&watch=day");
+    expect(within(next).queryByRole("link", { name: "Watch a day with Radar" })).toBeNull();
+  });
+
   it("keeps private Radar controls out of a companion's next trip", async () => {
     const shared = trip("upcoming");
     shared.trip.role = "member";

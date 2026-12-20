@@ -824,6 +824,24 @@ test("cash flow's month arrows are drawn icons and each total stays on one line"
   }
 });
 
+test("cash flow's totals never spill out of their tile on a very narrow screen", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await fakeApi(page);
+  await page.goto("/accounting/cashflow");
+  await expect(page.locator(".flow-totals .mini-value")).toHaveCount(4);
+  const tiles = await page.locator(".flow-totals .mini-tile").evaluateAll((els) =>
+    els.map((tile) => {
+      const value = tile.querySelector(".mini-value")!;
+      const t = tile.getBoundingClientRect();
+      const v = value.getBoundingClientRect();
+      return { fits: value.scrollWidth <= value.clientWidth + 1 && v.left >= t.left - 1 && v.right <= t.right + 1, top: Math.round(t.top) };
+    }),
+  );
+  for (const tile of tiles) expect(tile.fits).toBe(true);
+  // Two columns of two, however narrow.
+  expect(new Set(tiles.map((t) => t.top)).size).toBe(2);
+});
+
 test("cash flow shows logged and expected days, with detail on tap", async ({ page }) => {
   await fakeApi(page);
   await page.goto("/accounting/cashflow");
