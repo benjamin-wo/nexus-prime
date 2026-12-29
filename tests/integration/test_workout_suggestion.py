@@ -182,10 +182,14 @@ async def test_problems_are_listed_so_the_model_can_fix_them(
     assert "twice" in text and "would take about" in text
 
 
-async def test_pain_is_referred_not_programmed(uow: UowFactory, alice: UserId) -> None:
+async def test_soreness_is_worked_around_but_an_urgent_sign_is_referred(
+    uow: UowFactory, alice: UserId
+) -> None:
     await consenting(uow, alice)
-    result = await suggest(uow, alice, GYM, said="my shoulder hurts, back workout?")
-    assert result.error == "InvalidInput" and "doctor or physiotherapist" in result.text
+    result = await suggest(uow, alice, GYM, said="my shoulder is sore, back workout?")
+    assert result.error is None and result.buttons is not None
+    result = await suggest(uow, alice, GYM, said="chest pain, back workout?")
+    assert result.error == "InvalidInput" and "urgent sign" in result.text
     assert result.buttons is None
 
 

@@ -2197,12 +2197,12 @@
     },
     {
       "name": "suggest_workout",
-      "description": "Suggest a workout for today ('a back workout', 'legs, 30 minutes') and show it as a card with Start and Shuffle buttons. Pick 4 to 6 exercises from the catalogue for the focus and the time, with sets, reps (or seconds) and rest. Time and place (gym or home) come from the user or their saved profile: if the tool says one is missing, ask just that, then call again. Code checks the equipment and the length. Nothing is started until the user taps Start. Wellness only: refuses for pain, injury and under-18s.",
+      "description": "Suggest a workout for today ('a back workout', 'legs, 30 minutes') and show it as a card with Start and Shuffle buttons. Pick 4 to 6 exercises from the catalogue for the focus and the time, with sets, reps (or seconds) and rest. Time and place (gym or home) come from the user or their saved profile: if the tool says one is missing, ask just that, then call again. Code checks the equipment and the length. Nothing is started until the user taps Start. Wellness only: if the user says something bothers them, work around it; refuses for urgent signs and for under-18s.",
       "schema": {
         "type": "function",
         "function": {
           "name": "suggest_workout",
-          "description": "Suggest a workout for today ('a back workout', 'legs, 30 minutes') and show it as a card with Start and Shuffle buttons. Pick 4 to 6 exercises from the catalogue for the focus and the time, with sets, reps (or seconds) and rest. Time and place (gym or home) come from the user or their saved profile: if the tool says one is missing, ask just that, then call again. Code checks the equipment and the length. Nothing is started until the user taps Start. Wellness only: refuses for pain, injury and under-18s.",
+          "description": "Suggest a workout for today ('a back workout', 'legs, 30 minutes') and show it as a card with Start and Shuffle buttons. Pick 4 to 6 exercises from the catalogue for the focus and the time, with sets, reps (or seconds) and rest. Time and place (gym or home) come from the user or their saved profile: if the tool says one is missing, ask just that, then call again. Code checks the equipment and the length. Nothing is started until the user taps Start. Wellness only: if the user says something bothers them, work around it; refuses for urgent signs and for under-18s.",
           "parameters": {
             "properties": {
               "focus": {
@@ -2313,12 +2313,12 @@
     },
     {
       "name": "draft_training_plan",
-      "description": "Draft a training plan (routines and a weekly or rotation schedule) for the user and show it for them to confirm; nothing is saved until they do. Exercises are looked up in the catalogue and the plan is checked in code against their days, session length and equipment: if it says what is wrong, fix it and call again. Ask the user for any input you don't have first. Wellness only: refuses for pain, injury and under-18s. Asks the user to confirm.",
+      "description": "Draft a training plan (routines and a weekly or rotation schedule) for the user and show it for them to confirm; nothing is saved until they do. Exercises are looked up in the catalogue and the plan is checked in code against their days, session length and equipment: if it says what is wrong, fix it and call again. Ask the user for any input you don't have first. Wellness only: if the user says something bothers them, work around it; refuses for urgent signs and for under-18s. Asks the user to confirm.",
       "schema": {
         "type": "function",
         "function": {
           "name": "draft_training_plan",
-          "description": "Draft a training plan (routines and a weekly or rotation schedule) for the user and show it for them to confirm; nothing is saved until they do. Exercises are looked up in the catalogue and the plan is checked in code against their days, session length and equipment: if it says what is wrong, fix it and call again. Ask the user for any input you don't have first. Wellness only: refuses for pain, injury and under-18s. Asks the user to confirm.",
+          "description": "Draft a training plan (routines and a weekly or rotation schedule) for the user and show it for them to confirm; nothing is saved until they do. Exercises are looked up in the catalogue and the plan is checked in code against their days, session length and equipment: if it says what is wrong, fix it and call again. Ask the user for any input you don't have first. Wellness only: if the user says something bothers them, work around it; refuses for urgent signs and for under-18s. Asks the user to confirm.",
           "parameters": {
             "properties": {
               "routines": {

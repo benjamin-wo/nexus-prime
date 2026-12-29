@@ -22,7 +22,7 @@ A gym app needs an exercise catalogue with text and pictures, and a body map. Wr
 2. **The coach proposes; it never applies.**
    - Prime drafts a routine plan from the user's goals, days per week, equipment and experience. The output is a structured schema validated in code, and unknown exercise ids are rejected. It is shown as a confirm card before anything is saved.
    - After a session it may propose small changes (progressive overload, a deload) from numbers computed in code. These are always proposals, never automatic.
-   - If the user mentions pain or injury, the reply is to see a qualified professional, with no programming advice.
+   - ~~If the user mentions pain or injury, the reply is to see a qualified professional, with no programming advice.~~ **Removed 2026-12-29:** the owner removed this rule. Ordinary pain, soreness or an injury no longer blocks training help: the coach helps as asked, works around what the user says bothers them, does not diagnose, and mentions a doctor or physio only when it sounds serious, new or getting worse. The urgent-sign reply stays (chest pain, fainting, sharp or worsening pain and the like, from `red_flags`): that is a separate emergency rule. The age check (under 18) and the Health consent are unchanged.
    This keeps Gym on the wellness side of the HSA line drawn in ADR 0001.
 3. **Figures always come from code.** Volumes, PRs, estimated 1RMs and trends are computed by service code, as everywhere else in Nexus. The model chooses tools and words, not numbers.
 4. **Off by default.** Health appears only when the `show_health` menu flag is on, and it needs the per-domain health consent. The bottom bar keeps its five-item maximum (see DESIGN.md).

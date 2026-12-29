@@ -25,10 +25,10 @@ from nexus.domain.gym import Equipment, Exercise
 from nexus.domain.health_safety import red_flags
 from nexus.domain.ledger import MenuSection
 
-NO_PROGRAMMING_FOR_PAIN = (
-    "the user mentioned pain or an injury, so don't draft or change any training. Tell them "
-    "kindly that a doctor or physiotherapist is the right person to ask, and offer to log or "
-    "look up their training afterwards."
+URGENT_SIGN_NO_PROGRAMMING = (
+    "the user's message has an urgent sign (chest pain, fainting, sharp or worsening pain and "
+    "the like), so don't draft or change any training now. Tell them kindly that a doctor is "
+    "the right person to ask about it, and offer to log or look up their training afterwards."
 )
 
 
@@ -162,8 +162,8 @@ async def _top_exercise(ctx: ToolContext, said: str) -> Exercise:
 async def _suggest_workout(ctx: ToolContext, a: SuggestWorkoutArgs) -> ToolResult:
     if not await has_consent(ctx):
         return health_off()
-    if coach_rules.mentions_pain(ctx.message) or red_flags(ctx.message) is not None:
-        raise InvalidInput(NO_PROGRAMMING_FOR_PAIN)
+    if red_flags(ctx.message) is not None:
+        raise InvalidInput(URGENT_SIGN_NO_PROGRAMMING)
     year = await coach_cases.birth_year(ctx.uow(), ctx.user.id)
     if coach_cases.is_under_18(year, ctx.now.year):  # no birth year is fine for a workout
         raise InvalidInput(UNDER_18)
@@ -231,9 +231,9 @@ async def _suggest_workout(ctx: ToolContext, a: SuggestWorkoutArgs) -> ToolResul
 
 
 async def _gate_coach(ctx: ToolContext, birth_year: int | None) -> None:
-    """Refuse for pain or injury, for someone under 18, and for an age nobody knows."""
-    if coach_rules.mentions_pain(ctx.message) or red_flags(ctx.message) is not None:
-        raise InvalidInput(NO_PROGRAMMING_FOR_PAIN)
+    """Refuse for an urgent sign, for someone under 18, and for an age nobody knows."""
+    if red_flags(ctx.message) is not None:
+        raise InvalidInput(URGENT_SIGN_NO_PROGRAMMING)
     year = birth_year or await coach_cases.birth_year(ctx.uow(), ctx.user.id)
     young = coach_cases.is_under_18(year, ctx.now.year)
     if young is None:
@@ -372,8 +372,8 @@ SPECS = (
         "focus and the time, with sets, reps (or seconds) and rest. Time and place (gym or "
         "home) come from the user or their saved profile: if the tool says one is missing, ask "
         "just that, then call again. Code checks the equipment and the length. Nothing is "
-        "started until the user taps Start. Wellness only: refuses for pain, injury and "
-        "under-18s.",
+        "started until the user taps Start. Wellness only: if the user says something bothers "
+        "them, work around it; refuses for urgent signs and for under-18s.",
         SuggestWorkoutArgs,
         _suggest_workout,
     ),
@@ -383,8 +383,8 @@ SPECS = (
         "show it for them to confirm; nothing is saved until they do. Exercises are looked up in "
         "the catalogue and the plan is checked in code against their days, session length and "
         "equipment: if it says what is wrong, fix it and call again. Ask the user for any input "
-        "you don't have first. Wellness only: refuses for pain, injury and under-18s. Asks the "
-        "user to confirm.",
+        "you don't have first. Wellness only: if the user says something bothers them, work "
+        "around it; refuses for urgent signs and for under-18s. Asks the user to confirm.",
         DraftPlanArgs,
         _draft_training_plan,
         confirm=_describe_draft,

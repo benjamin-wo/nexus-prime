@@ -15,9 +15,9 @@ def test_bundled_skills_load_and_name_real_tools() -> None:
     assert "## Splitting" in library.body("expenses")
     gym = library.tools()["gym"]
     assert {"log_sets", "finish_workout", "undo_last_set", "last_time"} <= set(gym)
-    assert "Finance expense" in library.body("gym") and "qualified professional" in library.body(
-        "gym"
-    )
+    assert "Finance expense" in library.body("gym")
+    assert "Logging always works" in library.body("gym")
+    assert "qualified professional" not in library.body("gym")  # no routine referral
     assert set(library.tools()["nutrition"]) == {
         "log_food",
         "correct_food",

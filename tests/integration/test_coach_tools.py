@@ -168,16 +168,28 @@ async def test_unknown_age_is_asked_and_a_stated_adult_year_is_enough(
     assert error is None and text.startswith("Saved 1 routines")
 
 
-async def test_pain_or_injury_in_the_message_refuses_any_programming(
+async def test_soreness_or_an_injury_in_the_message_still_drafts_a_plan(
     uow: UowFactory, alice: UserId
 ) -> None:
     await ready(uow, alice)
-    for said in ("my knee hurts, draft me a plan", "I tore my hamstring, can you plan my week"):
+    for said in ("my lower back is sore, make me a plan", "I tore my hamstring, plan my week"):
         text, error = await run(uow, alice, "draft_training_plan", PLAN, said)
-        assert error == "InvalidInput" and "doctor or physiotherapist" in text
+        assert error is None and "doctor" not in text, said
+    agent = build(uow, scripted(call("draft_training_plan", **PLAN), say("Here is a gentle plan.")))
+    reply = only(await agent.handle_text(alice, "my shoulder is sore, draft a push plan", "m1"))
+    assert reply.buttons  # the card is shown
+
+
+async def test_an_urgent_sign_in_the_message_still_refuses_any_programming(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await ready(uow, alice)
+    for said in ("I have chest pain, draft me a plan", "I fainted, can you plan my week"):
+        text, error = await run(uow, alice, "draft_training_plan", PLAN, said)
+        assert error == "InvalidInput" and "urgent sign" in text, said
     assert await gym_cases.routines(uow(), alice) == []
-    agent = build(uow, scripted(call("draft_training_plan", **PLAN), say("Please see a physio.")))
-    reply = only(await agent.handle_text(alice, "ok my shoulder is sore, draft a push plan", "m1"))
+    agent = build(uow, scripted(call("draft_training_plan", **PLAN), say("Please see a doctor.")))
+    reply = only(await agent.handle_text(alice, "chest pain, draft a push plan", "m1"))
     assert not reply.buttons  # the card is refused too, not shown and then refused
 
 
