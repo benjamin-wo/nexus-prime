@@ -11,6 +11,9 @@ from langchain_core.messages import HumanMessage
 from pydantic import BaseModel, Field, field_validator
 
 from nexus.agent.structured import parse_reply, structured
+from nexus.domain.errors import NexusError
+from nexus.domain.investments import Position, clean_quantity, clean_symbol
+from nexus.domain.money import Money
 
 log = logging.getLogger(__name__)
 
@@ -79,3 +82,20 @@ class LlmHoldingsReader:
                     raise
                 log.warning("portfolio reply didn't parse; trying once more", exc_info=True)
         raise AssertionError("unreachable")  # pragma: no cover
+
+
+def screenshot_positions(read: ScreenshotHoldings) -> list[Position]:
+    """The positions a screenshot showed clearly; anything unreadable is left out."""
+    found = []
+    for p in read.positions:
+        try:
+            found.append(
+                Position(
+                    clean_symbol(p.symbol),
+                    clean_quantity(p.quantity or ""),
+                    Money.of(p.average_cost or "", (p.currency or "USD").upper()),
+                )
+            )
+        except NexusError:
+            continue
+    return found

@@ -17,7 +17,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
-from nexus.agent import kernel, meal_photo, progress
+from nexus.agent import kernel, meal_photo, open_page, progress
 from nexus.agent.card_privacy import _hidden, _hidden_caption, _hidden_look
 from nexus.agent.entry_undo import entry_logged, needs_shared_undo
 from nexus.agent.graph import (
@@ -32,7 +32,7 @@ from nexus.agent.graph import (
     strip_ids,
     thread_id,
 )
-from nexus.agent.holdings_reader import HoldingsReader, ScreenshotHoldings
+from nexus.agent.holdings_reader import HoldingsReader, screenshot_positions
 from nexus.agent.image_look import (
     MAX_TEXT,
     PORTFOLIO_WORDS,
@@ -49,7 +49,7 @@ from nexus.agent.meal_reader import MealReader
 from nexus.agent.ops_timing import SLOW_TURN_SECONDS, TurnTimer, record_turn
 from nexus.agent.progress import StepSink, ViewSink
 from nexus.agent.receipts import ReceiptDraft, ReceiptReader, ReceiptTextReader, caption_date
-from nexus.agent.tools import HEALTH_OFF, UowFactory
+from nexus.agent.tools import HEALTH_OFF, UowFactory, space_press
 from nexus.agent.trip_reader import TripReader, drafts
 from nexus.agent.views import ViewRef
 from nexus.application import bills as bill_cases
@@ -81,6 +81,7 @@ from nexus.application.categories import list_categories
 from nexus.application.demo import DemoGate, Use
 from nexus.application.fx import RateSource
 from nexus.application.limits import RateLimited, RateLimiter
+from nexus.application.page_context import Page
 from nexus.application.people import known_people
 from nexus.application.ports import ReceiptStore, SpeechError, SpeechToText
 from nexus.application.users import get_user
@@ -88,7 +89,6 @@ from nexus.domain.chat import CHAT_KEEP, ChatLine, Speaker, channel_of, clip
 from nexus.domain.coach import workout_title
 from nexus.domain.departments import RunStatus
 from nexus.domain.errors import Conflict, DuplicateSource, InvalidInput, NexusError, NotFound
-from nexus.domain.investments import Position, clean_quantity, clean_symbol
 from nexus.domain.ledger import Direction, MenuSection, Transaction, UserId
 from nexus.domain.money import Money
 from nexus.domain.phrases import Phrase, phrase
@@ -275,23 +275,6 @@ _NO_POSITIONS = Reply(
     "I couldn't find any positions in that screenshot. Send your broker's Portfolio "
     "screen, with the tickers, quantities and average costs showing."
 )
-
-
-def _positions(read: ScreenshotHoldings) -> list[Position]:
-    """The positions a screenshot showed clearly; anything unreadable is left out."""
-    found = []
-    for p in read.positions:
-        try:
-            found.append(
-                Position(
-                    clean_symbol(p.symbol),
-                    clean_quantity(p.quantity or ""),
-                    Money.of(p.average_cost or "", (p.currency or "USD").upper()),
-                )
-            )
-        except NexusError:
-            continue
-    return found
 
 
 class AgentService:
@@ -543,16 +526,18 @@ class AgentService:
         ref: str,
         on_step: StepSink | None = None,
         on_view: ViewSink | None = None,
+        page: Page | None = None,
     ) -> list[Reply]:
         """``on_step``, if given, is told as each tool starts and finishes (a short label,
         see ``progress``); ``on_view`` is told of each view the turn shows once it ends. The
-        replies are the same with or without them."""
+        replies are the same with or without them. ``page`` is the page the web app had open
+        (already checked as this user), kept apart from ``text``: see ``agent.open_page``."""
         text, hid = _hidden(text)
         refusal = await self._demo_refusal(actor, Use.MESSAGE)
         replies = (
             [Reply(refusal)]
             if refusal
-            else await self._handle_text(actor, text, ref, on_step, on_view)
+            else await self._handle_text(actor, text, ref, on_step, on_view, page)
         )
         replies = _noted(replies, hid)
         await self._keep(actor, text, replies, ref)
@@ -565,6 +550,7 @@ class AgentService:
         ref: str,
         on_step: StepSink | None = None,
         on_view: ViewSink | None = None,
+        page: Page | None = None,
     ) -> list[Reply]:
         if self._over_limit(actor):
             return [Reply(SLOW_DOWN)]
@@ -574,7 +560,8 @@ class AgentService:
             if declined and kernel.is_termination(text):
                 return [Reply("Cancelled. Nothing was changed.")]
             message = HumanMessage(
-                content=text, additional_kwargs={REF: ref, SENT_AT: self._sent()}
+                content=text,
+                additional_kwargs={REF: ref, SENT_AT: self._sent(), **open_page.carried(page)},
             )
             replies = await self._run(actor, {"messages": [message]}, on_step, on_view)
             await self._remember(actor, ref)
@@ -588,7 +575,14 @@ class AgentService:
     @in_voice
     @costs.as_feature("voice")
     async def handle_voice(
-        self, actor: UserId, audio: bytes, mime: str, ref: str, *, forwarded: bool = False
+        self,
+        actor: UserId,
+        audio: bytes,
+        mime: str,
+        ref: str,
+        *,
+        forwarded: bool = False,
+        page: Page | None = None,
     ) -> list[Reply]:
         """A voice note. What it says is handled exactly as if it were typed, except a
         forwarded one: that is someone else's words, quoted as data like text read from
@@ -630,7 +624,7 @@ class AgentService:
             replies = await self.ask_about(actor, [look], None, ref, label="[forwarded voice note]")
             said = f"{HEARD_MARK} [Forwarded voice note] {transcript}"
         else:
-            replies = await self._handle_text(actor, transcript, ref)
+            replies = await self._handle_text(actor, transcript, ref, page=page)
             said = f"{HEARD_MARK} {transcript}"
             first = replies[0].buttons if replies else []
             changed = any(UNDO in row for row in first) or entry_logged(replies)
@@ -1120,7 +1114,7 @@ class AgentService:
             ) from exc
         if not read.is_portfolio and not asked:
             return None
-        positions = _positions(read)
+        positions = screenshot_positions(read)
         if not positions:
             raise InvalidInput(_NO_POSITIONS.text)
         return await investment_cases.propose(self._uow(), actor, positions, now=self._clock())
@@ -1171,21 +1165,21 @@ class AgentService:
             replies = await self.resolve(actor, confirmation_id, choice == "y")
             await self._keep(actor, "Confirm" if choice == "y" else "Cancel", replies, None)
             return replies
-        if data.startswith("meal:undo:"):
-            replies = [await self._meal_undo(actor, data.removeprefix("meal:undo:"))]
-            await self._keep(actor, "Undo", replies, None)
-            return replies
-        if data.startswith("food:fix-undo:"):
-            replies = [await self._food_fix_undo(actor, data.removeprefix("food:fix-undo:"))]
-            await self._keep(actor, "Undo", replies, None)
-            return replies
-        if data.startswith("weight:undo:"):
-            replies = [await self._weight_undo(actor, data.removeprefix("weight:undo:"))]
-            await self._keep(actor, "Undo", replies, None)
-            return replies
-        if data.startswith("profile:undo:"):
-            replies = [await self._profile_undo(actor, data.removeprefix("profile:undo:"))]
-            await self._keep(actor, "Undo", replies, None)
+        undoers = (
+            ("meal:undo:", self._meal_undo),
+            ("food:fix-undo:", self._food_fix_undo),
+            ("weight:undo:", self._weight_undo),
+            ("profile:undo:", self._profile_undo),
+        )
+        for prefix, undoer in undoers:
+            if data.startswith(prefix):
+                replies = [await undoer(actor, data.removeprefix(prefix))]
+                await self._keep(actor, "Undo", replies, None)
+                return replies
+        if data.startswith("space:"):
+            said, text, rows = await space_press(self._uow, actor, data, self._clock(), self.origin)
+            replies = [Reply(text, [[Button(*b) for b in row] for row in rows])]
+            await self._keep(actor, said, replies, None)
             return replies
         if data == "act:undo":
             replies = await self.quick_action(actor, "undo")

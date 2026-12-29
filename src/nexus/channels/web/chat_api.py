@@ -8,7 +8,9 @@ from fastapi.responses import StreamingResponse
 from pydantic import Field
 from starlette.datastructures import UploadFile
 
+from nexus.application import page_context
 from nexus.application import speech as speech_rules
+from nexus.application.page_context import Page
 from nexus.channels.web.chat_stream import stream_turn
 from nexus.channels.web.security import (
     Auth,
@@ -23,6 +25,14 @@ router = APIRouter(prefix="/api")
 
 class ChatIn(Model):
     message: str = Field(min_length=1, max_length=2000)
+    # The page the message was sent from: {kind, id?, tab?, day?}. Typed loosely on purpose:
+    # a context the server can't read is no context, and never fails the message.
+    context: Any = None
+
+
+async def _page(web: Runtime, auth: Auth, ref: page_context.PageRef | None) -> Page | None:
+    """The page as the signed-in user may have it open (None: none, or not theirs)."""
+    return await page_context.resolve(web.uow, auth.user, ref)
 
 
 class StoredViewOut(Model):
@@ -85,7 +95,8 @@ async def chat_history(
 @router.post("/chat")
 async def chat(body: ChatIn, auth: Auth, web: Runtime) -> list[ReplyOut]:
     ref = f"web:{auth.session.token_hash[:16]}:{web.clock().timestamp()}"
-    return replies_out(await web.service.handle_text(auth.user.id, body.message, ref))
+    page = await _page(web, auth, page_context.parse(body.context))
+    return replies_out(await web.service.handle_text(auth.user.id, body.message, ref, page=page))
 
 
 @router.post("/chat/stream")
@@ -100,6 +111,7 @@ async def chat_stream(body: ChatIn, auth: Auth, web: Runtime) -> StreamingRespon
         body.message,
         ref,
         replies=lambda done: [r.model_dump(mode="json") for r in replies_out(done)],
+        page=await _page(web, auth, page_context.parse(body.context)),
     )
 
 
@@ -126,7 +138,7 @@ async def chat_voice(request: Request, auth: Auth, web: Runtime) -> list[ReplyOu
     if declared.isdigit() and int(declared) > speech_rules.MAX_BYTES + _VOICE_OVERHEAD:
         raise too_long
     try:
-        form = await request.form(max_files=1, max_fields=1)
+        form = await request.form(max_files=1, max_fields=2)
     except Exception as exc:  # not multipart, or malformed
         raise HTTPException(
             status_code=422, detail="send the recording as form field audio"
@@ -142,7 +154,8 @@ async def chat_voice(request: Request, auth: Auth, web: Runtime) -> list[ReplyOu
     if len(audio) > speech_rules.MAX_BYTES:
         raise too_long
     ref = f"web:{auth.session.token_hash[:16]}:{web.clock().timestamp()}"
-    return replies_out(await web.service.handle_voice(auth.user.id, audio, mime, ref))
+    page = await _page(web, auth, page_context.parse_text(form.get("context")))
+    return replies_out(await web.service.handle_voice(auth.user.id, audio, mime, ref, page=page))
 
 
 class PressIn(Model):

@@ -13,6 +13,7 @@ from nexus.application.departments import Departments
 from nexus.application.fx import RateSource
 from nexus.application.ideas import IdeaFinder
 from nexus.application.live_prices import PriceLooker
+from nexus.application.page_context import Page
 from nexus.application.places import Places
 from nexus.application.ports import UnitOfWork
 from nexus.application.routes import Routes
@@ -65,6 +66,10 @@ class ToolContext:
     # What the user said lately (their last few messages), for a tool that must not act on
     # pain or injury. Empty outside a chat turn.
     message: str = ""
+    # The page the web app had open when the user sent this message, checked as them (see
+    # ``application.page_context``); None from Telegram, an older web app or a page that
+    # isn't theirs. Not something they said: never read as their words.
+    page: Page | None = None
 
     @property
     def tz(self) -> ZoneInfo:

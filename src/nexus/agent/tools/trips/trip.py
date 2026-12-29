@@ -8,6 +8,7 @@ from nexus.agent.tools.core import NEW_PERSON, Args, NoArgs, ToolContext, ToolRe
 from nexus.agent.tools.fx import rates
 from nexus.agent.tools.helpers import parse_day, parse_money
 from nexus.agent.tools.splits import _check_people
+from nexus.application import page_context
 from nexus.application import trip_access as access_cases
 from nexus.application import trips as trip_cases
 from nexus.domain import itinerary
@@ -85,13 +86,21 @@ async def _create_trip(ctx: ToolContext, a: TripArgs) -> ToolResult:
 
 class TripNameArgs(Args):
     trip: str | None = Field(
-        None, description="The trip's destination; leave out for the one that's on or next"
+        None,
+        description="The trip's destination; leave out for the trip open on the user's page, "
+        "else the one that's on or next",
     )
 
 
 async def _found(ctx: ToolContext, name: str | None) -> access_cases.Found:
     """The trip by name among the user's own and the ones they were added to. Who may do
-    what on it is decided here, as for the web: see ``access_cases.find_trip``."""
+    what on it is decided here, as for the web: see ``access_cases.find_trip``. With no
+    name, the trip open on the user's page if they can still open it, else the one that's
+    on or next; a name always wins."""
+    if not (name and name.strip()):
+        on_page = await page_context.open_trip(ctx.uow, ctx.user, ctx.page)
+        if on_page is not None:
+            return on_page
     return await access_cases.find_trip(ctx.uow, ctx.user, name, now=ctx.now)
 
 

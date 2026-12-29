@@ -42,7 +42,7 @@ from nexus.application.routes import Routes
 from nexus.application.web_lookup import WebLooker
 from nexus.domain.ledger import User
 from nexus.domain.source_links import PREFIX as SOURCE_PREFIX
-from nexus.evals import clips, photos, seed, view_cases, view_metrics
+from nexus.evals import clips, open_page_cases, photos, seed, view_cases, view_metrics
 from nexus.evals.cases import WRITES, Call, Case, Has, Turn, is_health, searches_web
 from nexus.evals.checks import World, mentions_amount, unsupported_numbers
 from nexus.evals.directions import canned_maps
@@ -286,7 +286,7 @@ async def _turn(agent: Agent, user: User, turn: Turn, ref: str) -> TurnLog:
         audio, mime = await clips.load(turn.audio)
         replies = await agent.service.handle_voice(user.id, audio, mime, ref)
     else:
-        replies = await agent.service.handle_text(user.id, turn.text, ref)
+        replies = await open_page_cases.say(agent.service, agent.uow, user, turn, ref)
     all_replies = list(replies)
     for _ in range(MAX_CONFIRMATIONS):
         data = _confirmation(replies, turn.approve)
@@ -531,7 +531,7 @@ async def run_case(
         november=case.november,
         budget=case.budget,
     )
-    user = seeded.user
+    user = await open_page_cases.prepare(lambda: SqlUnitOfWork(engine), seeded.user, case)
     if case.november and now == seed.NOW:  # the default clock: this case starts on 13 November
         now = seed.NOV_NOW
     agent = Agent(

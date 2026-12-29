@@ -31,6 +31,7 @@ from fastapi.responses import StreamingResponse
 from nexus.agent.progress import Step
 from nexus.agent.service import AgentService, Reply
 from nexus.agent.views import ViewRef
+from nexus.application.page_context import Page
 from nexus.domain.errors import NexusError
 from nexus.domain.ledger import UserId
 
@@ -62,6 +63,7 @@ def stream_turn(
     ref: str,
     *,
     replies: Callable[[list[Reply]], list[dict[str, Any]]],
+    page: Page | None = None,
 ) -> StreamingResponse:
     """Run the turn in the background and stream its steps and replies. ``replies`` turns
     the service's replies into the JSON-ready list ``POST /api/chat`` sends."""
@@ -75,7 +77,9 @@ def stream_turn(
 
     async def turn() -> None:
         try:
-            done = await service.handle_text(user, message, ref, on_step=on_step, on_view=on_view)
+            done = await service.handle_text(
+                user, message, ref, on_step=on_step, on_view=on_view, page=page
+            )
             queue.put_nowait(("replies", replies(done)))
         except NexusError as exc:
             queue.put_nowait(("error", {"detail": str(exc)}))

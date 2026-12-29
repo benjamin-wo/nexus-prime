@@ -8,7 +8,6 @@
 and has no side effects of its own, so re-running it on resume is safe.
 """
 
-import difflib
 import logging
 import re
 import time
@@ -35,7 +34,7 @@ from langgraph.graph.message import add_messages
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, interrupt
 
-from nexus.agent import kernel, meal_photo, open_items, progress, view_data, views
+from nexus.agent import kernel, meal_photo, open_items, open_page, progress, view_data, views
 from nexus.agent.confirmation import combine
 from nexus.agent.history import HISTORY_LIMIT as HISTORY_LIMIT
 from nexus.agent.history import SENT_AT as SENT_AT
@@ -46,6 +45,7 @@ from nexus.agent.history import when as _when
 from nexus.agent.image_look import acts
 from nexus.agent.open_items import OpenItem
 from nexus.agent.snapshot import money_snapshot
+from nexus.agent.tool_names import closest, unknown_tool
 from nexus.agent.tools import (
     MENU_OF,
     ToolContext,
@@ -351,23 +351,6 @@ def _done_this_turn(messages: Sequence[BaseMessage]) -> str:
     )
 
 
-# Suffixes models tack onto a tool name they made up ("log_expense_placeholder").
-_JUNK_SUFFIX = re.compile(r"(?:_(?:placeholder|stub|dummy|fake|mock|example|todo|tbd|tool|func))+$")
-
-
-def _closest(name: str, offered: Iterable[str]) -> list[str]:
-    """Up to 3 of the offered tools closest to a name the model typed."""
-    return difflib.get_close_matches(_JUNK_SUFFIX.sub("", name.lower()), sorted(offered), n=3)
-
-
-def _unknown_tool(name: str, offered: Iterable[str]) -> str:
-    """The error for a tool that isn't there, naming up to 3 of the offered tools closest to
-    what the model typed, so it can pick the real one instead of giving up."""
-    text = f"Error: there is no tool called {name!r}."
-    close = _closest(name, offered)
-    return f"{text} Did you mean {', '.join(close)}?" if close else text
-
-
 def _turn_tools(
     messages: Sequence[BaseMessage],
     known: Collection[str],
@@ -494,6 +477,7 @@ class AgentGraph:
             zones=self.deps.zones,
             origin=self.deps.origin,
             message=_recent_said(state["messages"]) if state else "",
+            page=open_page.of(state["messages"]) if state else None,
         )
 
     async def _prompt(self, ctx: ToolContext, state: AgentState) -> str:
@@ -733,6 +717,7 @@ class AgentGraph:
             )
             # It changes every minute, so anything after it would never be cached.
             + f"\n\nNow: {local:%A %Y-%m-%d %H:%M} ({ctx.user.timezone}{home_zone})."
+            + open_page.line(state["messages"])
             # Last, where a small model still hears it: the voice again, in a line, for any
             # voice but the default (whose prompt ends at the line above, as it always did).
             + (f"\n\n{end}" if (end := state.get("voice_end", "")) else "")
@@ -1180,8 +1165,8 @@ class AgentGraph:
             menu_added: MenuSection | None = None
             if spec is None or not (spec.exposed or from_kernel):
                 offered = self.offered(state)
-                content, wrote = _unknown_tool(call["name"], offered), False
-                close = _closest(call["name"], offered)
+                content, wrote = unknown_tool(call["name"], offered), False
+                close = closest(call["name"], offered)
                 mistakes.unknown_tool(close[0] if close else None)
             elif not from_kernel and _hands_off(state) and not safe_for_images(spec):
                 content, wrote = (
