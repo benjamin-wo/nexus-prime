@@ -21,7 +21,7 @@ def load(skill: str) -> AIMessage:
 
 
 def test_every_tool_is_core_or_in_a_skill() -> None:
-    skills = SkillLibrary.load()
+    skills = SkillLibrary.load(on=("spaces",))  # with the gated skill, whose tools exist too
     reachable = set(CORE_TOOLS).union(*skills.tools().values())
     exposed = {name for name, spec in build_tools(skills.body).items() if spec.exposed}
     assert exposed <= reachable, sorted(exposed - reachable)

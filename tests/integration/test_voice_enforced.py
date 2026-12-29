@@ -71,8 +71,11 @@ pytestmark = pytest.mark.integration
 # index line (the only differences): 16910 became 17203.
 # Then read_page came, with a rule for it and for at most two web searches a question (the only
 # difference): 17203 became 17813.
-DEFAULT_PREFIX_SHA256 = "ec3520d0a9f9163ee7d012706eee56a81590ac0b8cff7e82f8718137bca48927"
-DEFAULT_PREFIX_LENGTH = 17813
+# Then the gym and coach skills stopped refusing over a mentioned pain: "no medical or injury
+# advice" in each index line became "works around what the user says bothers them, with no
+# diagnosis or medical claims" (54 characters each, the only difference): 17813 became 17921.
+DEFAULT_PREFIX_SHA256 = "ab383b0e6e9e09db2ba68093537045f01d27182be49720a3454d9ba671a10ec4"
+DEFAULT_PREFIX_LENGTH = 17921
 
 
 def prefix_of(prompt: str) -> str:

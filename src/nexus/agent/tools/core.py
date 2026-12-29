@@ -64,7 +64,7 @@ class ToolContext:
     # The web app's origin, for buttons that open a page; None: no such buttons.
     origin: str | None = None
     # What the user said lately (their last few messages), for a tool that must not act on
-    # pain or injury. Empty outside a chat turn.
+    # an urgent health sign (chest pain, fainting). Empty outside a chat turn.
     message: str = ""
     # The page the web app had open when the user sent this message, checked as them (see
     # ``application.page_context``); None from Telegram, an older web app or a page that

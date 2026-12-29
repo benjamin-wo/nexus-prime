@@ -7,6 +7,13 @@ import asyncpg
 import pytest
 from sqlalchemy.engine import make_url
 
+from nexus.settings import Settings
+
+# Tests see only the settings they give. A key in this machine's environment would switch real
+# services on (an OpenRouter key made a plan's test ask a live, paid model).
+for _name in Settings.model_fields:
+    os.environ.pop(_name.upper(), None)
+
 
 @asynccontextmanager
 async def throwaway_database() -> AsyncIterator[str]:

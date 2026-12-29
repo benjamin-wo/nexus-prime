@@ -452,7 +452,7 @@ class AgentService:
     async def drain(self) -> None:
         """Wait for background work started by earlier turns (for tests and shutdown)."""
         while self._background:
-            await asyncio.gather(*self._background, return_exceptions=True)
+            await asyncio.wait({self._background.pop()})  # popped: a finished one never spins
 
     async def _decline_pending(self, actor: UserId) -> bool:
         if await self._pending(actor) is None:
