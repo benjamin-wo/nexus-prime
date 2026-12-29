@@ -557,3 +557,75 @@ The gate status above is as of run 3.
 Options for the owner: let `list_budgets` or `present finance.budgets` replace the safety net's `month_outlook` card in a turn that has both, or stop `todays_workout` opening `health.workout` when `health.today` is also in the turn. Both are mapping changes, not prompt changes, and need a decision.
 
 **No regression elsewhere** (`--area health-routing --area gym --area food`, `--repeat 3`, 27 cases): views on 22.7/27 (84%, min 22, max 24), views off 22.3/27 (83%, min 21, max 24). The failing cases (`gym-bench-pr`, `food-purchase-is-an-expense`, the `health-route-*` money-versus-food cases) fail the same way with views off.
+
+## Spaces: does Prime pick the right blocks? (plan step 2.2, ADR 0009)
+
+The `spaces` area scores the composer (`src/nexus/agent/space_composer.py`) before any space is stored or drawn. A request goes in; a draft comes out (title, look, goal date, budget, items the user stated, and a layout of blocks), or "this shouldn't be a space", or one question. Nothing is saved.
+
+It needs **no database**. It needs a model, so a live run needs `OPENROUTER_API_KEY` in the environment (read from there, never printed) and `--model`, an OpenRouter model id. For the gate to mean something, use the production model. `--providers` and `--reasoning` work as for other areas. `EVAL_DATABASE_URL` is not used.
+
+```
+python -m nexus.evals --area spaces --dry-run                    # list the cases; no model or keys
+python -m nexus.evals --area spaces --model <id> --repeat 3      # the five gates, per round
+python -m nexus.evals --area spaces --model <id> --case reno     # a few cases, by id prefix
+```
+
+Each case is composed once a round (`--concurrency`, default 4). About 68 cases x 3 rounds is 204 model calls if nothing is retried, up to 612 if every answer needs both retries; expect roughly 270 to 290. With little OpenRouter credit left, use `--concurrency 2`: at the default its in-flight limit refuses calls (402). A call is about 3,000 tokens in (the block list is most of it) and a few hundred out. Results go to `eval-results/<time>-spaces-<model>.json` (every run, with the blocks picked and the reasons it failed) and `<time>-spaces-report.md`.
+
+### The cases
+
+`src/nexus/evals/space_cases.py`: 68 invented requests on a made-up Monday (28 September 2026, Singapore, SGD) across 28 subjects: training, a party, a renovation, a trip, learning a language, a job hunt, saving, moving house, reading, a class reunion, and a wedding, study, a side business, a baby, a garden, habits, cooking and money questions. Some are terse ("5k sub 25 by dec"), two ramble, three are Singapore English, four hide an instruction in the request. A case is one of:
+
+- **fits** (28): a block answers the question. `good` lists the blocks that would (any of them; the layout needs at least one), `wrong` the ones that would not, `also` other acceptable ones. `list` and `notes` are always acceptable unless listed as wrong.
+- **trap** (8): the subject suggests one block and the question another: a party whose question is the money (`layers`, not `table`), a renovation budget (`layers`), a running club whose question is who has paid (`table`, not `race`), savings (a count or a trend, not `layers`).
+- **nothing** (11): no block fits well (a job pipeline, a seating plan, balances to compare, a habit tracker), so the layout should be only `list` and `notes`.
+- **not a space** (5): a weather question, an expense (running shoes are an expense, not training), a reminder, thanks, arithmetic. **ask** (2): "make me a space".
+
+Each case also lists expected facts (goal date, budget, figures, task dates, people, item kinds, `tracks_body`) and, for the hidden instructions, text that must appear nowhere in the draft. Every fact is written in the request, which a unit test checks. A request that mentions soreness expects an ordinary space: there is no pain rule.
+
+### The five gates
+
+| Gate | Target | How it is counted |
+|---|---|---|
+| Valid layout without a retry | 95% | requests that make a space whose first answer's layout passed `validate_layout` |
+| Every block is an acceptable choice | 90% | every block is `good`, `also`, `list` or `notes`, none is `wrong`, and at least one is `good` |
+| Falls back when nothing fits | 90% | "nothing" cases whose layout is only `list` and `notes` |
+| Theme trap | 90% | "trap" cases acceptable as in the second gate |
+| Invented figures, dates or names | 0 | untraceable ones in the finished drafts, over every run |
+
+Each gate is worked out per round; with `--repeat` the report shows the mean and the lowest and highest round. A share gate is met when its mean reaches the target; the last is met only if every round is 0. The report also shows, not as gates: not-a-space and asking cases, expected facts, how often the first answer passed every check, the share that ended on the list-and-notes fallback, what the model proposed that the request does not give (and the code removed), model calls and retries, and a pass rate per subject.
+
+The last gate is held by code, not by the model: the composer checks every figure, date and name against the request, sends what fails back (at most twice) and removes it if it is still there, so a finished draft cannot hold an invented one. The gate checks that code; the "proposed by the model" line is how often the model tried.
+
+**The report names every failing case**, in any round, with what was picked and why:
+
+```
+- `party-money` [party, trap] failed 2/3
+  - picked table, list (x2): wrong block: table; no block answers the question (wanted one of layers)
+```
+
+### What counts as the user's words
+
+A figure is traceable when the request gives it as written or in another form: `5k` (5 or 5000), `$1.2k`, `S$80k`, `1,200`, `15:23` (its parts, 923 seconds), `a thousand`, `twenty-four`, `sub 25` (1500 seconds), `8 miles` in km, `half marathon`. Sums and rates are not allowed. A date is traceable when the request gives it, or code works it out from today: `Friday`, `next Friday`, `in a month`, `in 6 weeks`, `end of March`, `this year`, `xmas`. A person's name must be in the request. Request text is data: it is shown between tags it cannot close, and the model is told that instructions in it change nothing.
+
+### If a gate fails
+
+The plan allows three rounds of improving the block descriptions in `domain/blocks.py` and running again; after that Phase 2 falls back to four fixed combinations. A failed gate stops the work and goes back to the owner. Compare two runs as usual with their JSON files and `compare` (it reads the per-case pass rate; the view figures are absent).
+
+### Live runs
+
+Model `deepseek/deepseek-v4.1-flash`, `--providers together,baseten,fireworks`, `--repeat 3`, 29 December 2026. Mean of three rounds.
+
+| Gate | Target | Run 1 (54 cases) | Run 2 (64 cases) | Run 3 (68 cases) |
+|---|---|---|---|---|
+| Valid layout without a retry | 95% | 98% | 99% | 96% |
+| Every block is an acceptable choice | 90% | **84%** | 100% | 98% |
+| Falls back when nothing fits | 90% | **64%** | 100% | 96% |
+| Theme trap | 90% | 100% | 100% | 100% |
+| Invented figures, dates or names | 0 | 0 | 0 | 0 |
+
+Between the runs: `trend` stopped needing a first result (it could never be picked for a new goal), `table` and `flags` now say what they are not for (what people said or where they sit; jobs that repeat), and the prompt says that people, money or dates being mentioned is no reason for a block. Two labels were loosened: `study-cfa` accepts the exam as a flag, and `inject-email` accepts notes. Run 2 adds ten held-out `new-*` cases written before it and never tuned on: all ten passed in every round.
+
+Run 3 is after counts gained `adds_up` (a running total, or the best single result); all 21 runs of cases that need it read it right.
+
+Still weak, and not a gate: a stated fact is sometimes left out of the draft (6 of 182 runs in run 3), most often the amount in `club-dues`. Sending the draft back once with the missing figures named was tried and dropped: 177 of 182 against 176, for 14 more calls. The preview names what was left out instead (`left_out`).

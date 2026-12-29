@@ -214,8 +214,8 @@ _SPECS = (
             "Answers 'who is in?' when each person in a group says yes, no or maybe, or has "
             "or hasn't done one thing. The only statuses are in, maybe, out and waiting; it "
             "lists each person with theirs and a tally above. Takes person items, up to 24; past "
-            "that it falls back to list. Leave items empty to show every person, now and later; that "
-            "is the normal choice. Name person ids only to show some of them."
+            "that it falls back to list. Leave items empty to show every person, now and later; "
+            "that is the normal choice. Name person ids only to show some of them."
         ),
         kinds=(ItemKind.PERSON,),
         reference=Reference.COLLECTION,
