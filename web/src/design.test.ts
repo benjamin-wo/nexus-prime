@@ -13,6 +13,8 @@ import { describe, expect, it } from "vitest";
  * - No linear-gradient / radial-gradient / conic-gradient, anywhere.
  * - A box-shadow is `none` or built only from `var(--shadow-*)` tokens: no coloured or glow shadows.
  * - font-family is `inherit`, a `var(--font-*)` token, or one of the stacks named in DESIGN.md.
+ * - Spaces (DESIGN.md "Spaces"): the stylesheets under spaces/ follow the same rules, and a colour literal is
+ *   allowed only in spaces/looks.css, inside a `[data-look="..."]` rule. Their other rules are at the end of this file.
  *
  * styles.css still breaks these rules in places the token and component PRs have not reached. Each one is
  * listed in KNOWN_OFFENDERS as "selector :: kind". The test fails on a violation that is not listed, and also
@@ -26,6 +28,19 @@ const SRC = dirname(fileURLToPath(import.meta.url));
 const CSS_PATH = join(SRC, "styles.css");
 /** Split-out stylesheets are held to the same rules (styles.css is being split up, overlay.css first). */
 const UI_DIR = join(SRC, "components/ui");
+/** Spaces: the shared frame, the looks and every block's stylesheet (plan steps 1.2 and 1.4 to 1.7). */
+const SPACES_DIR = join(SRC, "spaces");
+const LOOKS_CSS = join(SPACES_DIR, "looks.css");
+const FRAME_CSS = join(SPACES_DIR, "spaces.css");
+function spacesCss(dir: string = SPACES_DIR): string[] {
+  return readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap((e) => {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) return spacesCss(path);
+      return e.name.endsWith(".css") ? [path] : [];
+    });
+}
 const OTHER_CSS = [
   join(SRC, "components/overlay/overlay.css"),
   join(SRC, "components/shell.css"),
@@ -36,6 +51,7 @@ const OTHER_CSS = [
   join(SRC, "pages/money.css"),
   join(SRC, "pages/settings.css"),
   join(SRC, "pages/travel.css"),
+  ...spacesCss().filter((f) => f !== LOOKS_CSS),
   ...readdirSync(UI_DIR).filter((f) => f.endsWith(".css")).sort().map((f) => join(UI_DIR, f)),
 ];
 
@@ -118,7 +134,11 @@ function readDeclarations(css: string): Decl[] {
 const isRootSelector = (selector: string) =>
   selector.split(",").every((s) => s.trim().startsWith(":root"));
 
-function violations(decls: Decl[]): Map<string, { kind: Kind; value: string }> {
+/** A rule that belongs to one look: `[data-look="track"] [data-band="2"]`, never `:root` or a bare element. */
+const isLookSelector = (selector: string) =>
+  selector.split(",").every((s) => /^\[data-look="[a-z]+"\](?:\s|$)/.test(s.trim()));
+
+function violations(decls: Decl[], literalsIn: (selector: string) => boolean = isRootSelector): Map<string, { kind: Kind; value: string }> {
   const found = new Map<string, { kind: Kind; value: string }>();
   const add = (d: Decl, kind: Kind) => {
     const key = `${d.selector} :: ${kind}`;
@@ -135,7 +155,7 @@ function violations(decls: Decl[]): Map<string, { kind: Kind; value: string }> {
       const v = d.value.replace(/\s+/g, " ").trim();
       if (!(v === "inherit" || /^var\(--font-[\w-]+\)$/.test(v) || FONT_STACKS.includes(v))) add(d, "font");
     }
-    if (!isRootSelector(d.selector) && COLOUR_LITERAL.test(d.value) && !GRADIENT.test(d.value) && d.prop !== "box-shadow") {
+    if (!literalsIn(d.selector) && COLOUR_LITERAL.test(d.value) && !GRADIENT.test(d.value) && d.prop !== "box-shadow") {
       add(d, "colour");
     }
     // A coloured shadow or gradient also carries literals; they are reported once, as shadow or gradient.
@@ -159,7 +179,11 @@ const KNOWN_OFFENDERS: string[] = [
   ".voice-preset[aria-pressed=\"true\"] :: shadow",
 ];
 
-const found = violations(readDeclarations([CSS_PATH, ...OTHER_CSS].map((f) => readFileSync(f, "utf8")).join("\n")));
+const found = new Map([
+  ...violations(readDeclarations([CSS_PATH, ...OTHER_CSS].map((f) => readFileSync(f, "utf8")).join("\n"))),
+  // looks.css may hold colour literals, but only inside a look's own rules (`:root` is not one of them).
+  ...violations(readDeclarations(readFileSync(LOOKS_CSS, "utf8")), isLookSelector),
+]);
 
 describe("styles.css follows DESIGN.md", () => {
   it("reads the token blocks", () => {
@@ -344,5 +368,101 @@ describe("contrast of the chat bubble, fields and cash flow bars", () => {
   it("tells spent from money in by shape, not only by colour", () => {
     expect(tokenOf(".cal-bar.out", "background")).not.toBe(tokenOf(".cal-bar.in", "background"));
     expect(decls.some((d) => d.selector === ".cal-bar.in" && d.prop === "flex-basis")).toBe(true);
+  });
+});
+
+/**
+ * Spaces (DESIGN.md "Spaces"): a look's colours live only in spaces/looks.css and every rule there belongs to one
+ * look; a block or the frame uses the `--look-*` role tokens and never a colour of its own; and a block never owns
+ * its height, its position on the page or a scroll. The contrast of the looks is worked out in
+ * spaces/spaces.look.test.ts.
+ */
+describe("spaces follow DESIGN.md", () => {
+  const files = spacesCss();
+  const decls = (f: string) => readDeclarations(readFileSync(f, "utf8"));
+  const others = files.filter((f) => f !== LOOKS_CSS);
+
+  it("finds the looks and the frame", () => {
+    expect(files.map((f) => relative(SPACES_DIR, f))).toEqual(expect.arrayContaining(["looks.css", "spaces.css"]));
+  });
+
+  it("scopes every rule in looks.css to one look, never :root or the rest of the app", () => {
+    const loose = decls(LOOKS_CSS).filter((d) => !isLookSelector(d.selector)).map((d) => d.selector);
+    expect(loose).toEqual([]);
+    expect(decls(LOOKS_CSS).length).toBeGreaterThan(40);
+  });
+
+  it("has no colour literal in any other stylesheet under spaces/, even in :root", () => {
+    const bad = others.flatMap((f) =>
+      decls(f)
+        .filter((d) => COLOUR_LITERAL.test(d.value) || /\b(?:white|black)\b/i.test(d.value))
+        .map((d) => `${relative(SRC, f)}: ${d.selector} { ${d.prop}: ${d.value} }`),
+    );
+    expect(bad).toEqual([]);
+  });
+
+  it("has no colour literal in a space's markup", () => {
+    const bad = sourceFiles(SPACES_DIR)
+      .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f))
+      .filter((f) => COLOUR_LITERAL.test(readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")))
+      .map((f) => relative(SRC, f));
+    expect(bad).toEqual([]);
+  });
+
+  it("defines the --look-* tokens only in looks.css, and uses them only inside spaces/", () => {
+    const defined = others.flatMap((f) => decls(f).filter((d) => d.prop.startsWith("--look-")).map((d) => `${relative(SRC, f)}: ${d.prop}`));
+    expect(defined).toEqual([]);
+    const outside = sourceFiles(SRC)
+      .filter((f) => !f.startsWith(`${SPACES_DIR}/`) && f !== fileURLToPath(import.meta.url))
+      .filter((f) => /--look-/.test(readFileSync(f, "utf8")))
+      .map((f) => relative(SRC, f));
+    expect(outside).toEqual([]);
+  });
+
+  it("gives a block no fixed or sticky position and no scroll, and the frame no height of its own", () => {
+    // Heights of a block's own shapes (a bar, a tick) are measured by the block lab; the frame has none to set.
+    const FLEXIBLE = /^(?:auto|inherit|initial|unset|0|100%|fit-content|min-content|max-content)$/;
+    const bad = files.flatMap((f) =>
+      decls(f)
+        .filter(
+          (d) =>
+            (f === FRAME_CSS &&
+              /^(?:height|max-height|block-size|max-block-size)$/.test(d.prop) &&
+              !FLEXIBLE.test(d.value.replace(/\s*!important$/, ""))) ||
+            (d.prop === "position" && /^(?:fixed|sticky)\b/.test(d.value)) ||
+            (/^overflow(?:-[xy])?$/.test(d.prop) && /\b(?:auto|scroll)\b/.test(d.value)),
+        )
+        .map((d) => `${relative(SRC, f)}: ${d.selector} { ${d.prop}: ${d.value} }`),
+    );
+    expect(bad).toEqual([]);
+  });
+
+  it("answers to its own width: container queries, not viewport media queries, for a block's layout", () => {
+    // The frame may use @media for the page area it sits in; a block's own stylesheet (blocks/) may not.
+    const bad = files
+      .filter((f) => relative(SPACES_DIR, f).startsWith("blocks/"))
+      .filter((f) => /@media[^{]*\b(?:min|max)-(?:width|height)\b/.test(readFileSync(f, "utf8")))
+      .map((f) => relative(SRC, f));
+    expect(bad).toEqual([]);
+  });
+
+  it("moves nothing under prefers-reduced-motion: every animation sits in a no-preference query", () => {
+    const text = files.map((f) => readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n");
+    // Drop each `@media (prefers-reduced-motion: no-preference) { ... }` whole, braces balanced.
+    let outside = "";
+    for (let i = 0; i < text.length; ) {
+      const at = text.slice(i).search(/@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{/);
+      if (at < 0) { outside += text.slice(i); break; }
+      outside += text.slice(i, i + at);
+      let depth = 0;
+      let j = i + at + text.slice(i + at).indexOf("{");
+      for (; j < text.length; j++) {
+        if (text[j] === "{") depth++;
+        if (text[j] === "}" && --depth === 0) break;
+      }
+      i = j + 1;
+    }
+    expect(outside).not.toMatch(/(?:^|[;{\s])animation(?:-name)?\s*:/);
+    expect(outside).not.toMatch(/(?:^|[;{\s])transition\s*:(?!\s*none)/);
   });
 });

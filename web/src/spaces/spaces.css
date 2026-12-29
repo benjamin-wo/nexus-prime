@@ -1,0 +1,192 @@
+/*
+ * The shared page frame for spaces (SpaceFrame.tsx, DESIGN.md "Spaces").
+ *
+ * No colour literals here: every colour is a --look-* role token that looks.css sets on each band (or a token
+ * the app already has). The frame alone sets gaps and the page rhythm; a block never has a fixed height, a
+ * fixed or sticky position or a scroll of its own, and answers to its own width with
+ * `@container space-block (...)`.
+ */
+
+.space-frame {
+  /* Where the page sits. These repeat the padding of .main-viewport in styles.css (40px 48px 96px; on a phone
+     16px and the bottom bar's height plus 24px) so the bands reach the edges of the page area; spaces.look.test.ts
+     fails if styles.css changes them. Horizontally the bands reach the edges with an oversize ::before below, the
+     page area clipping what overshoots. */
+  --frame-pt: 40px;
+  --frame-pb: 96px;
+  --space-measure: 44rem;
+  display: block;
+  margin: calc(-1 * var(--frame-pt)) 0 calc(-1 * var(--frame-pb));
+  color-scheme: light;
+  font-family: var(--font-body);
+  font-size: 1.0625rem;
+  line-height: 1.45;
+  font-variant-numeric: lining-nums;
+}
+@media (max-width: 900px) {
+  .space-frame {
+    --frame-pt: var(--space-4);
+    --frame-pb: calc(var(--bar-h, calc(68px + env(safe-area-inset-bottom))) + var(--space-6));
+  }
+}
+
+/* ---- bands ------------------------------------------------------------------------------------------------ */
+.space-band {
+  position: relative;
+  isolation: isolate;
+  padding-block: var(--space-8);
+  background: var(--look-band);
+  color: var(--look-ink);
+}
+.space-band::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: -100vw;
+  z-index: -1;
+  background: var(--look-band);
+}
+.space-hero { padding-top: calc(var(--frame-pt) + var(--space-6)); }
+.space-band:last-child { padding-bottom: calc(var(--frame-pb) + var(--space-6)); }
+@media (min-width: 721px) {
+  .space-band { padding-block: calc(var(--space-8) * 1.5); }
+  .space-hero { padding-top: calc(var(--frame-pt) + var(--space-8)); }
+  .space-band:last-child { padding-bottom: calc(var(--frame-pb) + var(--space-8)); }
+}
+
+/* The readable column: capped, centred, and a size container for the title and the countdown. */
+.space-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  width: 100%;
+  max-width: var(--space-measure);
+  margin-inline: auto;
+  container: space-inner / inline-size;
+}
+
+/* ---- the hero's head ------------------------------------------------------------------------------------- */
+.space-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-4);
+  align-items: start;
+}
+.space-title {
+  margin: 0;
+  color: inherit; /* the app's own h1 and h2 colour is for Paper's ground, not a band */
+  font-family: var(--font-ui);
+  font-optical-sizing: auto;
+  font-size: clamp(2rem, 11cqi, 4.25rem);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.space-goal {
+  margin: var(--space-3) 0 0;
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.space-countdown {
+  margin: 0;
+  text-align: right;
+  font-family: var(--font-ui);
+  font-weight: 500;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.space-count-figure {
+  display: block;
+  font-size: clamp(3rem, 16cqi, 5.5rem);
+  font-weight: 700;
+  line-height: 0.85;
+  letter-spacing: -0.05em;
+}
+.space-count-label { display: block; margin-top: var(--space-2); }
+/* "Today" and "Passed" are words, not digits: smaller, so they never crowd the title. */
+.space-countdown[data-kind="today"] .space-count-figure,
+.space-countdown[data-kind="passed"] .space-count-figure {
+  font-size: clamp(1.75rem, 8cqi, 2.75rem);
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+}
+
+/* ---- a block: its heading, then the block itself, and nothing else the block has to space ------------------ */
+.space-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  container: space-block / inline-size;
+}
+.space-block-heading {
+  margin: 0;
+  color: inherit;
+  font-family: var(--font-ui);
+  font-optical-sizing: auto;
+  font-size: clamp(1.5rem, 7cqi, 1.875rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.space-block-body { min-width: 0; }
+.space-block-body > :first-child { margin-top: 0; }
+.space-block-body > :last-child { margin-bottom: 0; }
+
+/* One block failing leaves the rest standing: its own heading stays and the body says so. */
+.space-block-error {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-4);
+  border: 1.5px dashed var(--look-quiet);
+  border-radius: var(--radius-section);
+}
+.space-block-error p { margin: 0; font-family: var(--font-ui); font-weight: 500; }
+
+.space-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* ---- controls, drawn in the band's own colours ----------------------------------------------------------- */
+.space-frame :focus-visible { outline: 3px solid var(--look-ink); outline-offset: 2px; }
+.space-frame a { color: inherit; }
+.space-frame .btn { font-family: var(--font-ui); }
+.space-frame .btn,
+.space-frame .btn-soft {
+  background: transparent;
+  color: var(--look-ink);
+  border: 1.5px solid var(--look-ink);
+}
+.space-frame .btn:hover:not(:disabled),
+.space-frame .btn-soft:hover:not(:disabled) { background: color-mix(in srgb, var(--look-ink) 14%, transparent); }
+.space-frame .btn-primary {
+  background: var(--look-ink);
+  color: var(--look-band);
+  border-color: var(--look-ink);
+}
+.space-frame .btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--look-ink) 86%, var(--look-band)); }
+.space-frame .btn-ghost,
+.space-frame .btn-danger {
+  background: transparent;
+  color: var(--look-ink);
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.space-frame .btn-ghost:hover:not(:disabled),
+.space-frame .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--look-ink) 14%, transparent); }
+
+/* ---- motion: blocks rise into place once; none of it under reduced motion --------------------------------- */
+@keyframes space-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .space-block { animation: space-rise 360ms cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: calc(var(--space-i, 0) * 60ms); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .space-frame .btn { transition: none; }
+  .space-frame .btn:active:not(:disabled) { transform: none; }
+}
