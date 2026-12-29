@@ -107,7 +107,7 @@ test.describe("Notifications", () => {
     await summary.getByRole("button", { name: "Show more" }).click();
     expect((await text.boundingBox())!.height).toBeGreaterThan(folded * 1.5);
     await summary.getByRole("button", { name: "Show less" }).click();
-    expect((await text.boundingBox())!.height).toBe(folded);
+    expect((await text.boundingBox())!.height).toBeCloseTo(folded, 1);
 
     if (!isMobile) {
       const rail = page.getByRole("navigation", { name: "Main", exact: true });

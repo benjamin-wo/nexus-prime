@@ -70,8 +70,8 @@ web() {
   if [ -z "${PLAYWRIGHT_CHROMIUM_PATH:-}" ] && [ -x /opt/pw-browsers/chromium ]; then
     export PLAYWRIGHT_CHROMIUM_PATH=/opt/pw-browsers/chromium # Claude Code's cloud machines
   fi
-  step web-e2e "cd web && npm run e2e" || failed=1
-  step web-blocks "cd web && npm run e2e:blocks" || failed=1
+  step web-e2e "cd web && npm run e2e -- --trace off" || failed=1
+  step web-blocks "cd web && npm run e2e:blocks -- --trace off" || failed=1
 }
 
 mobile() { step mobile-types "cd mobile && { test -d node_modules || npm ci; } && npx tsc --noEmit" || failed=1; }
