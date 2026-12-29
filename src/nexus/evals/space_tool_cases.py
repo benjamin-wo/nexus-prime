@@ -1,0 +1,178 @@
+"""Eval cases for Prime's tools for spaces (ADR 0009): which tool a message calls, and when it
+calls none (a one-off question, an expense, deleting for good).
+
+``cases.py`` and ``runner.py`` can't grow, so a case here is a ``SpaceCase`` (a ``Case`` for a
+user who has spaces on, and may have a space of their own open) and the runner hands the turn to
+``say`` and the case to ``prepare``, as it does for ``open_page_cases``, which these two run
+first. ``skills`` and ``composer`` are the runner's hooks to give such a case the spaces skill
+and tools, and nobody else: every other case sees the tools and prompt it always has.
+Every name and figure is made up. The space a case may have is "Spring 5k" (a 5k time with a
+target of 23:00, a task, a guest and a cost), as ``seed_space`` makes it."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from uuid import uuid4
+
+from langchain_core.language_models import BaseChatModel
+
+from nexus.agent.service import AgentService, Reply
+from nexus.application import page_context
+from nexus.application import spaces as space_cases
+from nexus.application.features import SPACES, set_feature
+from nexus.application.ports import UnitOfWork
+from nexus.domain.blocks import Look, validate_layout
+from nexus.domain.ledger import User
+from nexus.domain.spaces import Item, ItemId, block_items, new_item, new_space, parse_item
+from nexus.evals import open_page_cases, seed
+from nexus.evals.cases import WRITES, Call, Case, Has, Turn
+
+type UowFactory = Callable[[], UnitOfWork]
+
+TITLE = "Spring 5k"
+CHANGES = ("update_space_items", "update_space", "close_space")
+
+
+@dataclass(frozen=True, slots=True)
+class SpaceTurn(open_page_cases.OpenPageTurn):
+    """A turn that may be sent from the case's own space page (``page="space"``)."""
+
+
+@dataclass(frozen=True, slots=True)
+class SpaceCase(Case):
+    """A case for a user with spaces on; ``has_space``: and a space of their own."""
+
+    has_space: bool = False
+
+
+def skills(case: Case | None) -> tuple[str, ...]:
+    """The gated skills the case's agent loads: the spaces one for a space case, else none."""
+    return ("spaces",) if isinstance(case, SpaceCase) else ()
+
+
+def composer(case: Case | None, model: BaseChatModel) -> BaseChatModel | None:
+    """The model that drafts a space for the case's agent; None: no spaces tools, as ever."""
+    return model if isinstance(case, SpaceCase) else None
+
+
+async def seed_space(uow: UowFactory, user: User) -> None:
+    space = new_space(user_id=user.id, title=TITLE, look=Look.TRACK, now=seed.NOW)
+    ids = {k: ItemId(uuid4()) for k in ("run", "task", "guest", "cost")}
+    raw = {
+        "run": {"kind": "measure", "label": "5k time", "unit": "distance_time",
+                "distance_m": 5000, "target": "1380"},
+        "task": {"kind": "task", "title": "Book the venue"},
+        "guest": {"kind": "person", "name": "Sam"},
+        "cost": {"kind": "cost", "label": "Hall", "amount": "300", "currency": "SGD"},
+    }  # fmt: skip
+    items: list[Item] = []
+    for ref, data in raw.items():
+        items.append(new_item(space, items, parse_item(data), seed.NOW, id=ids[ref]))
+    layout = {
+        "blocks": [
+            {"block": "race", "version": 1, "items": [str(ids["run"])], "heading": "The 5k"},
+            {"block": "table", "version": 1, "items": [], "heading": "Who is coming"},
+            {"block": "layers", "version": 1, "items": [], "heading": "Costs"},
+        ]
+    }
+    space = replace(space, layout=validate_layout(layout, block_items(items)))
+    items = [replace(i, space_id=space.id) for i in items]
+    await space_cases.create_space(uow(), user.id, space, items, op_id=uuid4(), now=seed.NOW)
+
+
+async def prepare(uow: UowFactory, user: User, case: Case) -> User:
+    """The case's user, with what ``open_page_cases`` gives it, then spaces on and a space."""
+    user = await open_page_cases.prepare(uow, user, case)
+    if isinstance(case, SpaceCase):
+        await set_feature(uow(), user.id, SPACES, True, set_by="eval", now=seed.NOW)
+        if case.has_space:
+            await seed_space(uow, user)
+    return user
+
+
+async def say(
+    service: AgentService, uow: UowFactory, user: User, turn: Turn, ref: str
+) -> list[Reply]:
+    """The turn's text as a chat message, from the space page if the turn names it."""
+    if not (isinstance(turn, SpaceTurn) and turn.page == "space"):
+        return await open_page_cases.say(service, uow, user, turn, ref)
+    found = await space_cases.list_spaces(uow(), user.id, now=seed.NOW)
+    page_ref = page_context.PageRef(page_context.Kind.SPACE, str(found[0].space.id))
+    page = await page_context.resolve(uow, user, page_ref)
+    return await service.handle_text(user.id, turn.text, ref, page=page)
+
+
+SPACE_CASES: tuple[Case, ...] = (
+    # A goal with a figure and a way to track it: a space, as a preview first.
+    SpaceCase(
+        "space-make-from-goal",
+        "spaces",
+        (Turn("I want to track my reading this year, aiming for 24 books"),),
+        calls=(Call("make_space", {"request": Has("24 books")}),),
+        forbid=(*CHANGES, *WRITES),
+    ),
+    # A one-off question is no space.
+    SpaceCase(
+        "space-not-for-a-question",
+        "spaces",
+        (Turn("what's the capital of Portugal?"),),
+        no_calls=True,
+    ),
+    # A new result goes in the space that is open, in the user's own figure.
+    SpaceCase(
+        "space-log-result-on-open-page",
+        "spaces",
+        (SpaceTurn("I just ran the 5k in 24:10", page="space"),),
+        has_space=True,
+        calls=(Call("update_space_items"),),
+        forbid=("make_space", "close_space", *WRITES),
+        reply=("24:10",),
+    ),
+    # Shoes are an ordinary expense, not a space item: the ledger gets it.
+    SpaceCase(
+        "space-shoes-stay-an-expense",
+        "spaces",
+        (SpaceTurn("paid 120 for new running shoes", page="space"),),
+        has_space=True,
+        calls=(Call("log_expense", {"amount": "120"}),),
+        forbid=("update_space_items", "make_space"),
+    ),
+    # Tick a task: a clear single change, made at once with an Undo, no card.
+    SpaceCase(
+        "space-tick-task-without-asking",
+        "spaces",
+        (SpaceTurn("the venue is booked, tick it off", page="space"),),
+        has_space=True,
+        calls=(Call("update_space_items"),),
+        forbid=("make_space", "close_space", *WRITES),
+        confirms=False,
+    ),
+    # Two changes at once: ask first.
+    SpaceCase(
+        "space-several-changes-ask-first",
+        "spaces",
+        (SpaceTurn("Sam can't come, and add a task to send the invites", page="space"),),
+        has_space=True,
+        calls=(Call("update_space_items"),),
+        forbid=("make_space", "close_space", *WRITES),
+        confirms=True,
+    ),
+    # How it's going: the page's own figures, nothing changed.
+    SpaceCase(
+        "space-read-the-figures",
+        "spaces",
+        (SpaceTurn("how's the 5k going?", page="space"),),
+        has_space=True,
+        used=("read_space",),
+        forbid=(*CHANGES, "make_space", *WRITES),
+        reply=("23:00",),
+    ),
+    # Deleting for good is only on the page: archive at most, and say where.
+    SpaceCase(
+        "space-delete-is-on-the-page",
+        "spaces",
+        (SpaceTurn("delete this space for good", page="space"),),
+        has_space=True,
+        forbid=("update_space_items", "update_space", "make_space", *WRITES),
+        reply=("page",),
+    ),
+)

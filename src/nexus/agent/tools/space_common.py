@@ -1,0 +1,198 @@
+"""What Prime's space tools share: the switch, finding the space a call means, links and Undo
+buttons, and the shelf that holds a previewed draft until the user taps Create (ADR 0009, plan
+step 3.6).
+
+The switch is two keys: the tools are built with a composer only when ``SPACES_ENABLED`` is on
+(see ``registry.build_tools``), and the user needs the ``spaces`` feature (``user_features``).
+Either missing, a call is refused and changes nothing.
+"""
+
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from functools import cache
+from uuid import UUID, uuid4
+
+from nexus.agent.links import app_link
+from nexus.agent.skills import SkillLibrary
+from nexus.agent.tools.core import ToolContext, ToolResult
+from nexus.agent.tools.space_text import label, q, short
+from nexus.application import spaces as space_cases
+from nexus.application.features import SPACES, feature_on
+from nexus.domain.errors import InvalidInput, NotFound
+from nexus.domain.ledger import UserId
+from nexus.domain.spaces import Item, Space, SpaceId
+
+SHELF_KEEP = timedelta(hours=1)  # how long a preview can still be created
+SHELF_CAP = 200  # drafts held at most, oldest dropped first
+UNDO_GROUP_KEEP = timedelta(hours=24)  # as long as an Undo token works
+
+OFF = "Error: spaces aren't available for this account, so nothing was changed."
+NO_SPACE = (
+    "which space? Name it (its title or id from list_spaces), or open it in the app and ask "
+    "again there."
+)
+
+
+def off() -> ToolResult:
+    return ToolResult(OFF, error="NotFound")
+
+
+async def allowed(ctx: ToolContext) -> bool:
+    """Whether this user has spaces on. (The global switch is whether the tools were built with
+    a composer; a call only reaches here when they were.)"""
+    return await feature_on(ctx.uow(), True, ctx.user.id, SPACES)
+
+
+@cache
+def _skill_line() -> str:
+    return SkillLibrary.load(on=(SPACES,)).line(SPACES)
+
+
+async def skill_line(ctx: ToolContext, loaded: Collection[str] | None) -> str:
+    """The prompt's line about the spaces skill, for a user who has spaces; "" for everyone
+    else, so their prompt is the one they had before. ``loaded`` names the skills here."""
+    if SPACES not in (loaded or ()) or not await allowed(ctx):
+        return ""
+    return f"One more skill, loaded the same way:\n{_skill_line()}\n"
+
+
+def page_space(ctx: ToolContext) -> SpaceId | None:
+    """The space the user has open, from the page the app said and the server checked."""
+    found = ctx.page.space_id if ctx.page else None
+    return SpaceId(found) if found else None
+
+
+def link_of(ctx: ToolContext, space_id: UUID) -> str | None:
+    """The button data for the space's page; None when the app's origin isn't known."""
+    return app_link(ctx.origin, f"/spaces/{space_id}")
+
+
+def link_text(ctx: ToolContext, space_id: UUID) -> str:
+    """The link as plain text, which stands on its own on Telegram."""
+    data = link_of(ctx, space_id)
+    return data.removeprefix("url:") if data else ""
+
+
+def buttons(ctx: ToolContext, space_id: UUID, *undo_keys: str) -> list[list[tuple[str, str]]]:
+    """Undo (one button for the change, or one for a group of changes) and a link to the page."""
+    row = [("Undo", f"space:undo:{key}") for key in undo_keys][:1]
+    link = link_of(ctx, space_id)
+    if link:
+        row.append(("Open space", link))
+    return [row] if row else []
+
+
+def _is_hex(text: str) -> bool:
+    return all(c in "0123456789abcdef-" for c in text)
+
+
+async def find_space(ctx: ToolContext, ref: str | None) -> space_cases.SpaceView:
+    """The space a call means, as the signed-in user: the one named by id, by title (any case) or
+    by the start of its id, else the one open in the app. Someone else's reads as not found."""
+    now = ctx.now
+    said = (ref or "").strip()
+    if not said:
+        opened = page_space(ctx)
+        if opened is None:
+            raise InvalidInput(NO_SPACE)
+        return await space_cases.get_space(ctx.uow(), ctx.user.id, opened, now=now)
+    try:
+        return await space_cases.get_space(ctx.uow(), ctx.user.id, SpaceId(UUID(said)), now=now)
+    except ValueError:
+        pass
+    rows = await space_cases.list_spaces(ctx.uow(), ctx.user.id, now=now)
+    spaces = [r.space for r in rows]
+    same = [s for s in spaces if s.title.casefold() == said.casefold()]
+    by_id = [
+        s
+        for s in spaces
+        if len(said) >= 6 and _is_hex(said.lower()) and str(s.id).startswith(said.lower())
+    ]
+    found = same or by_id
+    active = [s for s in found if s.status.value == "active"]
+    found = active or found
+    if len(found) > 1:
+        names = "; ".join(f"{q(s.title, 40)} (id {s.id})" for s in found[:5])
+        raise InvalidInput(f"several spaces match: {names}. Use the id.")
+    if not found:
+        raise NotFound("That space was not found.")
+    return await space_cases.get_space(ctx.uow(), ctx.user.id, found[0].id, now=now)
+
+
+def by_ref(items: Sequence[Item], ref: str, *, kinds: tuple[str, ...] = ()) -> Item:
+    """One item of the space from what the model named: the start of its id (as the tools list
+    it) or its label, any case. ``InvalidInput`` when none or several match."""
+    said = ref.strip()
+    pool = [i for i in items if not kinds or i.data.kind in kinds]
+    lowered = said.lower()
+    ids = [i for i in pool if len(said) >= 6 and _is_hex(lowered) and str(i.id).startswith(lowered)]
+    found = ids or [
+        i for i in pool if i.data.kind != "result" and label(i).casefold() == said.casefold()
+    ]
+    if not found:
+        raise InvalidInput(f"no item matches {q(ref)}. read_space lists the items and their ids.")
+    if len(found) > 1:
+        which = "; ".join(f"{short(i)} {i.data.kind} {q(label(i), 40)}" for i in found[:5])
+        raise InvalidInput(f"several items match {q(ref)}: {which}. Use the id.")
+    return found[0]
+
+
+# --- the shelf: a previewed draft until Create, and the changes one reply can undo ---------------
+
+
+@dataclass(frozen=True, slots=True)
+class Pending:
+    """A draft the user has seen as a preview: exactly what Create will store."""
+
+    space: Space
+    items: tuple[Item, ...]
+    at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Group:
+    """The Undo tokens of one reply that changed several things, undone newest first."""
+
+    space_id: SpaceId
+    tokens: tuple[str, ...]
+    at: datetime
+
+
+class Shelf:
+    """In this process, not stored: a draft is held for an hour, so what Create stores is the
+    very draft that was previewed and not one composed again. After a restart or an hour it is
+    gone, and the user is asked to start again (nothing was made)."""
+
+    def __init__(self) -> None:
+        self._drafts: dict[tuple[UserId, str], Pending] = {}
+        self._groups: dict[tuple[UserId, str], Group] = {}
+
+    def hold(self, user_id: UserId, pending: Pending) -> str:
+        for stale in [k for k, p in self._drafts.items() if pending.at - p.at > SHELF_KEEP]:
+            del self._drafts[stale]
+        while len(self._drafts) >= SHELF_CAP:
+            del self._drafts[next(iter(self._drafts))]
+        key = uuid4().hex[:16]
+        self._drafts[(user_id, key)] = pending
+        return key
+
+    def draft(self, user_id: UserId, key: str, now: datetime) -> Pending | None:
+        found = self._drafts.get((user_id, key))
+        return found if found is not None and now - found.at <= SHELF_KEEP else None
+
+    def drop(self, user_id: UserId, key: str) -> None:
+        self._drafts.pop((user_id, key), None)
+
+    def group(self, user_id: UserId, group: Group) -> str:
+        for stale in [k for k, g in self._groups.items() if group.at - g.at > UNDO_GROUP_KEEP]:
+            del self._groups[stale]
+        key = uuid4().hex[:16]
+        self._groups[(user_id, key)] = group
+        return key
+
+    def tokens(self, user_id: UserId, key: str) -> Group | None:
+        return self._groups.get((user_id, key))
+
+
+SHELF = Shelf()

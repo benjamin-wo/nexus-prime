@@ -1,5 +1,10 @@
-"""Skills: ``skills/<name>/SKILL.md`` with YAML frontmatter, loaded on demand."""
+"""Skills: ``skills/<name>/SKILL.md`` with YAML frontmatter, loaded on demand.
 
+A skill whose frontmatter says ``gate: <name>`` is left out of the library (so out of the
+tools offered) unless ``SkillLibrary.load(on=...)`` names that gate:
+how a feature that is off adds nothing, not a line, for anyone."""
+
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +21,7 @@ class Skill:
     description: str
     tools: tuple[str, ...]
     body: str
+    gate: str | None = None
 
 
 def _parse(path: Path) -> Skill:
@@ -32,6 +38,7 @@ def _parse(path: Path) -> Skill:
         description=str(meta.get("description", "")).strip(),
         tools=tuple(meta.get("tools") or ()),
         body=body.strip(),
+        gate=str(meta["gate"]) if meta.get("gate") else None,
     )
 
 
@@ -40,9 +47,9 @@ class SkillLibrary:
         self._skills = skills
 
     @classmethod
-    def load(cls, directory: Path = SKILLS_DIR) -> "SkillLibrary":
+    def load(cls, directory: Path = SKILLS_DIR, on: Collection[str] = ()) -> "SkillLibrary":
         skills = [_parse(p) for p in sorted(directory.glob("*/SKILL.md"))]
-        return cls({s.name: s for s in skills})
+        return cls({s.name: s for s in skills if s.gate is None or s.gate in on})
 
     def validate_tools(self, known: set[str]) -> None:
         for skill in self._skills.values():
@@ -55,10 +62,13 @@ class SkillLibrary:
         return {s.name: s.tools for s in self._skills.values()}
 
     def index(self) -> str:
-        return "\n".join(
-            f"- {s.name}: {s.description} Tools: {', '.join(s.tools)}."
-            for s in self._skills.values()
-        )
+        """The skills everyone has, a line each. A gated one is not here: it is told only to the
+        users who have the feature (see ``line``), after the part of the prompt all share."""
+        return "\n".join(self.line(s.name) for s in self._skills.values() if s.gate is None)
+
+    def line(self, name: str) -> str:
+        skill = self._skills[name]
+        return f"- {skill.name}: {skill.description} Tools: {', '.join(skill.tools)}."
 
     def body(self, name: str) -> str:
         skill = self._skills.get(name.strip().lower())

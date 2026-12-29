@@ -409,8 +409,8 @@ async def _telegram_runtime(
     def uow() -> SqlUnitOfWork:
         return SqlUnitOfWork(engine)
 
-    skills = SkillLibrary.load()
-    tools = build_tools(skills.body)
+    skills = SkillLibrary.load(on=("spaces",) if settings.spaces_enabled else ())
+    tools = build_tools(skills.body, models.primary if settings.spaces_enabled else None)
     skills.validate_tools(set(tools))
     clock = overrides.clock or utcnow
     checkpointer: BaseCheckpointSaver[Any]

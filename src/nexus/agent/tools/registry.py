@@ -5,6 +5,8 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
+from langchain_core.language_models import BaseChatModel
+
 from nexus.agent.tools import (
     bills,
     body,
@@ -22,6 +24,8 @@ from nexus.agent.tools import (
     present,
     query,
     settings,
+    space_common,
+    spaces,
     splits,
     subscriptions,
     wallets,
@@ -37,7 +41,7 @@ from nexus.agent.tools.trips import search as trips_search
 from nexus.agent.tools.trips import trip as trips_trip
 from nexus.agent.tools.trips import trip_money as trips_trip_money
 from nexus.application import mistakes
-from nexus.domain.errors import NexusError
+from nexus.domain.errors import NexusError, NotFound
 from nexus.domain.ledger import (
     MenuSection,
 )
@@ -48,7 +52,9 @@ class SkillArgs(Args):
 
 
 def _skill_tool(load: Callable[[str], str]) -> ToolSpec:
-    async def run(_: ToolContext, a: SkillArgs) -> ToolResult:
+    async def run(ctx: ToolContext, a: SkillArgs) -> ToolResult:
+        if a.name.strip().lower() == "spaces" and not await space_common.allowed(ctx):
+            raise NotFound(f"no skill called {a.name!r}")  # the user's switch is off: no tools
         return ToolResult(load(a.name))
 
     return ToolSpec("load_skill", "Read the full instructions for a skill by name.", SkillArgs, run)
@@ -78,6 +84,7 @@ READ_ONLY = frozenset(
         *query.READ_ONLY,
         *settings.READ_ONLY,
         *splits.READ_ONLY,
+        *spaces.READ_ONLY,
         *subscriptions.READ_ONLY,
         *trips_directions.READ_ONLY,
         *trips_places.READ_ONLY,
@@ -108,7 +115,8 @@ MENU_OF: dict[str, MenuSection] = {
 def safe_for_images(spec: ToolSpec) -> bool:
     """Whether the agent may use this tool on a turn about an image the user hasn't
     asked it to act on: it only reads, or it asks the user to confirm first."""
-    return spec.confirm is not None or spec.name in READ_ONLY
+    asks = spec.confirm is not None and spec.name not in spaces.CONFIRMS_SOMETIMES
+    return asks or spec.name in READ_ONLY
 
 
 # The order the model is offered the tools in (the modules each own their specs).
@@ -240,10 +248,20 @@ ORDER = (
     "change_memory",
     "load_skill",
     "log_receipt_expense",
+    "make_space",
+    "update_space_items",
+    "update_space",
+    "read_space",
+    "list_spaces",
+    "close_space",
 )
 
 
-def build_tools(load_skill: Callable[[str], str]) -> dict[str, ToolSpec]:
+def build_tools(
+    load_skill: Callable[[str], str], space_model: BaseChatModel | None = None
+) -> dict[str, ToolSpec]:
+    """Every tool by name. ``space_model`` is the model the space tools make a space with; None
+    (the default) leaves them off: they refuse every call (see ``space_common``)."""
     specs = {
         spec.name: spec
         for spec in [
@@ -264,6 +282,7 @@ def build_tools(load_skill: Callable[[str], str]) -> dict[str, ToolSpec]:
             *query.SPECS,
             *settings.SPECS,
             *splits.SPECS,
+            *spaces.specs(space_model),
             *subscriptions.SPECS,
             *trips_directions.SPECS,
             *trips_itinerary.SPECS,

@@ -4365,7 +4365,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "destination": {
                 "anyOf": [
@@ -4497,7 +4497,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               }
             },
             "type": "object"
@@ -4544,7 +4544,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               }
             },
             "type": "object"
@@ -4574,7 +4574,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "transaction_id": {
                 "description": "The expense's id, from find_transactions",
@@ -4611,7 +4611,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "transaction_id": {
                 "description": "The expense's id, from find_transactions",
@@ -4648,7 +4648,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               }
             },
             "type": "object"
@@ -4678,7 +4678,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "person": {
                 "description": "The traveller who paid; they must be on the trip",
@@ -4744,7 +4744,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "person": {
                 "anyOf": [
@@ -4791,7 +4791,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "kind": {
                 "description": "activity for a plan or place to visit (a dinner, tour, market, day trip), else flight, hotel or rail",
@@ -5100,7 +5100,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "text": {
                 "description": "The to-do in a few words, like 'Get yen' (at most 80 characters)",
@@ -5149,7 +5149,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "kind": {
                 "description": "insurance for travel insurance, visa for a visa or entry permit, document for another document, else other",
@@ -5269,7 +5269,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "item": {
                 "description": "The entry's name or part of it, as the user says it",
@@ -5572,7 +5572,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "stop": {
                 "anyOf": [
@@ -5633,7 +5633,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "stop": {
                 "anyOf": [
@@ -6030,7 +6030,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "place": {
                 "description": "The place: an itinerary entry's name ('Ichiran'), a place id from find_places, or what to search for",
@@ -6067,7 +6067,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "day": {
                 "description": "The day, 2026-12-12",
@@ -6109,7 +6109,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "item": {
                 "description": "The entry's name or part of it, as the user says it",
@@ -6293,7 +6293,7 @@
                   }
                 ],
                 "default": null,
-                "description": "The trip's destination; leave out for the one that's on or next"
+                "description": "The trip's destination; leave out for the trip open on the user's page, else the one that's on or next"
               },
               "research": {
                 "anyOf": [
@@ -6786,6 +6786,583 @@
       },
       "exposed": false,
       "confirms": true
+    },
+    {
+      "name": "make_space",
+      "description": "Make a space: a page of the user's own for something they are working on (training for a race, a party, a renovation, learning something), when they ask for one or clearly want somewhere to keep track of a goal. Send the user's own words as they wrote them. It shows a preview card with Create and Not now; nothing is made until they tap Create. If they already have a similar space it says so: offer that one first. If it says this is not a space, or asks one question, answer in plain text.",
+      "schema": {
+        "type": "function",
+        "function": {
+          "name": "make_space",
+          "description": "Make a space: a page of the user's own for something they are working on (training for a race, a party, a renovation, learning something), when they ask for one or clearly want somewhere to keep track of a goal. Send the user's own words as they wrote them. It shows a preview card with Create and Not now; nothing is made until they tap Create. If they already have a similar space it says so: offer that one first. If it says this is not a space, or asks one question, answer in plain text.",
+          "parameters": {
+            "properties": {
+              "request": {
+                "description": "What the user asked for, in their own words as they wrote them: do not reword, add or work out anything",
+                "maxLength": 2000,
+                "type": "string"
+              },
+              "another": {
+                "default": false,
+                "description": "True only after you told the user about a similar space they already have and they still want a separate new one",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "request"
+            ],
+            "type": "object"
+          }
+        }
+      },
+      "exposed": true,
+      "confirms": false
+    },
+    {
+      "name": "update_space_items",
+      "description": "Change what a space holds: log a result, tick a task, set someone's reply, add a cost or a note, change a target, remove an item. Name the space by id or title, or leave it out for the one open in the app. Clear single changes apply at once, with Undo; removing a measure that has results, or several changes in one call, asks the user first. Only for what the space tracks: an ordinary expense is logged as an expense, and linked to a space's cost only when the user asks.",
+      "schema": {
+        "type": "function",
+        "function": {
+          "name": "update_space_items",
+          "description": "Change what a space holds: log a result, tick a task, set someone's reply, add a cost or a note, change a target, remove an item. Name the space by id or title, or leave it out for the one open in the app. Clear single changes apply at once, with Undo; removing a measure that has results, or several changes in one call, asks the user first. Only for what the space tracks: an ordinary expense is logged as an expense, and linked to a space's cost only when the user asks.",
+          "parameters": {
+            "properties": {
+              "space": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The space's id or title; leave out to use the one open in the app"
+              },
+              "changes": {
+                "items": {
+                  "properties": {
+                    "action": {
+                      "enum": [
+                        "add",
+                        "change",
+                        "remove"
+                      ],
+                      "type": "string"
+                    },
+                    "kind": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "measure",
+                            "result",
+                            "task",
+                            "person",
+                            "cost",
+                            "note"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "add: what is being added"
+                    },
+                    "item": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "change, remove: the item's id from read_space (or its exact title)"
+                    },
+                    "measure": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "result: the measure's id or exact title"
+                    },
+                    "value": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "result: what was recorded, as the user said it ('24:10' for a time, '30')"
+                    },
+                    "on": {
+                      "anyOf": [
+                        {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "result: the day, ISO; leave out for today"
+                    },
+                    "name": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "person: their name"
+                    },
+                    "text": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "note: the note"
+                    },
+                    "status": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "in",
+                            "maybe",
+                            "out",
+                            "waiting"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "person: their reply: in, maybe, out, or waiting (not answered)"
+                    },
+                    "note": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "person: a short note about them"
+                    },
+                    "amount": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "cost: the planned amount, as text ('1200')"
+                    },
+                    "transaction_id": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "cost: link to a ledger transaction (an id from find_transactions) instead of an amount; only when the user asked to count that expense in the space"
+                    },
+                    "due": {
+                      "anyOf": [
+                        {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "task: the date, ISO"
+                    },
+                    "clear_due": {
+                      "default": false,
+                      "description": "task: remove its date",
+                      "type": "boolean"
+                    },
+                    "done": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "task: ticked (true) or not (false)"
+                    },
+                    "target": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "measure: the goal the user stated ('23:00' for a time, '24')"
+                    },
+                    "clear_target": {
+                      "default": false,
+                      "description": "measure: remove its goal",
+                      "type": "boolean"
+                    },
+                    "unit": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "distance_time",
+                            "count",
+                            "amount",
+                            "number"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "add measure: a time over a distance, a whole-number count, money, or a number"
+                    },
+                    "distance_km": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "add measure, distance_time: km"
+                    },
+                    "adds_up": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "add measure, count or amount: do results add up to a running total"
+                    },
+                    "unit_label": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "add measure, number: 'kg'"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 20,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "changes"
+            ],
+            "type": "object"
+          }
+        }
+      },
+      "exposed": true,
+      "confirms": true
+    },
+    {
+      "name": "update_space",
+      "description": "Change a space itself: its title, goal date, budget, look, and the blocks of its page (add, remove, move, rename). Applied at once, with Undo; a layout that does not fit comes back with what to fix. Blocks, by the question each answers: race: How far am I from my target?; trend: Am I improving?; fill: How many more to go?; table: Who's in?; layers: Where is the money going?; flags: What's next, and when?; list: What is there, in full?; notes: What did I write down?.",
+      "schema": {
+        "type": "function",
+        "function": {
+          "name": "update_space",
+          "description": "Change a space itself: its title, goal date, budget, look, and the blocks of its page (add, remove, move, rename). Applied at once, with Undo; a layout that does not fit comes back with what to fix. Blocks, by the question each answers: race: How far am I from my target?; trend: Am I improving?; fill: How many more to go?; table: Who's in?; layers: Where is the money going?; flags: What's next, and when?; list: What is there, in full?; notes: What did I write down?.",
+          "parameters": {
+            "properties": {
+              "space": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The space's id or title; leave out to use the one open in the app"
+              },
+              "goal_date": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "ISO date, only one the user gave"
+              },
+              "clear_goal_date": {
+                "default": false,
+                "type": "boolean"
+              },
+              "budget": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The amount as text ('2500'), only one the user gave"
+              },
+              "clear_budget": {
+                "default": false,
+                "type": "boolean"
+              },
+              "look": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "One of: track, party"
+              },
+              "blocks": {
+                "description": "Changes to the page's blocks, in order",
+                "items": {
+                  "properties": {
+                    "op": {
+                      "enum": [
+                        "add",
+                        "remove",
+                        "move",
+                        "rename"
+                      ],
+                      "type": "string"
+                    },
+                    "position": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "remove, move, rename: the block's place now, from 1 (as read_space lists them). add: where to put it; leave out for the end"
+                    },
+                    "to": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "move: the place it goes to"
+                    },
+                    "block": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "add: a block name from the list"
+                    },
+                    "items": {
+                      "description": "add: ids (or exact titles) of the space's items it shows. A race, trend or fill shows one measure; other blocks: leave empty to show every item of their kinds",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "kinds": {
+                      "description": "add list only: item kinds to show",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "heading": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "add, rename: a short title, 40 characters"
+                    }
+                  },
+                  "required": [
+                    "op"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 12,
+                "type": "array"
+              }
+            },
+            "type": "object"
+          }
+        }
+      },
+      "exposed": true,
+      "confirms": false
+    },
+    {
+      "name": "read_space",
+      "description": "What a space holds: its items with ids, and the page's blocks with their finished figures. Use it before changing a space, and to answer questions about one; never work a figure out yourself.",
+      "schema": {
+        "type": "function",
+        "function": {
+          "name": "read_space",
+          "description": "What a space holds: its items with ids, and the page's blocks with their finished figures. Use it before changing a space, and to answer questions about one; never work a figure out yourself.",
+          "parameters": {
+            "properties": {
+              "space": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The space's id or title; leave out to use the one open in the app"
+              }
+            },
+            "type": "object"
+          }
+        }
+      },
+      "exposed": true,
+      "confirms": false
+    },
+    {
+      "name": "list_spaces",
+      "description": "The user's spaces, active first, with their goal dates and links.",
+      "schema": {
+        "type": "function",
+        "function": {
+          "name": "list_spaces",
+          "description": "The user's spaces, active first, with their goal dates and links.",
+          "parameters": {
+            "properties": {},
+            "type": "object"
+          }
+        }
+      },
+      "exposed": true,
+      "confirms": false
+    },
+    {
+      "name": "close_space",
+      "description": "Archive a space the user is done with, or restore an archived one; either has Undo. Deleting a space for good can only be done on the space's page: say so if asked.",
+      "schema": {
+        "type": "function",
+        "function": {
+          "name": "close_space",
+          "description": "Archive a space the user is done with, or restore an archived one; either has Undo. Deleting a space for good can only be done on the space's page: say so if asked.",
+          "parameters": {
+            "properties": {
+              "space": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The space's id or title; leave out to use the one open in the app"
+              },
+              "action": {
+                "default": "archive",
+                "enum": [
+                  "archive",
+                  "restore"
+                ],
+                "type": "string"
+              }
+            },
+            "type": "object"
+          }
+        }
+      },
+      "exposed": true,
+      "confirms": false
     }
   ],
   "read_only": [
@@ -6809,6 +7386,7 @@
     "list_categories",
     "list_category_rules",
     "list_ious",
+    "list_spaces",
     "list_split_habits",
     "list_subscriptions",
     "list_trips",
@@ -6822,6 +7400,7 @@
     "present",
     "query_ledger",
     "read_page",
+    "read_space",
     "show",
     "show_dividends",
     "show_pay_schedule",
@@ -6981,6 +7560,8 @@
     "find_memories",
     "change_memory",
     "load_skill",
-    "log_receipt_expense"
+    "log_receipt_expense",
+    "read_space",
+    "list_spaces"
   ]
 }

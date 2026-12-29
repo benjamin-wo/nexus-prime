@@ -60,6 +60,7 @@ _albums: dict[str, list[dict[str, Any]]] = {}
 TYPING_EVERY = 4.0
 ONE_SHOT = (
     "hitl:", "bill:", "salary:", "rule:", "email:", "run:", "hold:", "plan:", "trip:", "card:",
+    "space:",
 )  # fmt: skip
 
 
