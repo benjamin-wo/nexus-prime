@@ -151,7 +151,8 @@ INSIDE: dict[BlockName, list[SpaceItem]] = {
 }
 PAST: dict[BlockName, tuple[list[SpaceItem], BlockName]] = {
     BlockName.RACE: ([SpaceItem("m", ItemKind.MEASURE, target=True), RESULT], BlockName.TREND),
-    BlockName.TREND: ([SpaceItem("m", ItemKind.MEASURE)], BlockName.LIST),
+    # with no measure left there is nothing to plot; no results yet is its own empty state
+    BlockName.TREND: ([NOTE], BlockName.LIST),
     BlockName.FILL: ([SpaceItem("m", ItemKind.MEASURE, target=True)], BlockName.LIST),
     BlockName.TABLE: (many("p", ItemKind.PERSON, 25), BlockName.LIST),
     # layers reshapes itself past 10 costs (largest nine and Other) rather than swapping
@@ -178,10 +179,10 @@ def test_data_past_the_limit_gets_a_fallback_that_ends_at_list_or_notes(name: Bl
         assert limit_problem(name, items) is not None or needs_reshape(name, items)
 
 
-def test_race_falls_through_trend_to_list() -> None:
-    assert resolve_block(BlockName.RACE, [SpaceItem("m", ItemKind.MEASURE, target=True)]) is (
-        BlockName.LIST
-    )
+def test_race_falls_to_trend_even_before_the_first_result() -> None:
+    not_timed = SpaceItem("m", ItemKind.MEASURE, target=True)
+    assert resolve_block(BlockName.RACE, [not_timed]) is BlockName.TREND
+    assert resolve_block(BlockName.TREND, [SpaceItem("m", ItemKind.MEASURE)]) is BlockName.TREND
     # a timed distance with no target is not a race either
     no_target = SpaceItem("m", ItemKind.MEASURE, timed_distance=True)
     assert resolve_block(BlockName.RACE, [no_target, RESULT]) is BlockName.TREND

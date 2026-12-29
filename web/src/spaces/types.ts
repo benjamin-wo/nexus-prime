@@ -28,7 +28,7 @@ export const BLOCK_STATUSES = ["trial", "live", "retired"] as const;
 export type BlockStatus = (typeof BLOCK_STATUSES)[number];
 
 /** A fact about the data a block cannot be drawn without; unmet, its fallback is used. */
-export type Need = "timed_distance_target" | "measure_with_results" | "counting_target" | "dated_task";
+export type Need = "timed_distance_target" | "counting_target" | "dated_task";
 
 /** What happens past a limit: another block takes over, the block draws a reduced form itself, or
  * (list and notes) it shows the first few and a "See all" control. */
@@ -82,7 +82,7 @@ export const BLOCKS = {
     question: "Am I improving?",
     kinds: ["measure", "result"],
     reference: "one_measure",
-    limits: { ...NONE, beyond: "fall_back", needs: ["measure_with_results"] },
+    limits: { ...NONE, beyond: "fall_back" },
     fallback: "list",
     status: "trial",
   },

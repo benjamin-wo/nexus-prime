@@ -87,7 +87,6 @@ class Need(StrEnum):
     """A fact about the data a block cannot be drawn without. Unmet, the fallback is used."""
 
     TIMED_DISTANCE_TARGET = "timed_distance_target"  # a timed-distance measure with a target
-    MEASURE_WITH_RESULTS = "measure_with_results"  # a measure and at least one result
     COUNTING_TARGET = "counting_target"  # a measure that counts up to a target
     DATED_TASK = "dated_task"  # a task that has a date
 
@@ -110,7 +109,6 @@ class Beyond(StrEnum):
 _NEED_TEXT: Mapping[Need, str] = MappingProxyType(
     {
         Need.TIMED_DISTANCE_TARGET: "a measure that is a time over a distance and has a target",
-        Need.MEASURE_WITH_RESULTS: "a measure with at least one result",
         Need.COUNTING_TARGET: "a measure that counts up to a target",
         Need.DATED_TASK: "a task with a date",
     }
@@ -177,16 +175,17 @@ _SPECS = (
             "Answers 'am I improving?' for a measure that is recorded again and again. Plots "
             "the results over time as a line, draws the target as a reference line when there "
             "is one, and says which way the line has moved from the first result to the "
-            "latest, without judging it. With a single result it shows that one value against "
-            "the target. Takes one measure: put its id in items; its results come along on "
-            "their own, so never list results."
+            "latest, without judging it. It is right from day one: before the first result it "
+            "shows where the line will start. Takes one measure: put its id in items; its "
+            "results come along on their own, so never list results. Use it for anything the "
+            "user will measure repeatedly and wants to see change or hold steady."
         ),
         kinds=(ItemKind.MEASURE, ItemKind.RESULT),
         reference=Reference.ONE_MEASURE,
-        limits=Limits(beyond=Beyond.FALL_BACK, needs=(Need.MEASURE_WITH_RESULTS,)),
+        limits=Limits(beyond=Beyond.FALL_BACK),
         when_not_to_use=(
-            "No result has been recorded yet, or the number only counts up to a total: use "
-            "fill for a count. Do not use it to compare different measures on one line."
+            "The number only counts up to a total: use fill. Do not use it to compare "
+            "different measures on one line, or for things that are ticked off, not measured."
         ),
         fallback=BlockName.LIST,
     ),
@@ -212,17 +211,20 @@ _SPECS = (
         name=BlockName.TABLE,
         question="Who's in?",
         description=(
-            "Answers 'who is in?' for a group of people. Lists each person with their status "
-            "and a tally of the statuses above. Takes person items, up to 24; past that it "
-            "falls back to list. Leave items empty to show every person, now and later; that "
+            "Answers 'who is in?' when each person in a group says yes, no or maybe, or has "
+            "or hasn't done one thing. The only statuses are in, maybe, out and waiting; it "
+            "lists each person with theirs and a tally above. Takes person items, up to 24; past "
+            "that it falls back to list. Leave items empty to show every person, now and later; that "
             "is the normal choice. Name person ids only to show some of them."
         ),
         kinds=(ItemKind.PERSON,),
         reference=Reference.COLLECTION,
         limits=Limits(max_items=24, beyond=Beyond.FALL_BACK),
         when_not_to_use=(
-            "More than 24 people, or people who need no status: use list. Do not use it for "
-            "anything that is not a person."
+            "The page is about what people said, sent or offered, where they are placed, or "
+            "which stage each has reached: those are not yes or no, so use list or notes. Also "
+            "not for more than 24 people, for organisations, or for anything that is not a "
+            "person. A request that merely mentions people does not need it."
         ),
         fallback=BlockName.LIST,
     ),
@@ -261,8 +263,9 @@ _SPECS = (
         reference=Reference.COLLECTION,
         limits=Limits(max_items=12, beyond=Beyond.FALL_BACK, needs=(Need.DATED_TASK,)),
         when_not_to_use=(
-            "The tasks have no dates, or there are more than 12: use list. Do not use it for "
-            "things that are not tasks."
+            "The tasks have no dates, come round again and again (daily, weekly, every few "
+            "days), or there are more than 12: use list. Do not use it for things that are not "
+            "tasks."
         ),
         fallback=BlockName.LIST,
     ),
@@ -361,8 +364,6 @@ def _need_met(need: Need, items: Sequence[SpaceItem]) -> bool:
     match need:
         case Need.TIMED_DISTANCE_TARGET:
             return _has(items, ItemKind.MEASURE, timed_distance=True, target=True)
-        case Need.MEASURE_WITH_RESULTS:
-            return _has(items, ItemKind.MEASURE) and _has(items, ItemKind.RESULT)
         case Need.COUNTING_TARGET:
             return _has(items, ItemKind.MEASURE, counts_up=True, target=True)
         case Need.DATED_TASK:

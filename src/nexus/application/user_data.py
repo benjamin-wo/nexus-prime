@@ -77,6 +77,13 @@ AREAS: tuple[Area, ...] = (
           "trip_shares", "trip_changes", "trip_members", "trip_activity")),
     Area("voice.json", "How you asked Nexus to talk: tone, emoji, length, humour and your note.",
          ("voice_settings",)),
+    Area("spaces.json",
+         "Your spaces (title, look, goal date, budget, layout and whether archived) and what "
+         "is in each: measures and the results you recorded, tasks, people, planned costs, "
+         "and notes. A cost you linked to a transaction is exported as a link to it, and "
+         "its amount is in transactions.json. A space that tracks your body is health data: "
+         "its results and notes are part of your health information.",
+         ("spaces", "space_items")),
     Area("features.json",
          "Which preview features are switched on or off for you, who set each and when.",
          ("user_features",)),
