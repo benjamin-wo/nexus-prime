@@ -7,7 +7,8 @@ the turn, whether it belongs in one of their spaces (``agent.space_suggestions``
 
 - file: the change is made through the same use case as ``update_space_items`` and one line is
   added after the reply, "Added to Spring 5k: 24:10.", with Undo and Open space;
-- ask: one short question with a button for each of two spaces, and No;
+- ask: one short question. Two spaces could hold it: a button for each, the likelier first, and
+  No. One could, but it is not plain: "Add flowers, 30, to Sam's party?" with Yes and No;
 - offer: "Want a space for this?" with Yes and Not now; Yes gives the usual ``make_space``
   preview with Create, and nothing is made without Create;
 - silent: nothing is added.
@@ -139,6 +140,20 @@ def added(plan: Plan) -> str:
             return f"Noted in {title}: {plan.item} is {plan.status}."
         case _:
             return f"Added to {title}: {plan.summary()}."
+
+
+def asked(plan: Plan) -> str:
+    """The question for a message that one space could hold: what would be added, and where."""
+    title = plan.card.title
+    match plan.do:
+        case "tick":
+            return f"Mark {plan.item} as done in {title}?"
+        case "reply":
+            return f"Note that {plan.item} is {plan.status} in {title}?"
+        case "cost":
+            return f"Add {(plan.label or '').lower()}, {plan.value}, to {title}?"
+        case _:
+            return f"Add {plan.value} to {plan.item} in {title}?"
 
 
 def _rows(rows: list[list[tuple[str, str]]]) -> list[list[Button]]:
@@ -282,6 +297,12 @@ class Suggesting:
             case Asking(plans):
                 await cases.record_shown(self._uow(), actor, now=now)
                 key = self.shelf.hold(actor, Held(now, plans))
+                if len(plans) == 1:
+                    rows = [
+                        [Button("Yes", f"{PREFIX}p:{key}:0"), Button("No", f"{PREFIX}x:{key}")],
+                        [Button(NO_SUGGEST, f"{PREFIX}d:{key}")],
+                    ]
+                    return [Reply(asked(plans[0]), rows)]
                 first, second = plans
                 rows = [
                     [
@@ -370,7 +391,7 @@ class Suggesting:
         if action == "p" and extra.isdigit() and int(extra) < len(held.plans):
             plan = held.plans[int(extra)]
             reply = await self._apply(actor, plan, "", now, quiet_on_nothing=False)
-            return plan.card.title, [reply or Reply(LEFT)]
+            return ("Yes" if len(held.plans) == 1 else plan.card.title), [reply or Reply(LEFT)]
         return said, [Reply("I don't know that button.")]
 
     async def _preview(self, actor: UserId, held: Held, now: datetime) -> Reply:

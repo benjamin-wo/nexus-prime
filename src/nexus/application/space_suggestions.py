@@ -1,8 +1,9 @@
 """What the chat's suggestions know and remember (ADR 0009, plan Phase 4).
 
-Prime may suggest filing a message into a space, ask which of two it belongs to, or offer a new
-space for a real goal (``agent.space_suggestions`` decides; ``agent.space_suggest_service`` shows
-it). This module is the part that reads and writes the user's own data:
+Prime may suggest filing a message into a space, ask a short question when it is not clear it
+belongs there, or offer a new space for a real goal (``agent.space_suggestions`` decides;
+``agent.space_suggest_service`` shows it). This module is the part that reads and writes the
+user's own data:
 
 - ``cards``: the user's active spaces as a suggestion sees them (their items and results), the
   ones they said "Don't suggest this" to left out, a space that tracks the body left out without

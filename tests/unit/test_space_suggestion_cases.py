@@ -40,9 +40,9 @@ from nexus.evals.space_suggestion_cases import (
 # --- the cases themselves ---------------------------------------------------------------------
 
 
-def test_about_eighty_cases_and_ten_held_out() -> None:
-    assert 75 <= len(CASES) <= 90
-    assert len(HELD_OUT) == 10
+def test_about_a_hundred_cases_and_nineteen_held_out() -> None:
+    assert 95 <= len(CASES) <= 115
+    assert len(HELD_OUT) == 19
     assert all(c.held_out is False for c in CASES)
     assert all(c.id.startswith("held-") for c in HELD_OUT)
     assert len({c.id for c in ALL}) == len(ALL)
@@ -89,7 +89,8 @@ def test_every_case_names_spaces_and_items_its_world_has(case: SuggestionCase) -
         else:
             assert "cost" in cards[want.space].kinds
     if want.outcome == ASK:
-        assert {want.space, want.other} <= set(cards) and want.space != want.other
+        assert want.space in cards and want.space != want.other
+        assert not want.other or want.other in cards
     if want.outcome == OFFER:
         assert not case.suppressed or case.quiet or case.off
 
@@ -152,7 +153,8 @@ class Oracle:
         if want.outcome == FILE:
             return Filing(plan_of(case, want.space))
         if want.outcome == ASK:
-            return Asking((plan_of(case, want.space), plan_of(case, want.other)))
+            spaces = [t for t in (want.space, want.other) if t]
+            return Asking(tuple(plan_of(case, t) for t in spaces))
         return Offering("goal", subject_key("goal"), False)
 
 
@@ -231,3 +233,31 @@ def test_the_state_a_case_describes_is_what_the_code_reads() -> None:
     blocked = next(c for c in CASES if c.blocked)
     assert metrics.state_of(blocked).never_spaces
     assert TODAY.isoformat() == "2026-09-28"
+
+
+def test_the_rule_when_unsure_ask_has_its_cases() -> None:
+    asks = [c for c in CASES if c.want.outcome == ASK]
+    one = [c for c in asks if not c.want.other]
+    two = [c for c in asks if c.want.other]
+    assert len(one) >= 6 and len(two) >= 8
+    assert sum(c.id.startswith(("ask-one-", "ask-two-")) for c in CASES) >= 10
+    near = [c for c in CASES if c.id.startswith("near-")]
+    assert len(near) >= 8 and all(c.want.outcome == SILENT for c in near)
+    held = [c for c in HELD_OUT if c.id.startswith("held-u-")]
+    assert len(held) >= 8
+    assert {c.want.outcome for c in held} == {FILE, ASK, SILENT}
+    assert BY_ID["ask-flowers"].want.other == "Office offsite"
+
+
+async def test_a_question_about_one_space_is_graded_on_that_space_alone() -> None:
+    case = BY_ID["ask-one-flowers"]
+    cases = [case]
+    runs = await metrics.run_rounds(cases, Oracle(cases), repeat=1, concurrency=1)
+    assert runs[0].passed and runs[0].spaces == ("Sam's party",)
+
+    class Both(Oracle):
+        async def decide(self, message: str, *args: Any, **kwargs: Any) -> Decision:
+            return Asking((plan_of(case, "Sam's party"), plan_of(case, "Read 24 books")))
+
+    runs = await metrics.run_rounds(cases, Both(cases), repeat=1, concurrency=1)
+    assert not runs[0].passed and "asked about" in " ".join(runs[0].reasons)

@@ -14,7 +14,7 @@ export type SpaceSuggestions = { enabled: boolean; blocked: number; shown: boole
 export const SUGGESTIONS_KEY = ["space-suggestions"];
 const PATH = "/spaces/suggestions";
 
-/** Prime may offer to file what you say in one of your spaces, ask which of two, or offer a new one. This is where
+/** Prime may offer to file what you say in one of your spaces, ask a quick question when it is not clear, or offer a new one. This is where
  * to turn that off, and where to forget what you said no to. */
 export function SpaceSuggestionsSection() {
   const client = useQueryClient();
@@ -57,7 +57,7 @@ export function SpaceSuggestionsSection() {
             <span>Suggest spaces in chat</span>
           </label>
           <p id="space-suggestions-hint" className="caption">
-            When you tell me something a space of yours tracks, I may add it, with an Undo, or ask which of two spaces it is for. When you
+            When you tell me something a space of yours tracks, I may add it, with an Undo, or ask a quick question when I am not sure it belongs there or which of two spaces it is for. When you
             say you want to work on something no space holds, I may offer to make one. At most two a day, never from a photo or a
             forwarded message, and off means I don&apos;t even look.
           </p>

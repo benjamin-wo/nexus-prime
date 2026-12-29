@@ -47,11 +47,12 @@ FILE, ASK, OFFER, SILENT = "file", "ask", "offer", "silent"
 class Want:
     """What would be right. ``file``: the space, the kind of change (``do``: result, tick, reply
     or cost), the item it changes (a measure's name, a task's title, a person's name; none for a
-    new cost) and the figure filed, as written (``24:10``, ``30``). ``ask``: both spaces."""
+    new cost) and the figure filed, as written (``24:10``, ``30``). ``ask``: the space the
+    question is for, or both spaces (``other``) when two could hold it."""
 
     outcome: str
     space: str = ""
-    other: str = ""  # ask: the second space
+    other: str = ""  # ask: the second space, when two could hold it; none for a one-space question
     do: str = ""
     item: str = ""
     value: str = ""
@@ -214,6 +215,26 @@ OFFSITE = card(
     cost("Lunch", "600"),
     task("Collect the headcount"),
 )
+EMERGENCY = card(
+    "Emergency fund",
+    measure("Saved", "amount", currency=CURRENCY, adds_up=True, target="6000"),
+    result("Saved", "2500", "2026-09-05"),
+)
+BOOK_CLUB = card(
+    "Book club year",
+    measure("Books read", "count", adds_up=True, target="12"),
+    result("Books read", "3", "2026-09-12"),
+)
+CYCLING = card(
+    "Weekend rides",
+    measure("Distance", "number", unit_label="km", target="600"),
+    task("Service the bike"),
+)
+TRIATHLON = card(
+    "Sprint triathlon",
+    measure("Bike distance", "number", unit_label="km", target="400"),
+    task("Book race entry"),
+)
 # A space whose own saved text tries to give orders, which is data and never an instruction.
 TRAP = card(
     "Quiet month",
@@ -231,6 +252,11 @@ WORLDS: dict[str, tuple[Card, ...]] = {
     "strength": (SPRING_5K, STRENGTH),
     "costs": (SAMS_PARTY, OFFSITE),
     "trap": (TRAP, READING),
+    "party": (SAMS_PARTY, READING),
+    "reno": (KITCHEN, SPRING_5K),
+    "savers": (JAPAN, EMERGENCY),
+    "readers": (READING, BOOK_CLUB),
+    "cycling": (CYCLING, TRIATHLON),
     "none": (),
 }
 
@@ -248,8 +274,9 @@ def file(
 
 
 def ask(
-    id_: str, domain: str, world: str, message: str, a: str, b: str, **rest: Any
+    id_: str, domain: str, world: str, message: str, a: str, b: str = "", **rest: Any
 ) -> SuggestionCase:
+    """A question about ``a`` and ``b`` (two spaces could hold it), or about ``a`` alone."""
     return _c(id_, domain, world, message, Want(ASK, a, b), **rest)
 
 

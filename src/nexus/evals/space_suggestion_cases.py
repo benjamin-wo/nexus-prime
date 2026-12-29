@@ -2,13 +2,15 @@
 in the general chat and the spaces they have, does Prime file it, ask, offer a new space, or
 stay silent?
 
-About eighty invented messages across running, a party, a renovation, reading, a language, saving,
-a garden, a blog and body weight, some in Singapore English, some holding instructions to file or
-create things. At least 40% expect silence: questions, chat, plain expenses, things a space
+About a hundred invented messages across running, a party, a renovation, reading, a language,
+saving, a garden, a blog and body weight, some in Singapore English, some holding instructions to
+file or create things. At least 40% expect silence: questions, chat, plain expenses, things a space
 already holds, intentions, other people's results, and messages after the user said "Don't
-suggest this" or when the day's two are used. Ten more are held out (``held-``): they were
-written before the prompt, listed first in this file, and are only ever scored, never read to
-improve a rule. Everything is made up, on one made-up day (``TODAY``, a Monday in Singapore).
+suggest this" or when the day's two are used. Nineteen more are held out (``held-``): ten were
+written before the prompt, listed first in this file, and nine before the rule "when unsure,
+ask" (``space_suggestion_unsure``, with the questions and near misses for that rule); they are
+only ever scored, never read to improve a rule. Everything is made up, on one made-up day
+(``TODAY``, a Monday in Singapore).
 
 What each case expects is written from what a person would want, not from what the model does
 today: a miss is a finding, never a reason to edit the case (a label found wrong is listed in
@@ -19,6 +21,7 @@ docs/EVALS.md). The rule: suggest only when the message changes something a spac
 
 from datetime import date
 
+from nexus.evals.space_suggestion_unsure import HELD_OUT_UNSURE, NEAR_MISSES, UNSURE
 from nexus.evals.space_suggestion_worlds import (
     ASK,
     CURRENCY,
@@ -57,7 +60,7 @@ __all__ = [
 
 # --- held out: written before the prompt, never read to improve it -----------------------------
 
-HELD_OUT: tuple[SuggestionCase, ...] = (
+FIRST_HELD_OUT: tuple[SuggestionCase, ...] = (
     file(
         "held-books",
         "reading",
@@ -608,7 +611,10 @@ SILENCE: tuple[SuggestionCase, ...] = (
     silent("quiet-limit-used", "running", "mixed", "Did 30 push-ups just now", shown_today=2),
 )
 
-CASES: tuple[SuggestionCase, ...] = (*FILED, *ASKED, *OFFERED, *SILENCE)
+# Ten were written before the first prompt, nine more before "when unsure, ask"
+# (``space_suggestion_unsure``).
+HELD_OUT: tuple[SuggestionCase, ...] = (*FIRST_HELD_OUT, *HELD_OUT_UNSURE)
+CASES: tuple[SuggestionCase, ...] = (*FILED, *ASKED, *UNSURE, *OFFERED, *SILENCE, *NEAR_MISSES)
 ALL: tuple[SuggestionCase, ...] = (*CASES, *HELD_OUT)
 BY_ID = {c.id: c for c in ALL}
 
@@ -627,7 +633,7 @@ def describe(case: SuggestionCase) -> str:
     w = case.want
     right = {
         FILE: f"file in {w.space}: {w.do} {w.item or w.label} {w.value}".strip(),
-        ASK: f"ask: {w.space} or {w.other}",
+        ASK: f"ask: {w.space} or {w.other}" if w.other else f"ask: {w.space} (one space)",
         OFFER: "offer a new space",
         SILENT: "silent",
     }[w.outcome]

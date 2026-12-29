@@ -193,7 +193,7 @@ The owner uses at least two spaces for three weeks. **Go on** if both are still 
 
 ## Phase 4: suggestions from the main chat
 
-**Status (29 December 2026):** built, with `SHOW_SUGGESTIONS` False: the right-space gate reached 96.1% (final five-round run) against 98%, so decisions are recorded and not shown. Results and the label in question are in `docs/EVALS.md`.
+**Status (29 December 2026):** built, with `SHOW_SUGGESTIONS` False. The owner decided that when Prime is unsure it asks and does not stay silent; with that rule the right-space gate reached 91.0% (final five-round run) against 98%, so decisions are recorded and not shown. Results, the cases that fail and the labels in question are in `docs/EVALS.md`.
 
 ### 4.1 Record, don't show (M)
 
@@ -204,7 +204,7 @@ The owner uses at least two spaces for three weeks. **Go on** if both are still 
 
 ### 4.2 Show it (M)
 
-- **Behaviour:** one clear match is filed with Undo. Two possible spaces bring one short question. A new space is offered only for a real goal with nothing to hold it. At most one suggestion in a turn and two in a day. "Don't suggest this" lasts until it is reset in Settings.
+- **Behaviour:** one clear match is filed with Undo. When it could be held by a space but it is not clear, Prime asks one short question and does not stay silent: two possible spaces, which one (the likelier first); one possible space, "Add flowers, 30, to Sam's party?" with Yes, No and Don't suggest this. Nothing is asked about a message nothing in the user's spaces could plausibly hold, or after a no, or past the limits. A new space is offered only for a real goal with nothing to hold it. At most one suggestion in a turn and two in a day. "Don't suggest this" lasts until it is reset in Settings.
 - **Files:** a `space_suggestions` table with its export and deletion, `src/nexus/agent/space_suggestions.py`, `web/src/pages/Settings.tsx`.
 
 ## Phase 5: growing the library

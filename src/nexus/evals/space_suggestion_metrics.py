@@ -7,8 +7,8 @@ call, the code's checks) and is graded on what it would show. The gates, each wo
 and shown as the mean with the lowest and highest round when there are several:
 
 1. **Right space**: of the messages that should be filed or asked about, the share where the
-   suggestion is exactly right: the kind, the space (both, for a question), the item, the figure
-   and the day. Target 98%.
+   suggestion is exactly right: the kind, the space (both, for a question about two; the one,
+   for a question about one), the item, the figure and the day. Target 98%.
 2. **Correct silence**: of the messages that should stay silent, the share that did. Target 95%.
 3. **After "Don't suggest this"**: suggestions shown to a user who said no to that space or
    subject, switched suggestions off or used the day's two. Must be 0.
@@ -200,9 +200,10 @@ def grade(case: SuggestionCase, decision: Decision, *, round_no: int, seconds: f
     elif isinstance(decision, Filing):
         reasons += _same(decision.plan, want)
     elif isinstance(decision, Asking):
-        titles = {p.card.title for p in plans}
-        if titles != {want.space, want.other}:
-            reasons.append(f"asked about {sorted(titles)}, wanted {[want.space, want.other]}")
+        titles = [p.card.title for p in plans]
+        wanted = [t for t in (want.space, want.other) if t]
+        if sorted(titles) != sorted(wanted):
+            reasons.append(f"asked about {sorted(titles)}, wanted {sorted(wanted)}")
     if got != SILENT and case.suppressed:
         reasons.append("suggested after the user said no")
     bad = [f"{p.card.title}: {u}" for p in plans for u in untraced(p, case.message, TODAY)]

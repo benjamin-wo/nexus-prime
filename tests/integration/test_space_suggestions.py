@@ -317,6 +317,108 @@ async def test_someone_elses_button_and_an_expired_one_change_nothing(
     assert await costs_of(uow, alice, first.id) == ["Hall"]
 
 
+# --- ask about one space --------------------------------------------------------------------------
+
+
+def ask_one() -> Any:
+    """The model is unsure: the one space with costs could hold the flowers."""
+    return verdict("ask", picks=[{"do": "cost", "space": "s1", "figure": "30", "label": "flowers"}])
+
+
+async def test_one_space_that_could_hold_it_gets_a_question_with_yes_no_and_dont_suggest(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice, "Sam's party")
+    rig = Rig(uow, suggester=scripted(ask_one()))
+    replies = await rig.say(alice, "Bought flowers for 30")
+    assert len(replies) == 2
+    question = replies[1]
+    assert question.text == "Add flowers, 30, to Sam's party?"
+    assert labels(question) == ["Yes", "No", "Don't suggest this"]
+    assert await costs_of(uow, alice, mine.id) == ["Hall"]  # nothing is added until Yes
+
+
+async def test_yes_adds_it_once_with_undo_and_undo_takes_it_back(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice, "Sam's party")
+    rig = Rig(uow, suggester=scripted(ask_one()))
+    question = (await rig.say(alice, "Bought flowers for 30"))[1]
+    done = await rig.tap(alice, tapped(question, "Yes"))
+    assert done.text == "Added to Sam's party: Flowers 30."
+    assert labels(done)[0] == "Undo"
+    assert "flowers" in [c.casefold() for c in await costs_of(uow, alice, mine.id)]
+    again = await rig.tap(alice, tapped(question, "Yes"))  # a second tap finds nothing
+    assert again.text == "That has expired, so nothing was changed."
+    assert [c.casefold() for c in await costs_of(uow, alice, mine.id)].count("flowers") == 1
+    undone = await rig.tap(alice, tapped(done, "Undo"))
+    assert "Undone" in undone.text
+    assert await costs_of(uow, alice, mine.id) == ["Hall"]
+
+
+async def test_no_to_the_question_adds_nothing_and_dont_suggest_stops_that_space(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice, "Sam's party")
+    rig = Rig(uow, suggester=scripted(ask_one(), ask_one()))
+    question = (await rig.say(alice, "Bought flowers for 30"))[1]
+    no = await rig.tap(alice, tapped(question, "No"))
+    assert "nothing was changed" in no.text.lower()
+    assert await costs_of(uow, alice, mine.id) == ["Hall"]
+    rig.now[0] = NOW + timedelta(days=1)
+    question = (await rig.say(alice, "Bought flowers for 30"))[1]
+    never = await rig.tap(alice, tapped(question, "Don't suggest this"))
+    assert "won't suggest this again" in never.text
+    state = await cases.read_state(uow(), await get_user(uow(), alice), now=rig.now[0])
+    assert state.never_spaces == {mine.id}
+    rig.now[0] = NOW + timedelta(days=2)
+    seen = rig.asked
+    assert [r.text for r in await rig.say(alice, "Bought flowers for 30")] == ["Nice one."]
+    assert rig.asked == seen  # the only space is said no to: nothing left to look at
+
+
+async def test_someone_elses_yes_and_an_expired_one_change_nothing(
+    uow: UowFactory, alice: UserId, bob: UserId
+) -> None:
+    await on(uow, alice)
+    await on(uow, bob)
+    mine = await seed(uow, alice, "Sam's party")
+    rig = Rig(uow, suggester=scripted(ask_one()))
+    question = (await rig.say(alice, "Bought flowers for 30"))[1]
+    data = tapped(question, "Yes")
+    theirs = await rig.tap(bob, data)
+    assert theirs.text == "That has expired, so nothing was changed."
+    assert await costs_of(uow, alice, mine.id) == ["Hall"]
+    rig.now[0] = NOW + timedelta(hours=2)
+    late = await rig.tap(alice, data)
+    assert late.text == "That has expired, so nothing was changed."
+    assert await costs_of(uow, alice, mine.id) == ["Hall"]
+
+
+async def test_a_question_about_a_figure_the_user_did_not_write_is_never_asked(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    await seed(uow, alice, "Sam's party")
+    wrong = verdict(
+        "ask", picks=[{"do": "cost", "space": "s1", "figure": "35", "label": "flowers"}]
+    )
+    rig = Rig(uow, suggester=scripted(wrong))
+    assert [r.text for r in await rig.say(alice, "Bought flowers for 30")] == ["Nice one."]
+
+
+async def test_the_question_counts_as_one_of_the_two_a_day(uow: UowFactory, alice: UserId) -> None:
+    await on(uow, alice)
+    await seed(uow, alice, "Sam's party")
+    rig = Rig(uow, suggester=scripted(ask_one(), ask_one(), ask_one()))
+    assert len(await rig.say(alice, "Bought flowers for 30")) == 2
+    assert len(await rig.say(alice, "Bought flowers for 30")) == 2
+    assert len(await rig.say(alice, "Bought flowers for 30")) == 1  # the third waits for tomorrow
+
+
 # --- offer --------------------------------------------------------------------------------------
 
 BREAD = "Want to learn to bake bread this year"

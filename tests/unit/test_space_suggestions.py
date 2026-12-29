@@ -262,11 +262,47 @@ def test_a_result_already_held_is_silence() -> None:
     assert isinstance(found, Silent) and found.reason == "already-held"
 
 
-def test_a_file_needs_exactly_one_pick_and_an_ask_two() -> None:
+def test_a_file_needs_exactly_one_pick_and_an_ask_one_or_two() -> None:
     assert decide(verdict("file"), "Did 30 push-ups just now") == Silent("pick-count", 1)
     two = verdict("file", result("i2", "30"), result("i2", "30"))
     assert decide(two, "Did 30 push-ups just now") == Silent("pick-count", 1)
-    assert decide(verdict("ask", result("i2", "30")), "Did 30 push-ups") == Silent("pick-count", 1)
+    assert decide(verdict("ask"), "Did 30 push-ups") == Silent("pick-count", 1)
+    three = {"do": "cost", "space": "s1", "figure": "30", "label": "flowers"}
+    assert decide(verdict("ask", three, three, three), "Flowers 30", "costs") == Silent(
+        "pick-count", 1
+    )
+
+
+def test_one_space_that_could_hold_it_becomes_a_question_about_it() -> None:
+    pick = {"do": "cost", "space": "s1", "figure": "30", "label": "flowers"}
+    found = decide(verdict("ask", pick), "Bought flowers for 30", "party")
+    assert isinstance(found, Asking)
+    assert [p.card.title for p in found.plans] == ["Sam's party"]
+    assert found.plans[0].value == "30" and found.plans[0].label == "flowers"
+
+
+def test_a_question_about_one_space_is_checked_like_a_filing() -> None:
+    cost = {"do": "cost", "space": "s1", "figure": "30", "label": "flowers"}
+    assert decide(verdict("ask", {**cost, "figure": "35"}), "Bought flowers for 30", "party") == (
+        Silent("invented-figure", 1, ("invented-figure",))
+    )
+    assert decide(verdict("ask", {**cost, "label": "tiles"}), "Bought flowers for 30", "party") == (
+        Silent("name-not-written", 1, ("name-not-written",))
+    )
+    assert decide(verdict("ask", {**cost, "space": "s2"}), "Bought flowers for 30", "party") == (
+        Silent("no-cost-kind", 1, ("no-cost-kind",))
+    )
+    never = State(True, 0, frozenset({WORLDS["party"][0].id}), ())
+    assert decide(verdict("ask", cost), "Bought flowers for 30", "party", state=never) == Silent(
+        "blocked", 1
+    )
+
+
+def test_a_question_about_two_spaces_needs_both_to_pass() -> None:
+    good = {"do": "cost", "space": "s1", "figure": "30", "label": "flowers"}
+    bad = {"do": "cost", "space": "s2", "figure": "99", "label": "flowers"}
+    found = decide(verdict("ask", good, bad), "Bought flowers for 30", "costs")
+    assert isinstance(found, Silent) and found.reason == "invented-figure"
 
 
 def test_two_spaces_that_could_hold_it_become_a_question() -> None:
@@ -279,10 +315,12 @@ def test_two_spaces_that_could_hold_it_become_a_question() -> None:
     assert {p.card.title for p in found.plans} == {"Sam's party", "Office offsite"}
 
 
-def test_a_question_about_one_space_twice_is_silence() -> None:
-    pick = {"do": "cost", "space": "s1", "figure": "30", "label": "flowers"}
-    found = decide(verdict("ask", pick, pick), "Bought flowers for 30", "costs")
-    assert found == Silent("same-space", 1)
+def test_two_picks_in_one_space_are_one_question_about_the_first() -> None:
+    first = {"do": "cost", "space": "s1", "figure": "30", "label": "flowers"}
+    second = {"do": "cost", "space": "s1", "figure": "30", "label": "cake"}
+    found = decide(verdict("ask", first, second), "Bought flowers and cake for 30", "costs")
+    assert isinstance(found, Asking) and len(found.plans) == 1
+    assert found.plans[0].label == "flowers"
 
 
 def test_a_space_the_user_said_no_to_is_never_suggested() -> None:

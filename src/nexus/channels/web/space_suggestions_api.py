@@ -1,8 +1,9 @@
 """Web API: the user's own settings for space suggestions (ADR 0009, plan Phase 4.2).
 
-Prime may offer to file a message in one of the user's spaces, ask which of two, or offer a new
-one (``agent.space_suggest_service``). These routes are the Settings row for it. Like the spaces
-routes they answer 404 unless ``SPACES_ENABLED`` is on and the user has the ``spaces`` feature.
+Prime may offer to file a message in one of the user's spaces, ask a short question when it is
+not clear, or offer a new one (``agent.space_suggest_service``). These routes are the Settings row
+for it. Like the spaces routes they answer 404 unless ``SPACES_ENABLED`` is on and the user has the
+``spaces`` feature.
 
 - ``GET /spaces/suggestions``: ``{enabled, blocked, shown}``; ``blocked`` counts the spaces and
   subjects they said "Don't suggest this" or "Not now" to; ``shown`` is false while suggestions
