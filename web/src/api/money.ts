@@ -180,6 +180,9 @@ export type Me = {
   demo?: Demo | null;
   /** The Stage (ADR 0007) is switched on for this person: the way in is drawn only when true. Missing is false. */
   stage_enabled?: boolean;
+  /** Spaces (ADR 0009) are on for this person: the global switch and their own. Library's "Your spaces" and the
+   * space page are drawn only when true; missing is false. */
+  spaces_enabled?: boolean;
   /** `show_invest`, `show_travel` and `show_health`: whether Invest, Travel and Health are in the menu. Null is not decided
    * (hidden; chat turns it on the first time it is used), false is switched off. */
   preferences?: { track_cards: boolean; show_invest?: boolean | null; show_travel?: boolean | null; show_health?: boolean | null };

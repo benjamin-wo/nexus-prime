@@ -28,8 +28,8 @@ from nexus.agent.receipts import (
     ReceiptTextReader,
     TextReceiptReader,
 )
-from nexus.agent.service import AgentService
 from nexus.agent.skills import SkillLibrary
+from nexus.agent.space_suggest_service import SuggestingService, suggesting_for
 from nexus.agent.statement_reader import LlmStatementReader
 from nexus.agent.tools import build_tools
 from nexus.agent.trip_reader import LlmTripReader, TripReader
@@ -106,6 +106,7 @@ from nexus.infra.llm.factory import (
     build_screenshot_reader,
     build_travel_sorter,
     build_web_writer,
+    model_id,
     openrouter_routing,
 )
 from nexus.infra.logs import configure_logging
@@ -409,8 +410,8 @@ async def _telegram_runtime(
     def uow() -> SqlUnitOfWork:
         return SqlUnitOfWork(engine)
 
-    skills = SkillLibrary.load()
-    tools = build_tools(skills.body)
+    skills = SkillLibrary.load(on=("spaces",) if settings.spaces_enabled else ())
+    tools = build_tools(skills.body, models.primary if settings.spaces_enabled else None)
     skills.validate_tools(set(tools))
     clock = overrides.clock or utcnow
     checkpointer: BaseCheckpointSaver[Any]
@@ -488,7 +489,7 @@ async def _telegram_runtime(
         uow=uow,
         clock=clock,
         devices=DeviceSignin(clock),
-        service=AgentService(
+        service=SuggestingService(
             graph,
             uow,
             receipts,
@@ -500,7 +501,7 @@ async def _telegram_runtime(
             holdings=holdings,
             trips=trip_reader,
             looker=looker,
-            primary_model=_model_id(models.primary),
+            primary_model=model_id(models.primary),
             condense=agent_graph.condense,
             speech=speech,
             receipt_text=receipt_text,
@@ -508,6 +509,7 @@ async def _telegram_runtime(
             meals=meals,
             origin=settings.public_origin,
             views=settings.views_enabled,
+            suggesting=suggesting_for(settings, models.primary, uow, clock),
         ),
         client=client,
     )
@@ -740,11 +742,6 @@ async def _set_menu_button(client: TelegramClient, origin: str) -> None:
         await client.set_menu_button(telegram_webhook.APP_LABEL, f"{origin}/app")
     except Exception:
         log.warning("could not set the Telegram menu button", exc_info=True)
-
-
-def _model_id(model: BaseChatModel) -> str | None:
-    found = getattr(model, "model_name", None) or getattr(model, "model", None)
-    return str(found) if found else None
 
 
 async def _ops_store(

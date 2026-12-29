@@ -34,6 +34,11 @@ REFUSED = "Error: Only Alex can change money or the trip's details on a shared t
 NOODLES = fake_place("fakePlaceNoodle01", "Hanok Noodle Bar")
 
 
+def without_ids(text: str) -> str:
+    """The text less its random ids, any of which may happen to hold a price's digits."""
+    return re.sub(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", "", text)
+
+
 @dataclass
 class Japan:
     """Alex's Tokyo trip with a budget, set-aside and costs on it, shared with Sam.
@@ -123,7 +128,7 @@ async def test_a_member_finds_the_shared_trip_with_no_money_in_it(japan: Japan) 
         "3000", "3,000", "100 SGD", "48000", "48,000", "6000", "6,000", "Spent", "budget",
         "Booked:", "owed",
     ):  # fmt: skip
-        assert money not in listed + status, money
+        assert money not in without_ids(listed + status), money
     # The owner still gets all of it.
     own = await japan.use(japan.alex, "trip_status", {"trip": "japan"})
     assert "budget 3,000" in own and "Spent so far" in own and "Booked: " in own
@@ -332,7 +337,7 @@ async def test_a_member_adds_to_dos_and_cover_to_the_owners_trip_without_a_price
         "I left the price out: only Alex can add costs on a shared trip."
     )
     saved = await japan.use(japan.sam, "add_trip_cover", args)
-    assert "counts under Money" not in saved and "89" not in saved
+    assert "counts under Money" not in saved and "89" not in without_ids(saved)
     assert saved.endswith("I left the price out: only Alex can add costs on a shared trip.")
     async with japan.uow() as tx:
         [cover] = await tx.trips.list_covers(japan.alex.id, japan.trip.id)
@@ -346,7 +351,7 @@ async def test_a_member_adds_to_dos_and_cover_to_the_owners_trip_without_a_price
     status = await japan.use(japan.sam, "trip_status", {"trip": "japan"})
     assert "To do: Get yen (due Tue 08 Dec)." in status
     assert "Cover and documents: Harbour Cover (insurance, ref TX-4471" in status
-    assert "89" not in status
+    assert "89" not in without_ids(status)
     # Someone with no part in the trip finds no trip.
     for tool, other in (
         ("add_trip_todo", {"trip": "Tokyo", "text": "Mine now"}),

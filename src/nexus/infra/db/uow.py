@@ -20,6 +20,9 @@ from nexus.infra.db.notification_repository import SqlNotificationRepository
 from nexus.infra.db.planning_repository import SqlJobQueue, SqlPlanningRepository
 from nexus.infra.db.rate_repository import SqlRateRepository
 from nexus.infra.db.runs_repository import SqlRunRepository
+from nexus.infra.db.space_change_repository import SqlSpaceChangeRepository
+from nexus.infra.db.space_repository import SqlSpaceRepository
+from nexus.infra.db.space_suggestion_repository import SqlSpaceSuggestionRepository
 from nexus.infra.db.statement_repository import SqlStatementRepository
 from nexus.infra.db.trip_repository import SqlTripRepository
 from nexus.infra.db.user_data import SqlUserData
@@ -54,6 +57,9 @@ class SqlUnitOfWork:
         self._user_data: SqlUserData | None = None
         self._features: SqlFeatureRepository | None = None
         self._card_spend: SqlCardSpendRepository | None = None
+        self._spaces: SqlSpaceRepository | None = None
+        self._space_changes: SqlSpaceChangeRepository | None = None
+        self._space_suggestions: SqlSpaceSuggestionRepository | None = None
 
     @property
     def ledger(self) -> SqlLedgerRepository:
@@ -169,6 +175,24 @@ class SqlUnitOfWork:
             raise RuntimeError("unit of work is not active")
         return self._card_spend
 
+    @property
+    def spaces(self) -> SqlSpaceRepository:
+        if self._spaces is None:
+            raise RuntimeError("unit of work is not active")
+        return self._spaces
+
+    @property
+    def space_changes(self) -> SqlSpaceChangeRepository:
+        if self._space_changes is None:
+            raise RuntimeError("unit of work is not active")
+        return self._space_changes
+
+    @property
+    def space_suggestions(self) -> SqlSpaceSuggestionRepository:
+        if self._space_suggestions is None:
+            raise RuntimeError("unit of work is not active")
+        return self._space_suggestions
+
     async def __aenter__(self) -> Self:
         if self._used:
             raise RuntimeError("a unit of work can only be used once")
@@ -199,6 +223,9 @@ class SqlUnitOfWork:
         self._user_data = SqlUserData(self._connection)
         self._features = SqlFeatureRepository(self._connection)
         self._card_spend = SqlCardSpendRepository(self._connection)
+        self._spaces = SqlSpaceRepository(self._connection)
+        self._space_changes = SqlSpaceChangeRepository(self._connection)
+        self._space_suggestions = SqlSpaceSuggestionRepository(self._connection)
         return self
 
     async def _begin(self) -> None:

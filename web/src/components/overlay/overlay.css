@@ -42,6 +42,40 @@ html.overlay-open .main-viewport { overflow: hidden; }
   }
 }
 
+/* Over a space (ChatDrawer's .drawer-over-page, set only while the open page is a space): the sheet takes about 60%
+   of the screen and the page shows above it, dimmed only a little, so a change can be seen happening (and the page
+   scrolls to it: spaceChat.ts). One class more than the rule above, so it wins. */
+@media (max-width: 480px) {
+  .overlay-panel.drawer.drawer-over-page.overlay-panel-side {
+    top: auto; height: 60vh; height: 60dvh;
+  }
+  /* The chat focuses its field as it opens, so on a phone the keyboard is usually up: then the sheet takes 60% of
+     what the keyboard leaves (and not less than 280px), sitting on the keyboard, with the page above it. */
+  html.keyboard .overlay-panel.drawer.drawer-over-page.overlay-panel-side {
+    --sheet-h: max(calc(var(--vv-height, 100dvh) * 0.6), min(calc(var(--vv-height, 100dvh) - 24px), 280px));
+    height: var(--sheet-h); top: calc(var(--vv-top, 0px) + var(--vv-height, 100dvh) - var(--sheet-h));
+  }
+  html:has(.overlay-panel.drawer-over-page)::before { background: color-mix(in srgb, var(--overlay) 30%, transparent); }
+}
+/* Over a space the starters are three short chips that wrap, not a row that scrolls: all are seen at once. */
+.drawer form .chat-suggest.chat-suggest-wrap { flex-wrap: wrap; overflow-x: visible; }
+
+/* The block a reply changed is scrolled to the top of what shows above the sheet. */
+[data-space-block] { scroll-margin-top: var(--space-4); }
+
+/* What the chat is looking at: one quiet line above the message box, "In: This trip", with a way to turn it off
+   for this chat. It stays on one line (the text shortens with an ellipsis), so it never wraps into the box at 320px. */
+.chat-context { flex: 1 0 100%; display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 28px; color: var(--text-secondary); font-size: 0.8125rem; line-height: 1.2; }
+.chat-context-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The button is a 44px target that overlaps the row's padding, so the row itself stays 28px tall. */
+.chat-context-btn {
+  flex: none; display: inline-grid; place-items: center; min-width: 44px; height: 44px; margin: -8px calc(-1 * var(--space-3)) -8px 0; padding: 0 var(--space-3);
+  border: 0; border-radius: 12px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer;
+}
+.chat-context-btn:hover, .chat-context-btn:focus-visible { background: var(--bg-card-hover); color: var(--text-primary); }
+.chat-context-btn svg { width: 16px; height: 16px; }
+@media (hover: none) { .chat-context-btn:hover { background: transparent; color: inherit; } }
+
 /* Sheet pieces */
 .sheet-handle { flex: none; touch-action: none; }
 .sheet-head { flex: none; display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: var(--space-4) var(--space-4) var(--space-2) var(--space-5); }

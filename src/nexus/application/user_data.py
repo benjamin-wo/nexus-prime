@@ -77,6 +77,16 @@ AREAS: tuple[Area, ...] = (
           "trip_shares", "trip_changes", "trip_members", "trip_activity")),
     Area("voice.json", "How you asked Nexus to talk: tone, emoji, length, humour and your note.",
          ("voice_settings",)),
+    Area("spaces.json",
+         "Your spaces (title, look, goal date, budget, layout and whether archived) and what "
+         "is in each: measures and the results you recorded, tasks, people, planned costs, "
+         "and notes. A cost you linked to a transaction is exported as a link to it, and "
+         "its amount is in transactions.json. A space that tracks your body is health data: "
+         "its results and notes are part of your health information. Also what you told the "
+         "chat's suggestions: the spaces and subjects you said \"Don't suggest this\" or "
+         "\"Not now\" to, your on or off switch, and when a suggestion was shown (never a "
+         "message).",
+         ("spaces", "space_items", "space_suggestions")),
     Area("features.json",
          "Which preview features are switched on or off for you, who set each and when.",
          ("user_features",)),
@@ -104,6 +114,8 @@ NOT_EXPORTED: dict[str, str] = {
     "jobs": "queued background work: copies of data exported elsewhere, and short-lived",
     "transaction_sources": "internal keys that stop an imported item being imported twice",
     "budget_alerts": "internal markers that an alert was already sent",
+    "space_changes": "the request ids and Undo recipes of changes to your spaces: copies of "
+    "what is in spaces.json, kept 24 hours",
     "trip_reminders": "internal markers that a reminder was already sent",
     "serp_searches": "how many live fare and price searches you ran each day: a count for "
     "the daily limit, never what was searched for",

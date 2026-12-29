@@ -12,7 +12,7 @@ import logging
 import re
 import unicodedata
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -723,12 +723,18 @@ def blank_path(template: str) -> str:
     return re.sub(r"\{[^}]+\}", UNKNOWN, template)
 
 
-async def test_a_guest_gets_nothing_outside_the_trips_shared_with_them(scene: Scene) -> None:
+async def test_a_guest_gets_nothing_outside_the_trips_shared_with_them(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Every /api route, every verb. The routes a guest may use are the list above; any
     other is 403 with the guest message (404 for the hidden ops routes, 405 for a verb the
     path does not take), whether it reads or writes, with a good session and CSRF token."""
     guest = scene.guest_b
     app = scene.world.app
+    # With spaces off their routes are 404 for everyone; on, a guest must still be refused.
+    web = app.state.web
+    on = web.settings.model_copy(update={"spaces_enabled": True})
+    monkeypatch.setattr(app.state, "web", replace(web, settings=on))
     anon = scene.world.browser()
     # Signing out ends the session, so it is tried last.
     routes = sorted(api_routes(app, "/api"), key=lambda r: r.path == "/api/auth/logout")

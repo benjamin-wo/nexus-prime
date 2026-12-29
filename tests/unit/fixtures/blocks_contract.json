@@ -1,0 +1,1448 @@
+{
+  "looks": [
+    "track",
+    "party"
+  ],
+  "item_kinds": [
+    "measure",
+    "result",
+    "task",
+    "person",
+    "cost",
+    "note"
+  ],
+  "statuses": [
+    "trial",
+    "live",
+    "retired"
+  ],
+  "layout_limits": {
+    "max_blocks": 8,
+    "max_heading": 40,
+    "max_block_items": 200
+  },
+  "blocks": [
+    {
+      "name": "race",
+      "version": 1,
+      "question": "How far am I from my target?",
+      "description": "Answers 'how far am I from my target?' for one timed measure. Draws a marker moving along a course toward a finish line that stands for the target, with each recorded result marked along the way and the gap still to close written out. Takes a measure that is a time over a fixed distance and has a target. Put that one measure's id in items; its results come along on their own, so never list results. Use it when there is one time to beat and the user wants to see the distance left.",
+      "kinds": [
+        "measure",
+        "result"
+      ],
+      "reference": "one_measure",
+      "limits": {
+        "max_items": null,
+        "max_units": null,
+        "beyond": "fall_back",
+        "needs": [
+          "timed_distance_target"
+        ]
+      },
+      "when_not_to_use": "The measure has no target, or is not a time over a distance: use trend. Do not use it to compare several measures.",
+      "fallback": "trend",
+      "status": "trial"
+    },
+    {
+      "name": "trend",
+      "version": 1,
+      "question": "Am I improving?",
+      "description": "Answers 'am I improving?' for a measure that is recorded again and again. Plots the results over time as a line, draws the target as a reference line when there is one, and says which way the line has moved from the first result to the latest, without judging it. It is right from day one: before the first result it shows where the line will start. Takes one measure: put its id in items; its results come along on their own, so never list results. Use it for anything the user will measure repeatedly and wants to see change or hold steady.",
+      "kinds": [
+        "measure",
+        "result"
+      ],
+      "reference": "one_measure",
+      "limits": {
+        "max_items": null,
+        "max_units": null,
+        "beyond": "fall_back",
+        "needs": []
+      },
+      "when_not_to_use": "The number only counts up to a total: use fill. Do not use it to compare different measures on one line, or for things that are ticked off, not measured.",
+      "fallback": "list",
+      "status": "trial"
+    },
+    {
+      "name": "fill",
+      "version": 1,
+      "question": "How many more to go?",
+      "description": "Answers 'how many more to go?' for a whole number that counts up to a target. Shows a row of marks that fill as the count grows, or a bar when the target is large, with how many are done and how many remain in words. Takes one measure that counts up and has a target: put its id in items.",
+      "kinds": [
+        "measure",
+        "result"
+      ],
+      "reference": "one_measure",
+      "limits": {
+        "max_items": null,
+        "max_units": 60,
+        "beyond": "reshape",
+        "needs": [
+          "counting_target"
+        ]
+      },
+      "when_not_to_use": "The measure has no target, goes down, or is a time over a distance: use trend or race. Do not use it for a target that is not a count.",
+      "fallback": "list",
+      "status": "trial"
+    },
+    {
+      "name": "table",
+      "version": 1,
+      "question": "Who's in?",
+      "description": "Answers 'who is in?' when each person in a group says yes, no or maybe, or has or hasn't done one thing. The only statuses are in, maybe, out and waiting; it lists each person with theirs and a tally above. Takes person items, up to 24; past that it falls back to list. Leave items empty to show every person, now and later; that is the normal choice. Name person ids only to show some of them.",
+      "kinds": [
+        "person"
+      ],
+      "reference": "collection",
+      "limits": {
+        "max_items": 24,
+        "max_units": null,
+        "beyond": "fall_back",
+        "needs": []
+      },
+      "when_not_to_use": "The page is about what people said, sent or offered, where they are placed, or which stage each has reached: those are not yes or no, so use list or notes. Also not for more than 24 people, for organisations, or for anything that is not a person. A request that merely mentions people does not need it.",
+      "fallback": "list",
+      "status": "trial"
+    },
+    {
+      "name": "layers",
+      "version": 1,
+      "question": "Where is the money going?",
+      "description": "Answers 'where is the money going?' for a set of costs. Stacks the costs as layers sized by their share of the total, largest first, and shows how much of the space's budget is left or over when the space has one, and draws without one. Takes cost items. With more than 10 costs it shows the largest nine and groups the rest as Other. Every amount arrives already worked out. Leave items empty to show every cost, now and later; that is the normal choice. Name cost ids only to show some of them.",
+      "kinds": [
+        "cost"
+      ],
+      "reference": "collection",
+      "limits": {
+        "max_items": 10,
+        "max_units": null,
+        "beyond": "reshape",
+        "needs": []
+      },
+      "when_not_to_use": "The user wants each purchase on its own line: use list. Do not use it for amounts that are not costs.",
+      "fallback": "list",
+      "status": "trial"
+    },
+    {
+      "name": "flags",
+      "version": 1,
+      "question": "What's next, and when?",
+      "description": "Answers 'what is next, and when?' for tasks with dates. Pins the tasks along a line in date order and marks each as done, due today, overdue or still ahead. Takes task items that have dates, up to 12; past that it falls back to list. Leave items empty to show every task, now and later; that is the normal choice. Name task ids only to show some of them.",
+      "kinds": [
+        "task"
+      ],
+      "reference": "collection",
+      "limits": {
+        "max_items": 12,
+        "max_units": null,
+        "beyond": "fall_back",
+        "needs": [
+          "dated_task"
+        ]
+      },
+      "when_not_to_use": "The tasks have no dates, come round again and again (daily, weekly, every few days), or there are more than 12: use list. Do not use it for things that are not tasks.",
+      "fallback": "list",
+      "status": "trial"
+    },
+    {
+      "name": "list",
+      "version": 1,
+      "question": "What is there, in full?",
+      "description": "Answers 'what is there?' when nothing more specific fits. One plain row per item, with a figure and a done mark where the item has them; shows the first few and a 'See all' control for the rest. Takes any kind of item and any number. The safe choice when no other block fits, and where blocks fall back to. Leave items empty to show everything, now and later; set kinds to show only some kinds (for example just tasks). Name item ids only to show some items; kinds and ids are not used together.",
+      "kinds": [
+        "measure",
+        "result",
+        "task",
+        "person",
+        "cost",
+        "note"
+      ],
+      "reference": "collection",
+      "limits": {
+        "max_items": null,
+        "max_units": null,
+        "beyond": "see_all",
+        "needs": []
+      },
+      "when_not_to_use": "A more specific block fits the question: prefer it, because it shows the shape of the data and a list does not.",
+      "fallback": null,
+      "status": "trial"
+    },
+    {
+      "name": "notes",
+      "version": 1,
+      "question": "What did I write down?",
+      "description": "Answers 'what did I write down?' for free text. Shows notes newest first as short paragraphs, the first few and a 'See all' control for the rest. Takes note items and any number of them. Leave items empty to show every note, now and later; that is the normal choice. Name note ids only to show some of them.",
+      "kinds": [
+        "note"
+      ],
+      "reference": "collection",
+      "limits": {
+        "max_items": null,
+        "max_units": null,
+        "beyond": "see_all",
+        "needs": []
+      },
+      "when_not_to_use": "The items have dates, amounts, people or a count: use the block built for them. Do not use it for anything that is not a note.",
+      "fallback": null,
+      "status": "trial"
+    }
+  ],
+  "chains": {
+    "race": [
+      "race",
+      "trend",
+      "list"
+    ],
+    "trend": [
+      "trend",
+      "list"
+    ],
+    "fill": [
+      "fill",
+      "list"
+    ],
+    "table": [
+      "table",
+      "list"
+    ],
+    "layers": [
+      "layers",
+      "list"
+    ],
+    "flags": [
+      "flags",
+      "list"
+    ],
+    "list": [
+      "list"
+    ],
+    "notes": [
+      "notes"
+    ]
+  },
+  "layout_cases": [
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "valid, a measure block and a collection with no ids",
+      "layout": {
+        "blocks": [
+          {
+            "block": "race",
+            "version": 1,
+            "items": [
+              "m-time"
+            ],
+            "heading": "Race to the target"
+          },
+          {
+            "block": "layers",
+            "version": 1,
+            "items": [],
+            "heading": "Where the money goes"
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "valid, every block once",
+      "layout": {
+        "blocks": [
+          {
+            "block": "race",
+            "version": 1,
+            "items": [
+              "m-time"
+            ],
+            "heading": "A"
+          },
+          {
+            "block": "trend",
+            "version": 1,
+            "items": [
+              "m-time"
+            ],
+            "heading": "B"
+          },
+          {
+            "block": "fill",
+            "version": 1,
+            "items": [
+              "m-count"
+            ],
+            "heading": "C"
+          },
+          {
+            "block": "table",
+            "version": 1,
+            "items": [],
+            "heading": "D"
+          },
+          {
+            "block": "layers",
+            "version": 1,
+            "items": [],
+            "heading": "E"
+          },
+          {
+            "block": "flags",
+            "version": 1,
+            "items": [
+              "t-1"
+            ],
+            "heading": "F"
+          },
+          {
+            "block": "list",
+            "version": 1,
+            "items": [],
+            "heading": "G",
+            "kinds": [
+              "task",
+              "cost"
+            ]
+          },
+          {
+            "block": "notes",
+            "version": 1,
+            "items": [],
+            "heading": "H"
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "valid, a heading with a bracket that is not a tag",
+      "layout": {
+        "blocks": [
+          {
+            "block": "list",
+            "version": 1,
+            "items": [],
+            "heading": "Under < 25 minutes"
+          }
+        ]
+      },
+      "problems": []
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "unknown block",
+      "layout": {
+        "blocks": [
+          {
+            "block": "cake",
+            "version": 1,
+            "items": [
+              "c-1"
+            ],
+            "heading": "Heading"
+          }
+        ]
+      },
+      "problems": [
+        "not in the catalogue"
+      ]
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "unknown version",
+      "layout": {
+        "blocks": [
+          {
+            "block": "race",
+            "version": 2,
+            "items": [
+              "m-time"
+            ],
+            "heading": "Heading"
+          }
+        ]
+      },
+      "problems": [
+        "no version 2"
+      ]
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "someone else's item",
+      "layout": {
+        "blocks": [
+          {
+            "block": "list",
+            "version": 1,
+            "items": [
+              "not-mine"
+            ],
+            "heading": "Heading"
+          }
+        ]
+      },
+      "problems": [
+        "not one of this space's items"
+      ]
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "a measure block with no measure",
+      "layout": {
+        "blocks": [
+          {
+            "block": "race",
+            "version": 1,
+            "items": [],
+            "heading": "Heading"
+          }
+        ]
+      },
+      "problems": [
+        "exactly one measure id"
+      ]
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "a result listed in a measure block",
+      "layout": {
+        "blocks": [
+          {
+            "block": "trend",
+            "version": 1,
+            "items": [
+              "m-time",
+              "r-1"
+            ],
+            "heading": "Heading"
+          }
+        ]
+      },
+      "problems": [
+        "exactly one measure id",
+        "needs the id of a measure"
+      ]
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "heading too long",
+      "layout": {
+        "blocks": [
+          {
+            "block": "list",
+            "version": 1,
+            "items": [
+              "t-1"
+            ],
+            "heading": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          }
+        ]
+      },
+      "problems": [
+        "41 characters"
+      ]
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "repeated block and data",
+      "layout": {
+        "blocks": [
+          {
+            "block": "list",
+            "version": 1,
+            "items": [
+              "t-1"
+            ],
+            "heading": "A"
+          },
+          {
+            "block": "list",
+            "version": 1,
+            "items": [
+              "t-1"
+            ],
+            "heading": "B"
+          }
+        ]
+      },
+      "problems": [
+        "repeats block 1"
+      ]
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "kinds on a block that is not list",
+      "layout": {
+        "blocks": [
+          {
+            "block": "table",
+            "version": 1,
+            "items": [],
+            "heading": "Heading",
+            "kinds": [
+              "person"
+            ]
+          }
+        ]
+      },
+      "problems": [
+        "only list takes"
+      ]
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "unknown field",
+      "layout": {
+        "blocks": [
+          {
+            "block": "list",
+            "version": 1,
+            "items": [
+              "t-1"
+            ],
+            "heading": "Heading",
+            "colour": "red"
+          }
+        ]
+      },
+      "problems": [
+        "unknown field 'colour'"
+      ]
+    },
+    {
+      "items": [
+        {
+          "id": "m-time",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": true,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "m-count",
+          "kind": "measure",
+          "target": true,
+          "timed_distance": false,
+          "counts_up": true,
+          "units": 20,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "r-1",
+          "kind": "result",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": "m-time"
+        },
+        {
+          "id": "t-1",
+          "kind": "task",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": true,
+          "measure": null
+        },
+        {
+          "id": "p-1",
+          "kind": "person",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "c-1",
+          "kind": "cost",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        },
+        {
+          "id": "n-1",
+          "kind": "note",
+          "target": false,
+          "timed_distance": false,
+          "counts_up": false,
+          "units": null,
+          "dated": false,
+          "measure": null
+        }
+      ],
+      "name": "no blocks",
+      "layout": {
+        "blocks": []
+      },
+      "problems": [
+        "1 to 8 blocks"
+      ]
+    }
+  ]
+}

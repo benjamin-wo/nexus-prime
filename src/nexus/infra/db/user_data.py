@@ -20,6 +20,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from nexus.domain.ledger import UserId
 from nexus.infra.db import (  # noqa: F401  (add the extra tables to metadata)
     feature_tables,
+    space_tables,
     stage_tables,
 )
 from nexus.infra.db.tables import demo_costs, jobs, metadata, model_costs, users
@@ -54,6 +55,12 @@ ERASE_ORDER: tuple[str, ...] = (
     "trip_shares",
     "trip_bookings",
     "trips",
+    # Spaces: their items (which may link a ledger transaction), then the spaces; before the
+    # ledger, which the links point at.
+    "space_suggestions",
+    "space_changes",
+    "space_items",
+    "spaces",
     # Mail, then the ledger from the leaves in.
     "inbound_emails",
     "email_links",

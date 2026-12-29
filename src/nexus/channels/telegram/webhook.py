@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
+from nexus.agent.forwarded import marked
 from nexus.agent.service import UNDO, AgentService, Button, Picture, Reply
 from nexus.agent.tools import UowFactory
 from nexus.agent.view_links import open_in_nexus
@@ -60,6 +61,7 @@ _albums: dict[str, list[dict[str, Any]]] = {}
 TYPING_EVERY = 4.0
 ONE_SHOT = (
     "hitl:", "bill:", "salary:", "rule:", "email:", "run:", "hold:", "plan:", "trip:", "card:",
+    "space:",
 )  # fmt: skip
 
 
@@ -303,7 +305,10 @@ async def _message(
         action = "start" if command == "/start" else "menu"
         await _send(runtime, chat_id, await runtime.service.quick_action(actor, action))
         return
-    await _send(runtime, chat_id, await runtime.service.handle_text(actor, text, ref))
+    forwarded = any(message.get(name) for name in FORWARD_FIELDS)
+    with marked(forwarded):  # a forwarded message is not the user's own words (see agent.forwarded)
+        replies = await runtime.service.handle_text(actor, text, ref)
+    await _send(runtime, chat_id, replies)
 
 
 APP_LABEL = "Open Nexus"

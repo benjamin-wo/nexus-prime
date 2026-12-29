@@ -1,0 +1,643 @@
+"""A space and what it owns (ADR 0009 decision 5, plan step 3.1). Pure rules, no I/O.
+
+A **space** is a page of the user's own for something they are working on. It owns its
+**items**: measures and their results, tasks, people, costs and notes. Each kind has its own
+checked shape, and a shape refuses fields it does not know. Records that live elsewhere stay
+there: a cost either holds a planned amount or links to one of the user's ledger transactions,
+whose amount is always read from the ledger and never copied here.
+
+What the page draws is ``domain/space_blocks.py``; which blocks, in what order, is the space's
+``Layout`` (``domain/blocks.py``), which ``with_layout`` checks against the space's own items.
+
+A space that tracks the body (``tracks_body``) holds health data: its rows are exported and
+deleted as such, and its use needs Health consent (checked where the space is changed, not here).
+Nothing a user wrote may reach a log, so refusals never repeat the input and the text fields are
+left out of ``repr``.
+"""
+
+import re
+import unicodedata
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime
+from decimal import Decimal
+from enum import StrEnum
+from typing import Annotated, Any, Literal, NewType
+from uuid import UUID, uuid4
+
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StringConstraints,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
+
+from nexus.domain.blocks import (
+    ItemKind,
+    Layout,
+    LayoutBlock,
+    Look,
+    SpaceItem,
+    validate_layout,
+)
+from nexus.domain.errors import Conflict, InvalidInput
+from nexus.domain.ledger import UserId
+from nexus.domain.money import Money
+
+SpaceId = NewType("SpaceId", UUID)
+ItemId = NewType("ItemId", UUID)
+
+MAX_TITLE = 60
+MAX_LABEL = 80  # a measure, task or cost
+MAX_NAME = 60  # a person
+MAX_PERSON_NOTE = 200
+MAX_NOTE = 2000
+MAX_UNIT_LABEL = 12
+MAX_DISTANCE_M = 1_000_000  # 1,000 km
+MAX_SECONDS = Decimal(360_000)  # 100 hours
+MAX_ACTIVE_SPACES = 20
+MAX_ITEMS = 200
+
+_KEEP: Any = object()  # "leave this field as it is" in ``edit_space``
+_CURRENCY = re.compile(r"^[A-Z]{3}$")
+
+
+class SpaceStatus(StrEnum):
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+
+
+class UnitKind(StrEnum):
+    COUNT = "count"  # a whole number that counts up
+    DISTANCE_TIME = "distance_time"  # seconds over a distance in metres
+    AMOUNT = "amount"  # money
+    NUMBER = "number"  # a free number, with an optional unit such as "kg"
+
+
+class Better(StrEnum):
+    LOWER = "lower"
+    HIGHER = "higher"
+
+
+class PersonStatus(StrEnum):
+    IN = "in"
+    MAYBE = "maybe"
+    OUT = "out"
+    WAITING = "waiting"
+
+
+# --- text and numbers -------------------------------------------------------------------------
+
+
+def _one_line(value: object) -> object:
+    if not isinstance(value, str):
+        return value
+    kept = "".join(c for c in value if c.isspace() or unicodedata.category(c)[0] != "C")
+    return " ".join(kept.split())
+
+
+def _paragraphs(value: object) -> object:
+    """Free text: line breaks kept, other control characters and trailing spaces dropped."""
+    if not isinstance(value, str):
+        return value
+    kept = "".join(c for c in value if c in "\n \t" or not unicodedata.category(c).startswith("C"))
+    return "\n".join(line.rstrip() for line in kept.replace("\r", "").split("\n")).strip()
+
+
+Label = Annotated[
+    str,
+    BeforeValidator(_one_line),
+    StringConstraints(min_length=1, max_length=MAX_LABEL),
+    Field(repr=False),
+]
+Name = Annotated[
+    str,
+    BeforeValidator(_one_line),
+    StringConstraints(min_length=1, max_length=MAX_NAME),
+    Field(repr=False),
+]
+PersonNote = Annotated[
+    str,
+    BeforeValidator(_one_line),
+    StringConstraints(min_length=1, max_length=MAX_PERSON_NOTE),
+]
+UnitLabel = Annotated[
+    str,
+    BeforeValidator(_one_line),
+    StringConstraints(min_length=1, max_length=MAX_UNIT_LABEL),
+]
+
+
+def _no_float(value: object) -> object:
+    if isinstance(value, float | bool):
+        raise ValueError('write numbers and amounts as text, like "12.50", not as a float')
+    return value
+
+
+# At most NUMERIC(19,4); finite.
+Number = Annotated[
+    Decimal,
+    BeforeValidator(_no_float),
+    Field(max_digits=19, decimal_places=4, allow_inf_nan=False, lt=10**12, gt=-(10**12)),
+]
+Currency = Annotated[str, StringConstraints(pattern=_CURRENCY.pattern)]
+
+
+class _Data(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# --- the item shapes --------------------------------------------------------------------------
+
+
+class MeasureData(_Data):
+    """A number being tracked: how it is counted, an optional target, and which way is better."""
+
+    kind: Literal["measure"] = "measure"
+    label: Label
+    unit: UnitKind
+    better: Better | None = (
+        None  # lower for a time, higher for a count or amount; a number: as said
+    )
+    target: Number | None = None  # seconds, a count, an amount or a number, by ``unit``
+    distance_m: StrictInt | None = None  # distance_time only: the course, in metres
+    currency: Currency | None = None  # amount only
+    # Count and amount only, and required there: do results add up (books read, money put
+    # aside: a running total) or does each stand alone (push-ups in one go: the best counts)?
+    adds_up: StrictBool | None = None
+    unit_label: UnitLabel | None = None  # number only, such as "kg"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_direction(cls, raw: Any) -> Any:
+        if isinstance(raw, Mapping) and raw.get("better") is None:
+            unit = raw.get("unit")
+            if unit == UnitKind.DISTANCE_TIME:
+                return {**raw, "better": Better.LOWER}
+            if unit in (UnitKind.COUNT, UnitKind.AMOUNT):
+                return {**raw, "better": Better.HIGHER}
+            # A free number has no usual direction (weight may go either way): left unstated.
+        return raw
+
+    @model_validator(mode="after")
+    def _fits_its_unit(self) -> "MeasureData":
+        u, extra = self.unit, []
+        if u is UnitKind.DISTANCE_TIME:
+            if self.distance_m is None or not 0 < self.distance_m <= MAX_DISTANCE_M:
+                raise ValueError("distance_m is the course in metres, 1 to 1,000,000")
+            if self.better is not Better.LOWER:
+                raise ValueError("a time is better when lower")
+            if self.target is not None and not 0 < self.target <= MAX_SECONDS:
+                raise ValueError("target is a time in seconds, above 0")
+        else:
+            if self.distance_m is not None:
+                extra.append("distance_m")
+        if u is not UnitKind.AMOUNT and self.currency is not None:
+            extra.append("currency")
+        if u is not UnitKind.NUMBER and self.unit_label is not None:
+            extra.append("unit_label")
+        if u in (UnitKind.DISTANCE_TIME, UnitKind.NUMBER) and self.adds_up is not None:
+            extra.append("adds_up")
+        if extra:
+            raise ValueError(f"{', '.join(extra)} does not go with the unit {u.value}")
+        if u in (UnitKind.COUNT, UnitKind.AMOUNT) and self.adds_up is None:
+            raise ValueError(
+                "adds_up is required for a count or an amount: true when each result adds to a "
+                "running total, false when each result stands alone (the best one counts)"
+            )
+        if u is UnitKind.COUNT:
+            if self.better is not Better.HIGHER:
+                raise ValueError("a count counts up, so higher is better")
+            if self.target is not None and (
+                self.target < 1 or self.target != self.target.to_integral()
+            ):
+                raise ValueError("target is a whole number above 0")
+        if u is UnitKind.AMOUNT:
+            if self.currency is None:
+                raise ValueError("an amount needs a currency, such as SGD")
+            if self.target is not None and self.target <= 0:
+                raise ValueError("target is an amount above 0")
+        return self
+
+
+class ResultData(_Data):
+    """One recorded value of a measure. Whether results add up is the measure's ``adds_up``;
+    a measure that does not add up stands at its best result (a time, its lowest). It holds no
+    free text."""
+
+    kind: Literal["result"] = "result"
+    measure_id: UUID
+    value: Number
+    on: date
+
+
+class TaskData(_Data):
+    kind: Literal["task"] = "task"
+    title: Label
+    due: date | None = None
+    done: StrictBool = False
+
+
+class PersonData(_Data):
+    kind: Literal["person"] = "person"
+    name: Name
+    status: PersonStatus = PersonStatus.WAITING
+    note: PersonNote | None = Field(None, repr=False)
+
+
+class CostData(_Data):
+    """A planned amount, or a link to one of the user's ledger transactions.
+
+    A linked cost holds no amount: it is read from the ledger every time. When the transaction is
+    deleted for good the link is cleared and ``linked`` stays true, so the page can say the cost
+    was removed instead of breaking. A new link needs its ``transaction_id`` (``new_item``).
+    """
+
+    kind: Literal["cost"] = "cost"
+    label: Label
+    amount: Number | None = Field(None, gt=0)  # planned
+    currency: Currency | None = None  # planned
+    linked: StrictBool = False
+    transaction_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def _planned_or_linked(self) -> "CostData":
+        if self.linked:
+            if self.amount is not None or self.currency is not None:
+                raise ValueError("a cost linked to a transaction has no amount of its own")
+        else:
+            if self.amount is None or self.currency is None:
+                raise ValueError(
+                    "a cost needs a planned amount and currency, or a linked transaction"
+                )
+            if self.transaction_id is not None:
+                raise ValueError("transaction_id goes with linked: true")
+        return self
+
+
+class NoteData(_Data):
+    kind: Literal["note"] = "note"
+    text: Annotated[
+        str,
+        BeforeValidator(_paragraphs),
+        StringConstraints(min_length=1, max_length=MAX_NOTE),
+        Field(repr=False),
+    ]
+
+
+type ItemData = MeasureData | ResultData | TaskData | PersonData | CostData | NoteData
+_ITEM: TypeAdapter[ItemData] = TypeAdapter(Annotated[ItemData, Field(discriminator="kind")])
+_KINDS = tuple(k.value for k in ItemKind)
+
+
+def _refusal(exc: ValidationError) -> InvalidInput:
+    """What was wrong, by field name and rule only: never the value, which is the user's."""
+    lines: list[str] = []
+    for err in exc.errors(include_url=False, include_context=False, include_input=False):
+        where = ".".join(str(p) for p in err["loc"] if not str(p).startswith("function-"))
+        msg = str(err["msg"]).removeprefix("Value error, ")
+        lines.append(f"{where}: {msg}" if where else msg)
+    return InvalidInput("That item was refused. " + "; ".join(dict.fromkeys(lines)) + ".")
+
+
+def parse_item(raw: object) -> ItemData:
+    """An item's data from what was sent (an object with its ``kind``), or ``InvalidInput``
+    saying which field broke which rule, without repeating what was written."""
+    if not isinstance(raw, Mapping):
+        raise InvalidInput("An item must be an object with a kind and its fields.")
+    kind = raw.get("kind")
+    if kind not in _KINDS:
+        raise InvalidInput(f"kind must be one of: {', '.join(_KINDS)}.")
+    try:
+        return _ITEM.validate_python(dict(raw))
+    except ValidationError as exc:
+        raise _refusal(exc) from None
+
+
+def item_to_json(data: ItemData) -> dict[str, Any]:
+    """The item as JSON-ready data: money as text, dates as ISO, ids as text."""
+    return data.model_dump(mode="json")
+
+
+# --- the space and its items ------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Item:
+    id: ItemId
+    space_id: SpaceId
+    position: int  # the order the space lists its items in
+    data: ItemData = field(repr=False)
+    created_at: datetime
+    updated_at: datetime
+
+    @property
+    def kind(self) -> ItemKind:
+        return ItemKind(self.data.kind)
+
+
+@dataclass(frozen=True, slots=True)
+class Space:
+    id: SpaceId
+    user_id: UserId
+    title: str = field(repr=False)
+    look: Look
+    goal_date: date | None
+    budget: Money | None
+    status: SpaceStatus
+    tracks_body: bool  # holds health data: Health consent applies
+    layout: Layout
+    version: int  # optimistic concurrency: a change names the version it was made against
+    created_at: datetime
+    updated_at: datetime
+    archived_at: datetime | None
+
+
+def clean_title(raw: str) -> str:
+    title = _one_line(raw) if isinstance(raw, str) else ""
+    if not isinstance(title, str) or not 1 <= len(title) <= MAX_TITLE:
+        raise InvalidInput(f"A title is 1 to {MAX_TITLE} characters.")
+    return title
+
+
+def _check_budget(budget: Money | None) -> None:
+    if budget is not None and not budget.is_positive:
+        raise InvalidInput("A budget must be above zero.")
+
+
+def plain_layout() -> Layout:
+    """What a space shows when nothing better was chosen: everything but notes as a list, then
+    the notes. Valid over any items, now and later."""
+    kinds = tuple(k for k in ItemKind if k is not ItemKind.NOTE)
+    return Layout(
+        blocks=(
+            LayoutBlock(block="list", version=1, items=(), kinds=kinds, heading="Everything"),
+            LayoutBlock(block="notes", version=1, items=(), heading="Notes"),
+        )
+    )
+
+
+def check_can_create(active_spaces: int) -> None:
+    if active_spaces >= MAX_ACTIVE_SPACES:
+        raise Conflict(f"You can have {MAX_ACTIVE_SPACES} active spaces. Archive one to make room.")
+
+
+def new_space(
+    *,
+    user_id: UserId,
+    title: str,
+    look: Look,
+    now: datetime,
+    goal_date: date | None = None,
+    budget: Money | None = None,
+    tracks_body: bool = False,
+    id: SpaceId | None = None,
+) -> Space:
+    """A new active space with the plain layout. The caller checks ``check_can_create``."""
+    _check_budget(budget)
+    return Space(
+        id=id or SpaceId(uuid4()),
+        user_id=user_id,
+        title=clean_title(title),
+        look=Look(look),
+        goal_date=goal_date,
+        budget=budget,
+        status=SpaceStatus.ACTIVE,
+        tracks_body=tracks_body,
+        layout=plain_layout(),
+        version=1,
+        created_at=now,
+        updated_at=now,
+        archived_at=None,
+    )
+
+
+def _changed(space: Space, now: datetime, **changes: Any) -> Space:
+    return replace(space, version=space.version + 1, updated_at=now, **changes)
+
+
+def space_currency(space: Space, items: Sequence[Item]) -> str | None:
+    """The one currency the space's costs are in: the budget's, else the first planned cost's;
+    None when it has neither."""
+    if space.budget is not None:
+        return space.budget.currency
+    for item in items:
+        if isinstance(item.data, CostData) and item.data.currency is not None:
+            return item.data.currency
+    return None
+
+
+def edit_space(
+    space: Space,
+    items: Sequence[Item],
+    now: datetime,
+    *,
+    title: str = _KEEP,
+    look: Look = _KEEP,
+    goal_date: date | None = _KEEP,
+    budget: Money | None = _KEEP,
+    tracks_body: bool = _KEEP,
+) -> Space:
+    """The space with the named fields changed; a field left out stays. Nothing changed, nothing
+    bumped. A budget must be in the currency the space's planned costs are in."""
+    changes: dict[str, Any] = {}
+    if title is not _KEEP:
+        changes["title"] = clean_title(title)
+    if look is not _KEEP:
+        changes["look"] = Look(look)
+    if goal_date is not _KEEP:
+        changes["goal_date"] = goal_date
+    if budget is not _KEEP:
+        _check_budget(budget)
+        planned = {
+            i.data.currency
+            for i in items
+            if isinstance(i.data, CostData) and i.data.currency is not None
+        }
+        if budget is not None and planned - {budget.currency}:
+            raise InvalidInput(
+                f"The costs are in {', '.join(sorted(planned))}; a budget must be in the same "
+                "currency."
+            )
+        changes["budget"] = budget
+    if tracks_body is not _KEEP:
+        changes["tracks_body"] = bool(tracks_body)
+    changes = {k: v for k, v in changes.items() if getattr(space, k) != v}
+    return _changed(space, now, **changes) if changes else space
+
+
+def archive(space: Space, now: datetime) -> Space:
+    if space.status is SpaceStatus.ARCHIVED:
+        return space
+    return _changed(space, now, status=SpaceStatus.ARCHIVED, archived_at=now)
+
+
+def unarchive(space: Space, now: datetime, *, active_spaces: int) -> Space:
+    """Back to active; ``active_spaces`` is how many the user has now, this one not counted."""
+    if space.status is SpaceStatus.ACTIVE:
+        return space
+    check_can_create(active_spaces)
+    return _changed(space, now, status=SpaceStatus.ACTIVE, archived_at=None)
+
+
+def with_layout(
+    space: Space, raw: object, items: Sequence[Item], now: datetime, *, allow_retired: bool = False
+) -> Space:
+    """The space with a new layout, checked against its own items. ``LayoutError`` says what to
+    change, in sentences the model can act on."""
+    layout = validate_layout(raw, block_items(items), allow_retired=allow_retired)
+    return _changed(space, now, layout=layout)
+
+
+# --- items ------------------------------------------------------------------------------------
+
+
+def block_items(items: Sequence[Item]) -> list[SpaceItem]:
+    """The facts about each item that the block checks read (``domain/blocks.py``)."""
+    out: list[SpaceItem] = []
+    for item in items:
+        d, ident = item.data, str(item.id)
+        match d:
+            case MeasureData():
+                counts_up = d.unit is UnitKind.COUNT and d.better is Better.HIGHER
+                out.append(
+                    SpaceItem(
+                        ident,
+                        ItemKind.MEASURE,
+                        target=d.target is not None,
+                        timed_distance=d.unit is UnitKind.DISTANCE_TIME,
+                        counts_up=counts_up,
+                        units=int(d.target) if counts_up and d.target is not None else None,
+                    )
+                )
+            case ResultData():
+                out.append(SpaceItem(ident, ItemKind.RESULT, measure=str(d.measure_id)))
+            case TaskData():
+                out.append(SpaceItem(ident, ItemKind.TASK, dated=d.due is not None))
+            case PersonData():
+                out.append(SpaceItem(ident, ItemKind.PERSON))
+            case CostData():
+                out.append(SpaceItem(ident, ItemKind.COST))
+            case NoteData():
+                out.append(SpaceItem(ident, ItemKind.NOTE))
+    return out
+
+
+def _find(items: Sequence[Item], item_id: UUID) -> Item | None:
+    return next((i for i in items if i.id == item_id), None)
+
+
+def _check_result(measure: MeasureData, result: ResultData) -> None:
+    value = result.value
+    if measure.unit is UnitKind.DISTANCE_TIME:
+        if not 0 < value <= MAX_SECONDS:
+            raise InvalidInput("A time is in seconds, above 0.")
+    elif measure.unit is UnitKind.COUNT:
+        if value < 0 or value != value.to_integral():
+            raise InvalidInput("A count is a whole number, 0 or more.")
+    elif measure.unit is UnitKind.AMOUNT and value < 0:
+        raise InvalidInput("An amount is 0 or more.")
+
+
+def _check_costs(
+    space: Space, items: Sequence[Item], data: CostData, replacing: ItemId | None
+) -> None:
+    others = [i for i in items if i.id != replacing]
+    if data.currency is not None:
+        currency = space_currency(space, others)
+        if currency is not None and currency != data.currency:
+            raise InvalidInput(
+                f"The costs in this space are in {currency}; this one is in {data.currency}."
+            )
+    if data.transaction_id is not None and any(
+        isinstance(i.data, CostData) and i.data.transaction_id == data.transaction_id
+        for i in others
+    ):
+        raise Conflict("That transaction is already linked to a cost in this space.")
+
+
+def _check_data(
+    space: Space, items: Sequence[Item], data: ItemData, replacing: ItemId | None = None
+) -> None:
+    others = [i for i in items if i.id != replacing]
+    if isinstance(data, ResultData):
+        measure = _find(others, data.measure_id)
+        if measure is None or not isinstance(measure.data, MeasureData):
+            raise InvalidInput(
+                "A result belongs to a measure of this space; that measure was not found."
+            )
+        _check_result(measure.data, data)
+    elif isinstance(data, CostData):
+        _check_costs(space, items, data, replacing)
+
+
+def new_item(
+    space: Space,
+    items: Sequence[Item],
+    data: ItemData,
+    now: datetime,
+    *,
+    id: ItemId | None = None,
+) -> Item:
+    """A new item at the end of the space's list, once the rules hold: at most 200 items, a
+    result for a measure of this space and suited to it, costs in one currency, a transaction
+    linked at most once."""
+    if len(items) >= MAX_ITEMS:
+        raise Conflict(f"A space holds {MAX_ITEMS} items. Remove some to add more.")
+    if isinstance(data, CostData) and data.linked and data.transaction_id is None:
+        raise InvalidInput("A linked cost needs the transaction to link.")
+    _check_data(space, items, data)
+    position = max((i.position for i in items), default=-1) + 1
+    return Item(ItemId(id or uuid4()), space.id, position, data, now, now)
+
+
+def edit_item(
+    space: Space, items: Sequence[Item], item_id: UUID, data: ItemData, now: datetime
+) -> Item:
+    """The item with new data of the same kind. A measure that has results keeps the unit,
+    course and currency its results were recorded in."""
+    item = _find(items, item_id)
+    if item is None:
+        raise InvalidInput("That item is not in this space.")
+    if data.kind != item.data.kind:
+        raise InvalidInput("An item cannot change its kind; add a new one.")
+    old = item.data
+    if isinstance(old, MeasureData) and isinstance(data, MeasureData):
+        has_results = any(
+            isinstance(i.data, ResultData) and i.data.measure_id == item.id for i in items
+        )
+        same = (old.unit, old.distance_m, old.currency, old.adds_up) == (
+            data.unit,
+            data.distance_m,
+            data.currency,
+            data.adds_up,
+        )
+        if has_results and not same:
+            raise InvalidInput(
+                "This measure has results recorded in its unit, so the unit, course, currency "
+                "and whether results add up stay. Add a new measure instead."
+            )
+    if isinstance(data, CostData) and data.linked and data.transaction_id is None:
+        raise InvalidInput("A linked cost needs the transaction to link.")
+    _check_data(space, items, data, replacing=item.id)
+    return replace(item, data=data, updated_at=now)
+
+
+def ids_removed_with(items: Sequence[Item], item_id: UUID) -> set[ItemId]:
+    """The ids that go when ``item_id`` is deleted: the item, and for a measure every result of
+    it. Empty for an id the space does not hold."""
+    item = _find(items, item_id)
+    if item is None:
+        return set()
+    gone = {item.id}
+    if isinstance(item.data, MeasureData):
+        gone |= {
+            i.id for i in items if isinstance(i.data, ResultData) and i.data.measure_id == item.id
+        }
+    return gone

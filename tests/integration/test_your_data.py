@@ -783,6 +783,81 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
             set_by="seed",
             set_at=now,
         )
+        space, measure = uid(), uid()
+        await add(
+            t["spaces"],
+            id=space,
+            user_id=user,
+            title=f"Spring 10k {tag}",
+            look="track",
+            tracks_body=True,
+            layout={"blocks": []},
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["space_items"],
+            id=measure,
+            user_id=user,
+            space_id=space,
+            kind="measure",
+            position=0,
+            data={"label": f"5 km {tag}", "unit": "distance_time", "distance_m": 5000},
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["space_items"],
+            id=uid(),
+            user_id=user,
+            space_id=space,
+            kind="result",
+            position=1,
+            data={"value": "1510", "on": "2026-12-01"},
+            measure_id=measure,
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["space_items"],
+            id=uid(),
+            user_id=user,
+            space_id=space,
+            kind="cost",
+            position=2,
+            data={"label": f"Cake {tag}", "linked": True},
+            transaction_id=tx,
+            created_at=now,
+            updated_at=now,
+        )
+        await add(
+            t["space_changes"],
+            id=uid(),
+            user_id=user,
+            space_id=space,
+            op_id=uid(),
+            label="Undo adding the task",
+            changed=[],
+            undo={"kind": "added", "items": []},
+            created_at=now,
+        )
+        await add(
+            t["space_suggestions"],
+            id=uid(),
+            user_id=user,
+            kind="never",
+            space_id=space,
+            created_at=now,
+        )
+        await add(
+            t["space_suggestions"],
+            id=uid(),
+            user_id=user,
+            kind="not_now",
+            subject=f"swim {tag}",
+            until=now + timedelta(days=14),
+            created_at=now,
+        )
         # The other person: a member of this trip who changed it, and the invite they used.
         invite = uid()
         await add(

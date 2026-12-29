@@ -42,7 +42,7 @@ from nexus.application.routes import Routes
 from nexus.application.web_lookup import WebLooker
 from nexus.domain.ledger import User
 from nexus.domain.source_links import PREFIX as SOURCE_PREFIX
-from nexus.evals import clips, photos, seed, view_cases, view_metrics
+from nexus.evals import clips, photos, seed, space_tool_cases, view_cases, view_metrics
 from nexus.evals.cases import WRITES, Call, Case, Has, Turn, is_health, searches_web
 from nexus.evals.checks import World, mentions_amount, unsupported_numbers
 from nexus.evals.directions import canned_maps
@@ -183,7 +183,7 @@ class Agent:
         speech: SpeechToText | None = None,
         lookup: WebLooker | None = None,
         now: datetime = seed.NOW,
-        maps: bool = False,
+        case: Case | None = None,
     ) -> None:
         self.engine = engine
         self.model = model
@@ -200,7 +200,7 @@ class Agent:
         # a Nexus with no Maps key).
         self.places: Places | None = None
         self.routes: Routes | None = None
-        if maps:
+        if case and case.directions:
             self.places, self.routes = canned_maps(lambda: self.now, now)
         # Receipt photos: a separate model if given, like OPENROUTER_VISION_MODEL.
         # If the photo can't be read at all, the main model reads the first look's text.
@@ -214,8 +214,8 @@ class Agent:
         # The clock; a turn may move it on (``Turn.later``). The seeded data and the
         # grading are dated by ``seed.NOW``; only a live web search is run on the real time.
         self.now = now
-        self.skills = SkillLibrary.load()
-        self.tools = build_tools(self.skills.body)
+        self.skills = SkillLibrary.load(on=space_tool_cases.skills(case))
+        self.tools = build_tools(self.skills.body, space_tool_cases.composer(case, model))
         self.new_conversation()
 
     def uow(self) -> UnitOfWork:
@@ -286,7 +286,7 @@ async def _turn(agent: Agent, user: User, turn: Turn, ref: str) -> TurnLog:
         audio, mime = await clips.load(turn.audio)
         replies = await agent.service.handle_voice(user.id, audio, mime, ref)
     else:
-        replies = await agent.service.handle_text(user.id, turn.text, ref)
+        replies = await space_tool_cases.say(agent.service, agent.uow, user, turn, ref)
     all_replies = list(replies)
     for _ in range(MAX_CONFIRMATIONS):
         data = _confirmation(replies, turn.approve)
@@ -531,12 +531,10 @@ async def run_case(
         november=case.november,
         budget=case.budget,
     )
-    user = seeded.user
+    user = await space_tool_cases.prepare(lambda: SqlUnitOfWork(engine), seeded.user, case)
     if case.november and now == seed.NOW:  # the default clock: this case starts on 13 November
         now = seed.NOV_NOW
-    agent = Agent(
-        engine, model, photo_cache, vision, memory, speech, lookup, now, maps=case.directions
-    )
+    agent = Agent(engine, model, photo_cache, vision, memory, speech, lookup, now, case)
     world = World(
         agent.uow,
         user,

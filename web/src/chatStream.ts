@@ -3,6 +3,7 @@
 // EventSource can't POST or send the CSRF header, so this reads the response body by hand.
 
 import { ApiError, csrfHeader, type ChatHistory, type Reply, type ViewShow } from "./api";
+import type { PageContext } from "./pageContext";
 
 export type ChatStep = { label: string; state: "running" | "done" };
 
@@ -71,12 +72,14 @@ async function refusal(response: Response): Promise<ApiError> {
 /** Send `message` and follow the turn. Calls `onStep` as Nexus works, `onView` for each view the turn shows
  * (`view.show`, sent once the turn is done and before the replies; none unless views are switched on),
  * and resolves with the replies.
+ * `context` is the open page, sent only when the caller has checked the server takes it (see pageContext.ts).
  * Rejects with StreamNotStarted (send it the usual way), StreamInterrupted (do not send it again;
  * look in the chat history), or an ApiError (the server refused, or the turn failed: show it). */
 export async function streamChat(
   message: string,
   onStep: (step: ChatStep) => void,
   onView?: (view: ViewShow) => void,
+  context?: PageContext | null,
 ): Promise<Reply[]> {
   if (typeof ReadableStream === "undefined") throw new StreamNotStarted();
   let response: Response;
@@ -85,7 +88,7 @@ export async function streamChat(
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream", ...csrfHeader() },
       credentials: "same-origin",
-      body: JSON.stringify({ message }),
+      body: JSON.stringify(context ? { message, context } : { message }),
     });
   } catch {
     throw new StreamNotStarted();

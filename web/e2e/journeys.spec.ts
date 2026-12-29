@@ -1781,9 +1781,13 @@ async function editEntry(page: Page, title: string) {
 
 /** The trip's add sheet, opened from the open tab's +. */
 async function openAddSheet(page: Page, trip: string) {
-  await tripAdd(page).click();
   const sheet = page.getByRole("dialog", { name: `Add to ${trip}` });
-  await expect(sheet).toBeVisible();
+  // Changing tab scrolls the page, and the header's + then moves from the cover to the slim bar: a click that began
+  // on the one going away would wait for it for ever, so look again for the one that shows.
+  await expect(async () => {
+    if (!(await sheet.isVisible())) await tripAdd(page).click({ timeout: 1000 });
+    await expect(sheet).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
   return sheet;
 }
 

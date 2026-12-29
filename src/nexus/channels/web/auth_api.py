@@ -13,7 +13,7 @@ from nexus.application import access, erasure, ops
 from nexus.application import demo as demo_cases
 from nexus.application import device_signin as device_cases
 from nexus.application import whereabouts as whereabouts_cases
-from nexus.application.features import STAGE, feature_on
+from nexus.application.features import SPACES, STAGE, feature_on
 from nexus.application.users import RegisterUser
 from nexus.channels.web.security import (
     COOKIE,
@@ -49,13 +49,18 @@ login_link_router = APIRouter()
 class ConfigOut(Model):
     bot_username: str
     views_enabled: bool  # Prime shows views as cards in the chat (ADR 0005)
+    # The chat takes the open page (``context``): a client that knows the field sends it
+    # only when this is true, so it never reaches a server that would refuse it.
+    page_context: bool
 
 
 @router.get("/config")
 async def config(web: Runtime) -> ConfigOut:
     """What the sign-in page needs before anyone is signed in."""
     return ConfigOut(
-        bot_username=await web.bot_username(), views_enabled=web.settings.views_enabled
+        bot_username=await web.bot_username(),
+        views_enabled=web.settings.views_enabled,
+        page_context=True,
     )
 
 
@@ -121,6 +126,11 @@ async def _stage_enabled(web: WebRuntime, user: User) -> bool:
     return await feature_on(web.uow(), web.settings.stage_demo_enabled, user.id, STAGE)
 
 
+async def _spaces_enabled(web: WebRuntime, user: User) -> bool:
+    """Spaces are on for this user (the global flag and their own switch, ADR 0009)."""
+    return await feature_on(web.uow(), web.settings.spaces_enabled, user.id, SPACES)
+
+
 @router.post("/auth/telegram")
 async def login(body: LoginIn, request: Request, response: Response, web: Runtime) -> MeOut:
     check_origin(request, web)
@@ -131,6 +141,7 @@ async def login(body: LoginIn, request: Request, response: Response, web: Runtim
         logged_in.session.csrf_token,
         logged_in.joined_trip,
         stage_enabled=await _stage_enabled(web, logged_in.user),
+        spaces_enabled=await _spaces_enabled(web, logged_in.user),
     )
 
 
@@ -162,6 +173,7 @@ async def login_webapp(
         logged_in.session.csrf_token,
         logged_in.joined_trip,
         stage_enabled=await _stage_enabled(web, logged_in.user),
+        spaces_enabled=await _spaces_enabled(web, logged_in.user),
     )
 
 
@@ -289,6 +301,7 @@ async def me(auth: TripAuth, web: Runtime) -> MeOut:
         auth.session.csrf_token,
         demo=usage,
         stage_enabled=await _stage_enabled(web, auth.user),
+        spaces_enabled=await _spaces_enabled(web, auth.user),
     )
 
 

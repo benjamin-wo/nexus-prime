@@ -1,0 +1,33 @@
+/* The block lab's own page: a plain bar over the stage the frames sit on. Not part of the app. */
+.lab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-size: 0.9375rem;
+}
+.lab-bar a { min-height: 44px; display: inline-flex; align-items: center; color: inherit; font-weight: 600; }
+.lab-bar output { color: var(--text-secondary); overflow-wrap: anywhere; }
+
+/* The stage stands in for .main-viewport: its side padding, and it clips what the bands overshoot. */
+.lab-stage {
+  box-sizing: border-box;
+  margin-inline: auto;
+  padding-inline: 48px;
+  overflow-x: clip;
+}
+@media (max-width: 900px) { .lab-stage { padding-inline: var(--space-4); } }
+.lab-stage .space-frame { margin: 0; }
+.lab-filler { margin: 0; font-family: var(--font-ui); font-size: 0.9375rem; font-weight: 500; }
+
+.lab-index { padding: var(--space-4); color: var(--text-primary); }
+.lab-index a { color: var(--accent-text); font-weight: 600; }
+.lab-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+.lab-problem { color: var(--rose-accent); }
+.lab-step { display: inline-flex; gap: var(--space-2); }
+.lab-step button { min-height: 44px; padding: 0 var(--space-4); border: 2px solid currentColor; border-radius: 999px; background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.lab-step button:disabled { opacity: 0.5; cursor: default; }

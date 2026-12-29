@@ -188,23 +188,6 @@ def test_a_rotation_counts_sessions_from_days_per_week() -> None:
     assert BENCH.primary[0] in direct
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("my knee hurts when I squat", True),
-        ("I tore my hamstring last month", True),
-        ("recovering from shoulder surgery", True),
-        ("my back is sore and stiff", True),
-        ("I have a sprained ankle", True),
-        ("draft me a 3-day plan", False),
-        ("I want to build muscle and get stronger", False),
-        ("bench 3x5 at 80", False),
-    ],
-)
-def test_mentions_pain(text: str, expected: bool) -> None:
-    assert coach.mentions_pain(text) is expected
-
-
 def test_training_profile_bounds_and_round_trip() -> None:
     assert TrainingProfile.from_dict(PROFILE.as_dict()) == PROFILE
     for days, minutes in ((0, 60), (8, 60), (3, 5), (3, 300)):

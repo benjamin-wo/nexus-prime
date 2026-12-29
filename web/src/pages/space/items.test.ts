@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+
+import type { SpaceItemJson } from "../../api/spaces";
+import type { RenderedBlock } from "../../spaces/types";
+import { canDraw } from "./blocks";
+import { fallbackBlock, formatKm, formatTime, kindsToOffer, parseCount, parseKm, parseNumber, parseTime, plainNumber, readResult, valueText, type Measure } from "./items";
+
+const run: Measure = { kind: "measure", label: "10 km time", unit: "distance_time", better: "lower", target: "3300.0000", distance_m: 10000, currency: null, adds_up: null, unit_label: null };
+const item = (id: string, data: SpaceItemJson["data"]): SpaceItemJson => ({ id, kind: data.kind, data });
+
+describe("times", () => {
+  it("reads mm:ss and h:mm:ss, and nothing else", () => {
+    expect(parseTime("24:10")).toBe(1450);
+    expect(parseTime(" 1:02:03 ")).toBe(3723);
+    expect(parseTime("0:45")).toBe(45);
+    for (const bad of ["", "24", "24:60", "1:75:00", "24:1x", "-3:10", "0:00", "1:2:3:4", "24.10"]) expect(parseTime(bad)).toBeNull();
+  });
+
+  it("shows seconds as mm:ss, and h:mm:ss from an hour", () => {
+    expect(formatTime("1450.0000")).toBe("24:10");
+    expect(formatTime(3723)).toBe("1:02:03");
+    expect(formatTime(59)).toBe("0:59");
+  });
+});
+
+describe("counts, numbers and distances", () => {
+  it("takes whole counts, and numbers with up to four decimals", () => {
+    expect(parseCount("36")).toBe("36");
+    expect(parseCount("3.5")).toBeNull();
+    expect(parseCount("-1")).toBeNull();
+    expect(parseNumber("1,200.50")).toBe("1200.50");
+    expect(parseNumber("12.12345")).toBeNull();
+    expect(parseNumber("-5")).toBeNull();
+    expect(parseNumber("-5", { negative: true })).toBe("-5");
+    expect(parseNumber("abc")).toBeNull();
+  });
+
+  it("turns kilometres into metres and back", () => {
+    expect(parseKm("2.4")).toBe(2400);
+    expect(parseKm("10")).toBe(10000);
+    expect(parseKm("0")).toBeNull();
+    expect(formatKm(2400)).toBe("2.4 km");
+    expect(formatKm(10000)).toBe("10 km");
+  });
+
+  it("drops the padding the server keeps", () => {
+    expect(plainNumber("42.5000")).toBe("42.5");
+    expect(plainNumber("12.0000")).toBe("12");
+    expect(plainNumber("30")).toBe("30");
+  });
+});
+
+describe("a result for a measure", () => {
+  it("is typed as the measure counts, and refused with a sentence", () => {
+    expect(readResult(run, "24:10")).toEqual({ value: "1450" });
+    expect(readResult(run, "24")).toEqual({ error: expect.stringContaining("24:10") });
+    const count: Measure = { ...run, unit: "count", distance_m: null, better: "higher", adds_up: false };
+    expect(readResult(count, "36")).toEqual({ value: "36" });
+    expect(readResult(count, "1.5")).toHaveProperty("error");
+    const amount: Measure = { ...run, unit: "amount", distance_m: null, currency: "SGD", adds_up: true };
+    expect(readResult(amount, "12.5")).toEqual({ value: "12.5" });
+    expect(valueText(amount, "12.5000")).toBe("SGD 12.5");
+    expect(valueText(run, "1450.0000")).toBe("24:10");
+  });
+});
+
+describe("kinds to offer", () => {
+  it("puts what the space uses first, and offers a result only where there is a measure", () => {
+    const items = [item("a", { kind: "person", name: "Ana", status: "in", note: null }), item("b", { kind: "note", text: "x" })];
+    const offer = kindsToOffer(items);
+    expect(offer.used).toEqual(["person", "note"]);
+    expect(offer.rest).toEqual(["task", "cost", "measure"]);
+    expect(kindsToOffer([item("m", run)]).used).toEqual(["result", "measure"]);
+  });
+});
+
+describe("a block this build cannot draw", () => {
+  it("is one it does not know, or one of a newer version", () => {
+    expect(canDraw({ block: "race", version: 1 })).toBe(true);
+    expect(canDraw({ block: "race", version: 2 })).toBe(false);
+    expect(canDraw({ block: "orbit", version: 1 })).toBe(false);
+    expect(canDraw({ block: "list", version: 0 })).toBe(false);
+  });
+});
+
+describe("the plain list a block is swapped for", () => {
+  it("is made from the labels of the items the block showed, with a measure's results beside it", () => {
+    const items = [
+      item("m", run),
+      item("r1", { kind: "result", measure_id: "m", value: "3600", on: "2026-12-01" }),
+      item("r2", { kind: "result", measure_id: "m", value: "3500", on: "2026-12-15" }),
+      item("t", { kind: "task", title: "Long run", due: "2026-12-30", done: true }),
+    ];
+    const block = { block: "race", version: 1, heading: "10 km", itemIds: ["m"], fellBackFrom: null, data: {} } as unknown as RenderedBlock;
+    const list = fallbackBlock(block, items);
+    expect(list.block).toBe("list");
+    expect(list.heading).toBe("10 km");
+    expect(list.fellBackFrom).toBe("race");
+    expect(list.data.rows.map((r) => [r.itemId, r.title, r.figure?.text ?? null])).toEqual([
+      ["m", "10 km time", null],
+      ["r2", "10 km time", "58:20"],
+      ["r1", "10 km time", "1:00:00"],
+    ]);
+    const tasks = fallbackBlock({ ...block, block: "flags", itemIds: ["t"] } as unknown as RenderedBlock, items);
+    expect(tasks.data.rows).toEqual([expect.objectContaining({ title: "Long run", done: true, detail: "30 Dec" })]);
+  });
+});

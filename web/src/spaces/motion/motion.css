@@ -1,0 +1,31 @@
+/*
+ * The one place spaces keep their motion's durations and easings. Blocks never write a millisecond or a curve of
+ * their own: CSS reads these with var(), and the code that animates with the Web Animations API reads them from the
+ * same custom properties (motion/tokens.ts; tokens.test.ts fails if its fallbacks drift from this file).
+ *
+ * Motion shows what changed. It plays when a value changes while the page is open and once as a block first comes
+ * into view; nothing loops. Under prefers-reduced-motion every block shows its final state at once.
+ */
+.space-frame {
+  /* how long */
+  --mo-dur-quick: 180ms; /* a tick, a wash, a press */
+  --mo-dur-normal: 420ms; /* a row sliding to its place, a bar growing, a mark dropping in */
+  --mo-dur-figure: 700ms; /* a figure rolling, a runner crossing the track, the line drawing */
+
+  /* how it moves */
+  --mo-ease-out: cubic-bezier(0.16, 1, 0.3, 1); /* arrives fast, settles slowly */
+  --mo-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1); /* leaves and arrives softly */
+  /* a spring: overshoots by about 8% and settles; made of straight pieces so it works in every engine */
+  --mo-ease-spring: linear(0, 0.117, 0.363, 0.623, 0.834, 0.977, 1.054, 1.082, 1.079, 1.061, 1.039, 1.019, 1.005, 0.997, 0.994, 0.993, 0.994, 0.996, 0.998, 0.999, 1);
+}
+
+/* ---- shared keyframes: the shapes of motion, written once -------------------------------------------------- */
+/* a mark or a tick springing in from nothing */
+@keyframes mo-pop { from { scale: 0; } }
+/* a block's shapes rising a little into place; the text stays where it is and is never faded */
+@keyframes mo-rise { from { transform: translateY(var(--mo-rise, 12px)); } }
+/* a stroke drawing itself along its path (pathLength is 1) */
+@keyframes mo-draw { from { stroke-dashoffset: 1.02; } }
+
+/* a wash laid over a box that just changed (effects.ts): the box's own colours are untouched; its parent is positioned */
+.mo-wash { position: absolute; inset: 0; z-index: 1; border-radius: inherit; background: var(--look-ink); opacity: 0; pointer-events: none; }

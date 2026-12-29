@@ -6,6 +6,7 @@ from sqlalchemy import Connection
 
 from nexus.infra.db import (  # noqa: F401  (add the extra tables to metadata)
     feature_tables,
+    space_tables,
     stage_tables,
 )
 from nexus.infra.db.engine import make_engine

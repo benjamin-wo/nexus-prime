@@ -73,6 +73,12 @@ class Settings(BaseSettings):
     # store or broadcaster starts. ---
     stage_demo_enabled: bool = False
 
+    # --- Spaces (ADR 0009): pages the user asks Prime for, drawn from a library of tested
+    # blocks, ``/api/spaces``. The kill switch: off unless SPACES_ENABLED=true, and then only
+    # for users who have the ``spaces`` feature on (``user_features``). Off: every route
+    # answers 404 and ``me.spaces_enabled`` is false. ---
+    spaces_enabled: bool = False
+
     # --- Health -> Gym: where exercise images are served from. The default is the
     # free-exercise-db repository at the commit the catalogue was built from (its README
     # allows this); point it at your own host or bucket once the images are copied there. ---
@@ -106,6 +112,9 @@ class Settings(BaseSettings):
     # A cheap OpenRouter model that keeps Nexus's long-term memory after each turn
     # (needs OPENROUTER_API_KEY). Unset = the main model.
     memory_model: str | None = None
+    # The OpenRouter model that decides whether a chat message belongs in one of the user's spaces
+    # (needs OPENROUTER_API_KEY; docs/EVALS.md, "Space suggestions"). Blank = the main model.
+    space_suggestion_model: str | None = "mistralai/mistral-5-flash"
     # --- Forwarding addresses on AgentMail, for other mail providers. Unset = not
     # offered. Also requires TOKEN_ENCRYPTION_KEY. ---
     agentmail_api_key: SecretStr | None = None
@@ -275,6 +284,7 @@ class Settings(BaseSettings):
         "token_encryption_key",
         "email_classifier_model",
         "memory_model",
+        "space_suggestion_model",
         "research_model",
         "research_lead_model",
         "research_review_model",

@@ -752,6 +752,8 @@ NON_SURFACING = frozenset(
         "trip_status", "undo_last_change", "undo_last_meal", "undo_last_set", "unwatch_stock",
         "update_health_profile", "update_trip", "update_wallet", "watch_stock", "web_search",
         "weekly_volume", "what_moved_today", "workout_history",
+        "close_space", "list_spaces", "make_space", "read_space", "update_space",
+        "update_space_items",
     }
 )  # fmt: skip
 

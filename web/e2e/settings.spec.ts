@@ -69,3 +69,31 @@ test("Track which card paid goes back and says why when the save fails", async (
   await expect(page.getByRole("alert")).toContainText("Couldn't save that preference");
   await expect(page.getByRole("switch", { name: "Track which card paid" })).not.toBeChecked();
 });
+
+test("Space suggestions are not on the list without spaces", async ({ page }) => {
+  await fakeApi(page);
+  await page.goto("/settings");
+  await expect(page.getByRole("link", { name: /^How Nexus talks/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Space suggestions/ })).toHaveCount(0);
+});
+
+test("Space suggestions: switch it off and forget what was said no to", async ({ page }) => {
+  const state = await fakeApi(page, { spaces: true });
+  await page.goto("/settings");
+  await expect(page.getByRole("link", { name: /^Space suggestions/ }).getByText("On", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: /^Space suggestions/ }).click();
+  await expect(page).toHaveURL(/\/settings\/space-suggestions$/);
+  await expect(page.getByText("You've said no to 2 things.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Reset what I said no to" }).click();
+  await expect(page.getByText("You haven't said no to anything.")).toBeVisible();
+  const suggest = page.getByRole("switch", { name: "Suggest spaces in chat" });
+  await suggest.click();
+  await expect(suggest).not.toBeChecked();
+  await expect.poll(() => state.spaceSuggestions.changes).toEqual(["reset", "off"]);
+
+  await page.reload();
+  await expect(page.getByRole("switch", { name: "Suggest spaces in chat" })).not.toBeChecked();
+  await page.getByRole("link", { name: "Back to Settings" }).click();
+  await expect(page.getByRole("link", { name: /^Space suggestions/ }).getByText("Off", { exact: true })).toBeVisible();
+});

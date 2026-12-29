@@ -1,0 +1,113 @@
+/*
+ * Looks for spaces (ADR 0009, DESIGN.md "Spaces").
+ *
+ * A look is a named palette. SpaceFrame sets `data-look` on its root and `data-band` (1 to 4) on each band, and
+ * this file gives every band the same nine role tokens. Blocks and the frame use ONLY the role tokens, so a block
+ * is right in any band of any look:
+ *
+ *   --look-band       the band's background
+ *   --look-ink        text on it                          (at least 4.5:1 on --look-band)
+ *   --look-quiet      hairlines and empty outlines        (at least 3:1 on --look-band)
+ *   --look-mark-1..3  fills for shapes: a bar, a dot...   (each at least 3:1 on --look-band)
+ *   --look-on-mark-1..3  text drawn on those fills        (at least 4.5:1 on that mark)
+ *
+ * Band 1 is the hero band; its --look-ink is the "on-hero" text. These are the only colour literals allowed in
+ * spaces (design.test.ts), and every rule here is scoped to a [data-look], never to the rest of the app.
+ * One palette per look, the same in light and dark: the bands are colours of their own, not Paper's ground.
+ * spaces.look.test.ts works out every ratio above from these values.
+ *
+ * track: hero #b23e27, ink #221a17, gold #ffd27a, cream #f7e6d6, blue #33536b, pale #fff8f0.
+ * party: hero #54304f, ink #2b1a29, orange #f2a65a, pink #fbeff0, mint #a9d3c2, rose #8c3f52.
+ */
+
+/* ---- track: red, gold, cream --------------------------------------------------------------------------- */
+[data-look="track"] [data-band="1"] {
+  --look-band: #b23e27;
+  --look-ink: #fff8f0;
+  --look-quiet: #ffd27a;
+  --look-mark-1: #ffd27a;
+  --look-mark-2: #fff8f0;
+  --look-mark-3: #f7e6d6;
+  --look-on-mark-1: #221a17;
+  --look-on-mark-2: #221a17;
+  --look-on-mark-3: #221a17;
+}
+[data-look="track"] [data-band="2"] {
+  --look-band: #f7e6d6;
+  --look-ink: #221a17;
+  --look-quiet: #33536b;
+  --look-mark-1: #b23e27;
+  --look-mark-2: #33536b;
+  --look-mark-3: #221a17;
+  --look-on-mark-1: #fff8f0;
+  --look-on-mark-2: #fff8f0;
+  --look-on-mark-3: #fff8f0;
+}
+[data-look="track"] [data-band="3"] {
+  --look-band: #ffd27a;
+  --look-ink: #221a17;
+  --look-quiet: #33536b;
+  --look-mark-1: #b23e27;
+  --look-mark-2: #33536b;
+  --look-mark-3: #221a17;
+  --look-on-mark-1: #fff8f0;
+  --look-on-mark-2: #fff8f0;
+  --look-on-mark-3: #fff8f0;
+}
+[data-look="track"] [data-band="4"] {
+  --look-band: #fff8f0;
+  --look-ink: #221a17;
+  --look-quiet: #33536b;
+  --look-mark-1: #b23e27;
+  --look-mark-2: #33536b;
+  --look-mark-3: #221a17;
+  --look-on-mark-1: #fff8f0;
+  --look-on-mark-2: #fff8f0;
+  --look-on-mark-3: #fff8f0;
+}
+
+/* ---- party: plum, orange, mint ------------------------------------------------------------------------- */
+[data-look="party"] [data-band="1"] {
+  --look-band: #54304f;
+  --look-ink: #fbeff0;
+  --look-quiet: #a9d3c2;
+  --look-mark-1: #f2a65a;
+  --look-mark-2: #a9d3c2;
+  --look-mark-3: #fbeff0;
+  --look-on-mark-1: #2b1a29;
+  --look-on-mark-2: #2b1a29;
+  --look-on-mark-3: #2b1a29;
+}
+[data-look="party"] [data-band="2"] {
+  --look-band: #fbeff0;
+  --look-ink: #2b1a29;
+  --look-quiet: #8c3f52;
+  --look-mark-1: #8c3f52;
+  --look-mark-2: #54304f;
+  --look-mark-3: #2b1a29;
+  --look-on-mark-1: #fbeff0;
+  --look-on-mark-2: #fbeff0;
+  --look-on-mark-3: #fbeff0;
+}
+[data-look="party"] [data-band="3"] {
+  --look-band: #f2a65a;
+  --look-ink: #2b1a29;
+  --look-quiet: #54304f;
+  --look-mark-1: #54304f;
+  --look-mark-2: #8c3f52;
+  --look-mark-3: #2b1a29;
+  --look-on-mark-1: #fbeff0;
+  --look-on-mark-2: #fbeff0;
+  --look-on-mark-3: #fbeff0;
+}
+[data-look="party"] [data-band="4"] {
+  --look-band: #a9d3c2;
+  --look-ink: #2b1a29;
+  --look-quiet: #54304f;
+  --look-mark-1: #54304f;
+  --look-mark-2: #8c3f52;
+  --look-mark-3: #2b1a29;
+  --look-on-mark-1: #fbeff0;
+  --look-on-mark-2: #fbeff0;
+  --look-on-mark-3: #fbeff0;
+}

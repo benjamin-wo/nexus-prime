@@ -1,0 +1,24 @@
+/*
+ * RollingText (RollingText.tsx). The text is in the page once, in `.rt-sr`; this draws it from data-c attributes.
+ * Every digit is the same width, so a figure keeps its width while its digits change. Colour is inherited, and
+ * only transform moves; a column is clipped to its own line only for the length of a roll (an animation, roll.ts).
+ */
+.rt { display: inline; font-variant-numeric: tabular-nums lining-nums; }
+.rt-v { display: inline; }
+.rt-t { white-space: break-spaces; } /* a space at the end of a line wraps, not hangs past the edge */
+.rt-t::before, .rt-n::before, .rt-c::before { content: attr(data-c); }
+/* A word with digits stays on one line; the spaces between words may wrap. */
+.rt-w { display: inline; white-space: nowrap; }
+.rt-d { display: inline-block; position: relative; }
+.rt-n { display: inline; }
+.rt-s {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  visibility: hidden; /* shown only by its animation, so a finished or cancelled roll leaves nothing behind */
+  pointer-events: none;
+}
+.rt-c { display: block; flex: 1 1 0; min-height: 0; line-height: inherit; text-align: center; white-space: pre; }

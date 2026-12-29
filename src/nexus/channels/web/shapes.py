@@ -299,6 +299,9 @@ class MeOut(Model):
     # The Stage (ADR 0007) is on for this user: the global flag and their own switch. The
     # client draws the way in only when true.
     stage_enabled: bool = False
+    # Spaces (ADR 0009) are on for this user: the global flag and their own switch. The client
+    # draws "Your spaces" and the page only when true.
+    spaces_enabled: bool = False
 
 
 def me_out(
@@ -307,9 +310,11 @@ def me_out(
     joined_trip: UUID | None = None,
     demo: demo_cases.DemoUsage | None = None,
     stage_enabled: bool = False,
+    spaces_enabled: bool = False,
 ) -> MeOut:
     return MeOut(
         stage_enabled=stage_enabled,
+        spaces_enabled=spaces_enabled,
         user=UserOut(
             telegram_user_id=user.telegram_user_id,
             role=user.role.value,

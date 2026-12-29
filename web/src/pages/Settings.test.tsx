@@ -79,6 +79,46 @@ describe("Settings", () => {
     expect(screen.queryByRole("combobox")).toBeNull();
   });
 
+  it("shows Space suggestions only to someone who has spaces, and asks nothing about it otherwise", async () => {
+    const calls = mockApi({ "GET /spaces/suggestions": () => ({ enabled: false, blocked: 1, shown: true }) });
+    renderSettings(me());
+    expect(rowNames()).not.toContain("Space suggestions");
+    expect(calls.some((c) => c.path === "/spaces/suggestions")).toBe(false);
+  });
+
+  it("leaves Space suggestions out while the server only records them", async () => {
+    const calls = mockApi({ "GET /spaces/suggestions": () => ({ enabled: true, blocked: 0, shown: false }) });
+    renderSettings({ ...me(), spaces_enabled: true });
+    await waitFor(() => expect(calls.some((c) => c.path === "/spaces/suggestions")).toBe(true));
+    expect(rowNames()).not.toContain("Space suggestions");
+  });
+
+  it("lists Space suggestions after How Nexus talks with spaces on, and opens it", async () => {
+    mockApi({ "GET /spaces/suggestions": () => ({ enabled: false, blocked: 1, shown: true }) });
+    renderSettings({ ...me(), spaces_enabled: true });
+    await waitFor(() => expect(rowNames()).toContain("Space suggestions"));
+    expect(rowNames()).toEqual([
+      "Telegram updates",
+      "Time zone",
+      "Shared trips",
+      "Notifications",
+      "How Nexus talks",
+      "Space suggestions",
+      "Receipts by email",
+      "Import a statement",
+      "Categories",
+      "Wallets",
+      "Category rules",
+      "What Nexus remembers",
+      "Health data",
+      "Download or delete",
+      "Model costs",
+    ]);
+    await waitFor(() => expect(row("Space suggestions")).toHaveTextContent("Off"));
+    await userEvent.click(row("Space suggestions"));
+    expect(await screen.findByRole("switch", { name: "Suggest spaces in chat" })).not.toBeChecked();
+  });
+
   it("links each row to its own page, keeping the pages that already had an address", () => {
     mockApi({});
     renderSettings(me());

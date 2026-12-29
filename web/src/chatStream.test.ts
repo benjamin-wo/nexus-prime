@@ -99,6 +99,25 @@ describe("streamChat", () => {
     expect(await again).toEqual([]);
   });
 
+  it("sends the open page with the message only when given one", async () => {
+    const stream = sseBody();
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(stream.response);
+    const done = streamChat("what is this?", () => {}, undefined, { kind: "trip", id: "3f2b8c1e-5a47-4d0e-9a53-6c1f0b7d2e44", tab: "plan" });
+    stream.send(frame("replies", []));
+    await done;
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+      message: "what is this?",
+      context: { kind: "trip", id: "3f2b8c1e-5a47-4d0e-9a53-6c1f0b7d2e44", tab: "plan" },
+    });
+
+    const quiet = sseBody();
+    fetch.mockResolvedValue(quiet.response);
+    const again = streamChat("hi", () => {}, undefined, null);
+    quiet.send(frame("replies", []));
+    await again;
+    expect(String(fetch.mock.calls[1][1]?.body)).toBe('{"message":"hi"}');
+  });
+
   it("is not started when the network fails or the proxy answers with an error", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
     await expect(streamChat("hi", () => {})).rejects.toBeInstanceOf(StreamNotStarted);

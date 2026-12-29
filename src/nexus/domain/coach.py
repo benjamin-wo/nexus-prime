@@ -2,9 +2,10 @@
 suggests changing. Pure and table-driven, with no I/O and no model: the model fills a plan, code
 decides whether it may be shown, and every number in a proposal is worked out here (ADR 0004).
 
-Wellness only. Nothing here diagnoses, treats or programs around pain or an injury: a message
-that mentions either is a referral to a professional (``mentions_pain``), and nobody under 18
-is given a drafted plan (``application/coach.py`` checks the age).
+Wellness only. Nothing here diagnoses or treats anything, and nobody under 18 is given a
+drafted plan (``application/coach.py`` checks the age). Pain or an injury a user mentions is not
+refused: the coach adapts to it in the plan, and a message with an urgent sign still goes to
+the red-flag reply (``health_safety.red_flags``).
 
 The limits below are **conservative design choices, not sourced guidance**. The research report
 ("Nexus Health wearables nutrition agent", section D) says the "RPE/RIR and volume citations
@@ -423,23 +424,6 @@ def _schedule_problems(
         if routine.name.strip().casefold() not in {n.strip().casefold() for n in named}:
             problems.append(f"routine {routine.name!r} isn't in the schedule")
     return problems
-
-
-# --- pain and injury ------------------------------------------------------------------------
-
-_PAIN = re.compile(
-    r"\b(?:pain\w*|hurts?|hurting|ach(?:e|es|ing)|injur\w+|sprain\w*|strain(?:ed)?|torn|tore|tear|"
-    r"tendon\w*|tendin\w+|ligament\w*|herniat\w+|slipped disc|sciatica|dislocat\w+|fractur\w+|"
-    r"broke(?:n)? my|surgery|rehab\w*|physio\w*|twinge\w*|pinch(?:ed|ing)|"
-    r"(?:knee|shoulder|back|hip|elbow|wrist|ankle|neck)s? (?:is|are|has been|have been)? ?"
-    r"(?:bad|sore|stiff|swollen|clicking|popping|locking|giving way))\b"
-)
-
-
-def mentions_pain(text: str) -> bool:
-    """Whether the words mention pain or an injury. Deliberately broad: a wrong guess means
-    the user is pointed to a professional, which costs nothing."""
-    return bool(_PAIN.search(text.casefold().replace("\u2019", "'")))
 
 
 # --- proposing changes from the log --------------------------------------------------------

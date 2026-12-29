@@ -1,0 +1,151 @@
+/*
+ * Fill block (spaces plan step 1.5). Colours only from the band's --look-* roles; the frame draws the
+ * band, the heading and the outer spacing, so nothing here sets a margin around the block. Sizes follow
+ * the container the frame names `space-block`, never the screen.
+ */
+.fill {
+  display: grid;
+  gap: var(--space-4);
+  font-family: var(--font-ui);
+  color: var(--look-ink);
+  min-width: 0;
+}
+
+.fill-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "num words log";
+  align-items: center;
+  column-gap: var(--space-4);
+  row-gap: var(--space-3);
+  min-width: 0;
+  max-width: 32rem; /* keeps Log near the figure on a wide page */
+}
+.fill-head[data-stacked] {
+  grid-template-areas: "num . log" "words words words";
+}
+.fill-head:not(:has(.fill-log)) { grid-template-columns: auto minmax(0, 1fr); }
+.fill-head p { margin: 0; }
+
+.fill-num {
+  position: relative; /* the burst comes from here */
+  grid-area: num;
+  font-size: clamp(3.25rem, 22cqi, 5.5rem);
+  font-weight: 700;
+  line-height: 0.85;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.fill-words {
+  grid-area: words;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+.fill-togo, .fill-reached { font-weight: 700; }
+.fill-measure { font-weight: 650; font-size: 1.0625rem; overflow-wrap: anywhere; }
+.fill-of { font-weight: 500; overflow-wrap: anywhere; }
+.fill-none { font-size: 1.0625rem; font-weight: 650; }
+
+.fill-reached {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.fill-tick {
+  flex: none;
+  box-sizing: content-box;
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--look-mark-1);
+  stroke: var(--look-on-mark-1);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+/* The marks: a square each; solid done, dashed to go, round once past the target. */
+.fill-marks {
+  display: grid;
+  grid-template-columns: repeat(var(--fill-cols-narrow), minmax(0, 2.75rem));
+  gap: 6px;
+}
+@container space-block (min-width: 30rem) {
+  .fill-marks {
+    grid-template-columns: repeat(var(--fill-cols-wide), minmax(0, 2.75rem));
+    gap: 8px;
+  }
+}
+.fill-mark {
+  display: block;
+  aspect-ratio: 1;
+  border-radius: 28%;
+  border: 2px dashed var(--look-quiet);
+}
+.fill-mark[data-state="on"] {
+  background: var(--look-mark-1);
+  border: 2px solid var(--look-mark-1);
+}
+.fill-mark[data-state="over"] {
+  background: var(--look-mark-2);
+  border: 2px solid var(--look-mark-2);
+  border-radius: 50%;
+}
+
+/* The bar, for a count too big for marks. The fill is as wide as the bar and slides in from the left behind the bar's
+   rounded edge, so it moves by transform and keeps its shape. */
+.fill-bar {
+  box-sizing: border-box;
+  height: 1.75rem;
+  padding: 4px;
+  border-radius: 999px;
+  border: 2px solid var(--look-quiet);
+}
+.fill-bar-track { display: block; height: 100%; overflow: hidden; border-radius: 999px; }
+.fill-bar-on {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--look-mark-1);
+  transform: translate3d(calc((var(--fill-f, 0) - 1) * 100%), 0, 0);
+}
+.fill-bar-on[data-reached] { background: var(--look-mark-2); }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* A transition carries on from where the bar is when the next change arrives. */
+  .fill-bar-on { transition: transform var(--mo-dur-figure) var(--mo-ease-out); }
+  /* Until the block first comes into view its shapes wait, and the words never do. */
+  .fill[data-enter="pending"] .fill-mark { transform: scale(0); }
+  .fill[data-enter="pending"] .fill-bar-on { transform: translate3d(-100%, 0, 0); }
+  /* the tick of a target reached just now springs once */
+  .fill[data-celebrate] .fill-tick { animation: mo-pop var(--mo-dur-normal) var(--mo-ease-spring) backwards; }
+}
+
+/* The Log pill: 44px, an outline in ink so it never depends on a mark colour. */
+.fill-log {
+  grid-area: log;
+  align-self: start;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 2px solid var(--look-ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--look-ink);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.fill-log:hover { background: color-mix(in srgb, var(--look-ink) 12%, transparent); }
+.fill-log:active { background: color-mix(in srgb, var(--look-ink) 20%, transparent); }
+.fill-log:focus-visible { outline: 3px solid var(--look-ink); outline-offset: 3px; }

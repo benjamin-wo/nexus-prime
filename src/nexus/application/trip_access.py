@@ -232,6 +232,18 @@ async def find_trip(uow: UowFactory, actor: User, name: str | None, *, now: date
     return Found(picked, opened)
 
 
+async def found_by_id(uow: UowFactory, actor: User, trip_id: UUID) -> Found:
+    """The trip with this id as the actor may see it (their own, or one they were added to,
+    without its money). NotFound for any other, as for one that doesn't exist, so the answer
+    never says whether a trip is there. Access is checked by ``open_trip``."""
+    opened = await open_trip(uow(), actor, trip_id)
+    async with uow() as tx:
+        trip = await tx.trips.get_trip(opened.access.owner_id, trip_id)
+    if trip is None:  # pragma: no cover - deleted since the access check
+        raise NotFound("no trip with that id")
+    return Found(trip if opened.access.is_owner else without_trip_money(trip), opened)
+
+
 async def shared_trip_named_in(uow: UowFactory, actor: User, text: str) -> Found | None:
     """The one trip the actor was added to whose destination ("Tokyo", "Japan") the text
     mentions, for a screenshot sent with a caption like "add these to our Japan trip".

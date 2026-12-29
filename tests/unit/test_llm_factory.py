@@ -12,6 +12,7 @@ from nexus.infra.llm.factory import (
     build_email_reader,
     build_memory_model,
     build_screener,
+    build_space_suggester,
 )
 from nexus.settings import Settings
 
@@ -175,6 +176,32 @@ def test_email_and_memory_reads_run_without_reasoning(monkeypatch: pytest.Monkey
     gemini = settings(llm_provider="gemini", gemini_api_key="g-key")
     main = build_chat_models(gemini).primary
     assert build_email_reader(gemini, main) is main
+
+
+def test_space_suggestions_have_their_own_model_that_thinks_a_little(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENROUTER_PROVIDERS", "deepinfra")
+    values: dict[str, Any] = {
+        "llm_provider": "openrouter",
+        "openrouter_api_key": "or-key",
+        "openrouter_model": "deepseek/deepseek-v4.1-flash",
+    }
+    config = settings(**values)
+    primary = build_chat_models(config).primary
+    own = build_space_suggester(config, primary)
+    assert model_name(own) == "mistralai/mistral-5-flash"
+    assert isinstance(own, ChatOpenAI)  # and not on the main model's pinned providers
+    assert own.extra_body == {"reasoning": {"effort": "low"}, **USAGE}
+    # Left blank: the main model, without reasoning, on its own providers.
+    blank = build_space_suggester(settings(**values, space_suggestion_model=" "), primary)
+    assert model_name(blank) == "deepseek/deepseek-v4.1-flash"
+    assert isinstance(blank, ChatOpenAI) and blank.extra_body is not None
+    assert blank.extra_body["reasoning"] == {"enabled": False}
+    # Without an OpenRouter key there is no such model to ask.
+    gemini = settings(llm_provider="gemini", gemini_api_key="g-key")
+    main = build_chat_models(gemini).primary
+    assert build_space_suggester(gemini, main) is main
 
 
 def test_the_research_team_writes_without_reasoning() -> None:

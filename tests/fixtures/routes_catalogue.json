@@ -2114,6 +2114,201 @@
   "methods": [
    "GET"
   ],
+  "path": "/api/spaces",
+  "endpoint": "list_spaces",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "SpaceListOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "DELETE"
+  ],
+  "path": "/api/spaces/suggestions",
+  "endpoint": "reset_suggestions",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "SuggestionsOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
+  "path": "/api/spaces/suggestions",
+  "endpoint": "get_suggestions",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "SuggestionsOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "PATCH"
+  ],
+  "path": "/api/spaces/suggestions",
+  "endpoint": "set_suggestions",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "SuggestionsOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/spaces/undo",
+  "endpoint": "undo",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "UndoneOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "DELETE"
+  ],
+  "path": "/api/spaces/{space_id}",
+  "endpoint": "delete_space",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "DeletedOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
+  "path": "/api/spaces/{space_id}",
+  "endpoint": "get_space",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "SpaceDetailOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "PATCH"
+  ],
+  "path": "/api/spaces/{space_id}",
+  "endpoint": "change_space",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "ChangeOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/spaces/{space_id}/archive",
+  "endpoint": "archive_space",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "ChangeOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/spaces/{space_id}/items",
+  "endpoint": "add_item",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "ChangeOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "DELETE"
+  ],
+  "path": "/api/spaces/{space_id}/items/{item_id}",
+  "endpoint": "remove_item",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "ChangeOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "PATCH"
+  ],
+  "path": "/api/spaces/{space_id}/items/{item_id}",
+  "endpoint": "update_item",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "ChangeOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "POST"
+  ],
+  "path": "/api/spaces/{space_id}/restore",
+  "endpoint": "restore_space",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "ChangeOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
   "path": "/api/spending/months",
   "endpoint": "spending_months",
   "dependencies": [
