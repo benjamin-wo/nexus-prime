@@ -1,6 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 
 import type { Setup, VoicePreset, VoiceSettings } from "../src/api";
+import { createSpacesFake, type SpacesFake } from "./fake-spaces";
 
 type WalletRef = { id: string; name: string; kind: string };
 type PaidWith = { id: string; name: string; kind: string; last4: string | null };
@@ -218,6 +219,9 @@ export async function fakeApi(
     /** Prime shows views as cards in the chat (GET /config says so): "how am I doing this month?" brings the month
      * outlook and "had chicken rice" the day's food, each with GET /views/{kind} behind it (made-up figures). */
     views = false,
+    /** GET /config says the server takes the open page with a message (`page_context`), as the current server does.
+     * False is an older server, which refuses a field it doesn't know: a message that carries one gets a 422. */
+    pageContext = true,
     /** Whether the "Track which card paid" preference starts on (GET /me and PUT /settings/preferences). */
     trackCards = true,
     /** Whether Invest and Travel are in the menu (GET /me preferences, and PUT /settings/preferences): true shows
@@ -235,6 +239,11 @@ export async function fakeApi(
     telegramLinked = true,
     /** Start with no transactions at all, as a brand-new person has (the made-up ones are not there). */
     noTransactions = false,
+    /** Spaces (ADR 0009) are on for this person (GET /me `spaces_enabled`) and /spaces answers with two made-up spaces.
+     * Off, /me says nothing of them and every /spaces route answers 404 (and is noted in `state.spaces.requests`). */
+    spaces = false,
+    /** A made-up space that tracks the body, with Health consent missing: opening it answers 403. */
+    spacesNeedHealth = false,
   } = {},
 ) {
   let session = signedIn || demo;
@@ -364,8 +373,12 @@ export async function fakeApi(
     csrf_token: "csrf-1",
     preferences: { ...preferences },
     demo: demoSession ? { expires_at: demoEnds, messages_left: demoLeft } : null,
+    ...(spaces ? { spaces_enabled: true } : {}),
   });
+  const spacesFake = createSpacesFake({ on: spaces, needsHealth: spacesNeedHealth });
   const state: {
+    /** The spaces API's stand-in: what it was asked, what it holds and a few switches (see fake-spaces.ts). */
+    spaces: SpacesFake;
     /** How many times GET /me/export was asked for (429s included). */
     exports: number;
     /** The `days` of every GET /ops/costs, in order (a member's 404s included). */
@@ -379,6 +392,10 @@ export async function fakeApi(
     txWrites: Record<string, unknown>[];
     lastPress?: string;
     chatSent: string[];
+    /** The `context` (the open page) each POST /chat and /chat/stream carried, null for none, in order. */
+    chatContexts: unknown[];
+    /** The `context` field of each POST /chat/voice (its JSON text), null for none, in order. */
+    voiceContexts: (string | null)[];
     /** How many times POST /demo was asked for (refusals and failures included). */
     demoStarts: number;
     /** Every POST /chat/voice: the upload's file name, type and size. */
@@ -519,6 +536,7 @@ export async function fakeApi(
       emails: Record<string, unknown>[];
     };
   } = {
+    spaces: spacesFake,
     exports: 0,
     costRequests: [],
     deletes: [],
@@ -581,6 +599,8 @@ export async function fakeApi(
     keepMinePosts: [],
     settlePosts: [],
     chatSent: [],
+    chatContexts: [],
+    voiceContexts: [],
     demoStarts: 0,
     voiceSent: [],
     trades: [],
@@ -978,11 +998,16 @@ export async function fakeApi(
       return json(route, { detail: "guests can only open the trips they are on" }, 403);
     }
     if (path === "/config")
-      return json(route, { bot_username: "nexus_test_bot", views_enabled: views });
+      return json(route, { bot_username: "nexus_test_bot", views_enabled: views, page_context: pageContext });
     if (path.startsWith("/views/") && views) {
       const kind = path.slice("/views/".length);
       const view = VIEWS[kind];
       return view ? json(route, { view_id: kind, kind, params: view.params, caption: view.caption, summary: view.summary }) : json(route, { detail: "no such view" }, 404);
+    }
+    if (path === "/spaces" || path.startsWith("/spaces/")) {
+      const answer = spacesFake.handle(method, path, body, url.searchParams);
+      if (answer === "drop") return route.abort("failed");
+      if (answer) return json(route, answer.body, answer.status);
     }
     if (path === "/me") {
       if (!session) return json(route, { detail: "not signed in" }, 401);
@@ -3558,7 +3583,9 @@ export async function fakeApi(
                 shown.map((v) => `event: view.show\ndata: ${JSON.stringify(v)}\n\n`).join("") +
                 `event: replies\ndata: ${JSON.stringify(replies)}\n\n`,
             });
+      if (!pageContext && "context" in body) return json(route, { detail: "extra fields not permitted" }, 422);
       state.chatSent.push(String(body.message));
+      state.chatContexts.push(body.context ?? null);
       if (demoSession) {
         // A demo has a few messages; the reply itself says when they are used up.
         if (demoLeft <= 0) return answer(route, [{ text: "That's the end of the demo's messages. Sign in with Telegram to keep going.", buttons: [] }]);
@@ -3628,6 +3655,7 @@ export async function fakeApi(
       const contentType = /name="audio";[^\r]*\r\nContent-Type: ([^\r]*)/.exec(text)?.[1] ?? "";
       const bytes = Math.max(0, raw.length - text.indexOf("\r\n\r\n") - 4);
       state.voiceSent.push({ filename, contentType, bytes });
+      state.voiceContexts.push(/name="context"\r\n\r\n([^\r]*)/.exec(text)?.[1] ?? null);
       const refusals: Record<number, string> = {
         413: "That's too long — keep voice notes under 2 minutes.",
         415: "That audio format isn't supported.",

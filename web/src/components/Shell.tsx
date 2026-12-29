@@ -313,7 +313,7 @@ export function Shell({
         {library(true)}
         <i ref={barDot.dot} className="current-dot" aria-hidden="true" />
       </nav>
-      {libraryOpen && <Library preferences={me.preferences} close={() => setLibraryOpen(false)} />}
+      {libraryOpen && <Library preferences={me.preferences} spaces={me.spaces_enabled === true} close={() => setLibraryOpen(false)} />}
     </div>
     </PreviousPage.Provider>
   );

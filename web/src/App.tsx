@@ -53,6 +53,7 @@ const NotFound = lazyNamed(() => import("./pages/NotFound"), "NotFound");
 const Ledger = lazyNamed(() => import("./pages/Ledger"), "Ledger");
 const Settings = lazyNamed(() => import("./pages/Settings"), "Settings");
 const SettingsSection = lazyNamed(() => import("./pages/Settings"), "SettingsSection");
+const SpacePage = lazyNamed(() => import("./pages/Space"), "SpacePage");
 const TripInvite = lazyNamed(() => import("./pages/TripInvite"), "TripInvite");
 const Upcoming = lazyNamed(() => import("./pages/Upcoming"), "Upcoming");
 const StagePage = lazyNamed(() => import("./unreleased/stage/StagePage"), "StagePage");
@@ -202,7 +203,7 @@ function Cockpit({ me }: { me: Me }) {
   const closeSaved = useCallback(() => setSaved(null), []);
   const closeNotice = useCallback(() => setNotice(null), []);
   const refresh = useCallback(() => {
-    for (const key of ["transactions", "summary", "ious", "budgets", "bills", "salary", "category-explanation", "email", "home", "runs", "investments", "watchlist", "stock", "plans", "plan", "wallets", "health", "memories", "view", "trip", "trips", "trip-places", "trip-hops", "trip-members", "trip-activity", "loose-bookings", "next-trip", "research"]) void client.invalidateQueries({ queryKey: [key] });
+    for (const key of ["transactions", "summary", "ious", "budgets", "bills", "salary", "category-explanation", "email", "home", "runs", "investments", "watchlist", "stock", "plans", "plan", "wallets", "health", "memories", "view", "trip", "trips", "trip-places", "trip-hops", "trip-members", "trip-activity", "loose-bookings", "next-trip", "research", "space", "spaces"]) void client.invalidateQueries({ queryKey: [key] });
   }, [client]);
   // After a chat reply: the pages may have changed, and so may the menu (it follows `me`, and Prime can add
   // a section), and in the demo the messages left.
@@ -282,6 +283,7 @@ function Cockpit({ me }: { me: Me }) {
             <Route path="/travel" element={<TripsPage onAsk={askChat} />} />
             <Route path="/travel/trips/:id" element={<TripPage onAsk={askChat} />} />
             <Route path="/travel/research/:id" element={<ResearchPage />} />
+            <Route path="/spaces/:id" element={<SpacePage me={me} />} />
             <Route path="/health" element={<HealthHome onOpenChat={() => setChat({})} />} />
             {/* Food and Weight folded into Today. */}
             <Route path="/health/food" element={<RedirectKeepingQuery to="/health" />} />

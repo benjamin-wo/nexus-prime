@@ -1,8 +1,9 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, Fragment, Suspense, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 
 import { api, apiForm, ApiError, type ChatHistory, type Demo, type Reply } from "../api";
+import { spaceKey, type SpaceDetail } from "../api/spaces";
 import {
   RECOVER_EVERY_MS,
   RECOVER_TRIES,
@@ -14,6 +15,9 @@ import {
 } from "../chatStream";
 import { messagesLeft } from "../demo";
 import { lazyNamed } from "../lazyPage";
+import { pageContextOf, pageLabel, sharedPage, spaceIdOf, usePageContextEnabled, type PageContext } from "../pageContext";
+import { announceSpaceChanged } from "../spaceChat";
+import { PageChip } from "./PageChip";
 import { openExternal } from "../telegram";
 import { orderViews, useViewsEnabled } from "../views/hooks";
 import type { CardView } from "../views/types";
@@ -103,6 +107,14 @@ const SUGGESTIONS = [
   "How's my dining budget?",
   "What moved in my portfolio today?",
   "I spent 12.50 on lunch at Kopi Corner",
+];
+
+/** What to try over a space, whichever space it is. A chip that needs detail (`fill`) puts its start in the message
+ * box for the person to finish; the others send. */
+const SPACE_SUGGESTIONS: { label: string; fill?: string }[] = [
+  { label: "Log a result", fill: "Log a result: " },
+  { label: "What's next?" },
+  { label: "Change this page", fill: "Change this page: " },
 ];
 
 // After this long, the typing bubble also says it's still going.
@@ -281,6 +293,27 @@ export function ChatDrawer({
   const phone = useMediaQuery(PHONE_QUERY);
   const navigate = useNavigate();
   const handle = useRef<HTMLDivElement>(null);
+  // The page behind the chat, and whether the chat may tell the server about it. Read when a message is sent, not
+  // when the drawer opened, so the refs hold the latest. Turning it off lasts as long as this chat is open.
+  const location = useLocation();
+  const where = useRef({ pathname: location.pathname, search: location.search });
+  where.current = { pathname: location.pathname, search: location.search };
+  const page = pageContextOf(location.pathname, location.search);
+  const sharing = usePageContextEnabled();
+  const [shareOff, setShareOff] = useState(false);
+  const shareOffNow = useRef(shareOff);
+  shareOffNow.current = shareOff;
+  // Over a space on a phone the sheet is shorter, so the page shows behind it.
+  const overSpace = page?.kind === "space";
+  // A space's title, for the chip only, and only if the page has already put it in the cache (never fetched here,
+  // never sent: the server builds its own label).
+  const openSpace = useQuery<SpaceDetail, Error, string>({
+    queryKey: spaceKey.one(page?.kind === "space" ? (page.id ?? "") : ""),
+    queryFn: () => Promise.reject(new Error("not fetched here")),
+    enabled: false,
+    select: (space) => space.title,
+  });
+  const pageName = page ? (page.kind === "space" && openSpace.data ? openSpace.data : pageLabel(page)) : "";
   // Whether the list is scrolled to the newest message, so it can stay there when the keyboard resizes it.
   const atEnd = useRef(true);
   // Keep to the newest message, except right after loading older ones.
@@ -362,6 +395,9 @@ export function ChatDrawer({
           views: r.views?.length ? r.views : i === replies.length - 1 && streamed.length ? streamed : undefined,
         })),
       ]);
+      // A reply while a space is open may have changed it: its page is told before it refreshes, to scroll to what changed.
+      const space = spaceIdOf(where.current.pathname, where.current.search);
+      if (space) announceSpaceChanged(space);
       onChanged();
     } catch (e) {
       if (failed) {
@@ -409,13 +445,28 @@ export function ChatDrawer({
   /** A typed message: followed live through the stream; sent the usual way only when the stream
    * could not start (so nothing was sent twice). */
   async function turn(text: string): Promise<Reply[]> {
+    const context = await openPage();
     try {
-      return await streamChat(text, onStep, onView);
+      return await streamChat(text, onStep, onView, context);
     } catch (e) {
-      if (e instanceof StreamNotStarted) return api<Reply[]>("/chat", { method: "POST", body: { message: text } });
+      if (e instanceof StreamNotStarted)
+        return api<Reply[]>("/chat", { method: "POST", body: context ? { message: text, context } : { message: text } });
       if (e instanceof StreamInterrupted) return recover(text, e.startedAt);
       throw e;
     }
+  }
+
+  /** The page to send with a message now: the one open at this moment (the address is read before anything is
+   * awaited), if the person hasn't turned it off and the server takes it. */
+  function openPage(): Promise<PageContext | null> {
+    if (shareOffNow.current) return Promise.resolve(null);
+    return sharedPage(client, where.current.pathname, where.current.search);
+  }
+
+  /** Starter text for the message box, cursor at the end, for the person to finish. */
+  function startDraft(text: string) {
+    setDraft(text);
+    cursorToEnd.current = true;
   }
 
   function say(text: string) {
@@ -432,9 +483,13 @@ export function ChatDrawer({
   function sendVoice({ blob, filename }: Recorded) {
     const placeholder: Message = { from: "user", text: VOICE_PLACEHOLDER, buttons: [] };
     setMessages((m) => [...m, placeholder]);
-    const form = new FormData();
-    form.append("audio", blob, filename);
-    void run(apiForm<Reply[]>("/chat/voice", form), (e) => {
+    const sending = openPage().then((context) => {
+      const form = new FormData();
+      form.append("audio", blob, filename);
+      if (context) form.append("context", JSON.stringify(context));
+      return apiForm<Reply[]>("/chat/voice", form);
+    });
+    void run(sending, (e) => {
       // Nothing was understood, so there is nothing to show of what was said.
       setMessages((m) => m.filter((x) => x !== placeholder));
       setNote({ kind: "error", text: voiceFailure(e) });
@@ -529,7 +584,7 @@ export function ChatDrawer({
   // In the body, not in the page: the page's pull-to-refresh listens on (and slides) everything inside
   // it, and a drag in the chat must neither refresh the page nor move the chat.
   return (
-    <Overlay shape="panel" modal={phone} className="drawer" labelledBy="chat-title" initialFocus="#chat-input" onClose={onClose} handle={handle}>
+    <Overlay shape="panel" modal={phone} className={overSpace ? "drawer drawer-over-page" : "drawer"} labelledBy="chat-title" initialFocus="#chat-input" onClose={onClose} handle={handle}>
       <div ref={handle} className="overlay-handle">
       <span className="overlay-grab" aria-hidden="true" />
       <header>
@@ -640,7 +695,7 @@ export function ChatDrawer({
           </Fragment>
         ))}
         {messages.length === 0 && !loaded && !busy && <HistoryPlaceholder />}
-        {messages.length === 0 && loaded && !busy && (
+        {messages.length === 0 && loaded && !busy && !overSpace && (
           // An empty chat is Prime, waiting: its mark breathing in the middle, with no words to read.
           <div className="chat-hush" aria-hidden="true">
             <NexusMark size={56} state={voice.recording ? "listening" : "idle"} />
@@ -651,10 +706,10 @@ export function ChatDrawer({
       </div>
       <form onSubmit={send}>
         {messages.length === 0 && loaded && !busy && !voice.recording && (
-          <ChipGroup aria-label="Suggestions" className="chat-suggest">
-            {SUGGESTIONS.map((suggestion) => (
-              <Chip key={suggestion} onClick={() => say(suggestion)}>
-                {suggestion}
+          <ChipGroup aria-label="Suggestions" className={overSpace ? "chat-suggest chat-suggest-wrap" : "chat-suggest"}>
+            {(overSpace ? SPACE_SUGGESTIONS : SUGGESTIONS.map((label) => ({ label, fill: undefined }))).map(({ label, fill }) => (
+              <Chip key={label} onClick={() => (fill === undefined ? say(label) : startDraft(fill))}>
+                {label}
               </Chip>
             ))}
           </ChipGroup>
@@ -676,6 +731,7 @@ export function ChatDrawer({
             {note.text}
           </p>
         )}
+        {sharing && page && <PageChip name={pageName} off={shareOff} onToggle={() => setShareOff((off) => !off)} />}
         <label className="sr-only" htmlFor="chat-input">
           Message
         </label>

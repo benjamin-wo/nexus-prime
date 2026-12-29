@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
 import { DEPARTMENTS, inMenu, type MenuPreferences } from "../departments";
+import { lazyNamed } from "../lazyPage";
 import { Icon, type IconName } from "./Icon";
 import { Sheet } from "./Sheet";
 import { Button } from "./ui";
+
+// Fetched only when Spaces is on for the person and the Library is opened, so the main bundle holds none of it.
+const YourSpaces = lazyNamed(() => import("./YourSpaces"), "YourSpaces");
 
 const areas: Record<string, { icon: IconName; hint: string; keywords?: string }> = {
   accounting: { icon: "accounting", hint: "Spending, bills and budgets" },
@@ -13,8 +17,9 @@ const areas: Record<string, { icon: IconName; hint: string; keywords?: string }>
   health: { icon: "walk", hint: "Food, weight and workouts" },
 };
 
-/** A local index of destinations. Searches never leave this component. */
-export function Library({ preferences, close }: { preferences?: MenuPreferences; close: () => void }) {
+/** A local index of destinations. Searches never leave this component. `spaces` is the per-person switch for
+ * Spaces: without it the list is not asked for and nothing about spaces shows. */
+export function Library({ preferences, spaces = false, close }: { preferences?: MenuPreferences; spaces?: boolean; close: () => void }) {
   const { pathname } = useLocation();
   const inSettings = pathname === "/settings" || pathname.startsWith("/settings/");
   const [query, setQuery] = useState("");
@@ -59,6 +64,11 @@ export function Library({ preferences, close }: { preferences?: MenuPreferences;
           ))}
           {!links.length && <p role="status">No pages found. Try “budget”, “trips” or “workout”.</p>}
         </nav>
+        {spaces && (
+          <Suspense fallback={null}>
+            <YourSpaces words={words} close={close} />
+          </Suspense>
+        )}
         <Link className="library-settings" to="/settings" onClick={close} aria-current={inSettings ? "page" : undefined}>Settings and menu preferences</Link>
       </div>
     </Sheet>
