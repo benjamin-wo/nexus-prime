@@ -462,7 +462,9 @@ def test_trend_of_times_money_and_counts() -> None:
     assert data["lowerIsBetter"] is True
     assert data["points"][1]["value"] == fig("25:10", 1510.0)
 
-    saved = s.add({"kind": "measure", "label": "Saved", "unit": "amount", "currency": "SGD"})
+    saved = s.add(
+        {"kind": "measure", "label": "Saved", "unit": "amount", "adds_up": False, "currency": "SGD"}
+    )
     s.result(saved, "100", "2026-11-01")
     s.result(saved, "350.5", "2026-12-01")
     data = s.data("trend", saved)
@@ -473,7 +475,9 @@ def test_trend_of_times_money_and_counts() -> None:
 
 def test_trend_of_a_count_runs_a_total() -> None:
     s = Scene()
-    m = s.add({"kind": "measure", "label": "Push-ups", "unit": "count", "target": "500"})
+    m = s.add(
+        {"kind": "measure", "label": "Push-ups", "unit": "count", "adds_up": True, "target": "500"}
+    )
     s.result(m, "30", "2026-12-01")
     s.result(m, "25", "2026-12-02")
     s.result(m, "40", "2026-12-03")
@@ -511,7 +515,15 @@ def test_trend_with_no_results_yet_is_still_a_trend_with_an_empty_line() -> None
 
 def count_scene(target: str = "30") -> tuple[Scene, Item]:
     s = Scene()
-    m = s.add({"kind": "measure", "label": "Invitations sent", "unit": "count", "target": target})
+    m = s.add(
+        {
+            "kind": "measure",
+            "label": "Invitations sent",
+            "unit": "count",
+            "adds_up": True,
+            "target": target,
+        }
+    )
     return s, m
 
 
@@ -527,6 +539,7 @@ def test_fill_counts_what_is_done_and_what_is_left_as_plain_numbers() -> None:
         "remaining": fig("14", 14.0),
         "shape": "marks",
         "fraction": pytest.approx(16 / 30, abs=1e-4),
+        "addsUp": True,
     }
 
 
@@ -558,8 +571,94 @@ def test_fill_is_marks_up_to_sixty_and_a_bar_beyond() -> None:
 
 def test_fill_without_a_target_is_a_list() -> None:
     s = Scene()
-    m = s.add({"kind": "measure", "label": "Push-ups", "unit": "count"})
+    m = s.add({"kind": "measure", "label": "Push-ups", "unit": "count", "adds_up": True})
     assert s.render("fill", m)["block"] == "list"
+
+
+def test_results_that_stand_alone_are_never_summed() -> None:
+    """Someone logs "did 20 push-ups" a few times: that is 20 at best, not 60."""
+    s = Scene()
+    m = s.add(
+        {
+            "kind": "measure",
+            "label": "Push-ups in one go",
+            "unit": "count",
+            "adds_up": False,
+            "target": "30",
+        }
+    )
+    s.result(m, "20", "2026-12-01")
+    s.result(m, "20", "2026-12-02")
+    s.result(m, "18", "2026-12-03")
+    s.result(m, "20", "2026-12-04")
+    fill = s.data("fill", m)
+    assert fill["addsUp"] is False
+    assert (fill["done"], fill["remaining"]) == (fig("20", 20.0), fig("10", 10.0))
+    assert fill["fraction"] == pytest.approx(20 / 30, abs=1e-4)
+    trend = s.data("trend", m)
+    assert [p["value"] for p in trend["points"]] == [
+        fig("20", 20.0), fig("20", 20.0), fig("18", 18.0), fig("20", 20.0),
+    ]  # fmt: skip
+    assert (trend["direction"], trend["change"]) == ("flat", "no change")
+
+
+def test_the_best_result_of_a_stand_alone_count_is_the_highest_and_can_pass_the_target() -> None:
+    s = Scene()
+    m = s.add(
+        {"kind": "measure", "label": "Push-ups", "unit": "count", "adds_up": False, "target": "30"}
+    )
+    assert s.data("fill", m)["done"] == fig("0", 0.0)  # nothing yet
+    s.result(m, "12", "2026-12-01")
+    s.result(m, "33", "2026-12-02")
+    s.result(m, "25", "2026-12-03")
+    fill = s.data("fill", m)
+    assert (fill["done"], fill["remaining"], fill["fraction"]) == (
+        fig("33", 33.0), fig("0", 0.0), 1.0,
+    )  # fmt: skip
+
+
+def test_results_that_add_up_are_summed_and_plotted_as_a_running_total() -> None:
+    s = Scene()
+    books = s.add(
+        {"kind": "measure", "label": "Books read", "unit": "count", "adds_up": True, "target": "12"}
+    )
+    for day, n in (("2026-11-01", "2"), ("2026-12-01", "1"), ("2026-12-15", "3")):
+        s.result(books, n, day)
+    assert s.data("fill", books)["done"] == fig("6", 6.0) and s.data("fill", books)["addsUp"]
+    assert [p["value"]["value"] for p in s.data("trend", books)["points"]] == [2.0, 3.0, 6.0]
+
+    saved = s.add(
+        {
+            "kind": "measure",
+            "label": "Put aside",
+            "unit": "amount",
+            "adds_up": True,
+            "currency": "SGD",
+        }
+    )
+    s.result(saved, "100", "2026-11-01")
+    s.result(saved, "50.5", "2026-12-01")
+    trend = s.data("trend", saved)
+    assert [p["value"]["text"] for p in trend["points"]] == ["100.00 SGD", "150.50 SGD"]
+    assert trend["change"] == "up 50.50 SGD"
+
+
+def test_an_amount_that_stands_alone_plots_each_result_as_it_is() -> None:
+    s = Scene()
+    balance = s.add(
+        {
+            "kind": "measure",
+            "label": "Balance",
+            "unit": "amount",
+            "adds_up": False,
+            "currency": "SGD",
+        }
+    )
+    s.result(balance, "900", "2026-11-01")
+    s.result(balance, "700", "2026-12-01")
+    trend = s.data("trend", balance)
+    assert [p["value"]["value"] for p in trend["points"]] == [900.0, 700.0]
+    assert (trend["direction"], trend["change"]) == ("down", "down 200.00 SGD")
 
 
 # --- table ------------------------------------------------------------------------------------
@@ -600,7 +699,7 @@ def test_table_lists_people_and_tallies_the_statuses_in_order() -> None:
 def test_table_with_nobody_yet_is_empty_and_not_swapped() -> None:
     out = Scene().render("table")
     assert out["block"] == "table" and out["fellBackFrom"] is None
-    assert out["data"] == {"rows": [], "tally": [], "headline": fig("0 in", 0.0)}
+    assert out["data"] == {"rows": [], "tally": [], "headline": fig("Nobody yet", 0.0)}
 
 
 def test_table_can_name_some_people_and_takes_exactly_24() -> None:
@@ -681,14 +780,16 @@ def test_layers_with_no_costs_is_empty_in_the_budget_or_home_currency() -> None:
     data = Scene().data("layers")
     assert data == {
         "layers": [],
-        "total": fig("0.00 SGD", 0.0),
+        "total": fig("Nothing yet", 0.0),
         "budget": None,
         "left": None,
         "over": False,
+        "unavailable": [],
     }
     s = Scene(budget=Money.of("20000", "JPY"))
     data = s.data("layers")
-    assert data["total"] == fig("0 JPY", 0.0) and data["left"] == fig("20,000 JPY left", 20000.0)
+    assert data["total"] == fig("Nothing yet", 0.0)
+    assert data["left"] == fig("20,000 JPY left", 20000.0)
 
 
 def test_layers_ties_keep_the_order_the_costs_were_added_in() -> None:
@@ -745,6 +846,10 @@ def test_a_cost_whose_transaction_is_gone_is_left_out_not_a_failure() -> None:
     data = s.data("layers")  # the ledger has neither
     assert [x["label"] for x in data["layers"]] == ["Cake"]
     assert data["total"] == fig("100.00 SGD", 100.0)
+    assert data["unavailable"] == [
+        {"itemId": str(UUID(int=1)), "label": "Deposit", "reason": "removed from your ledger"},
+        {"itemId": str(UUID(int=2)), "label": "Lost", "reason": "removed from your ledger"},
+    ]
 
 
 def test_a_cost_in_another_currency_than_the_space_is_left_out_of_the_sum() -> None:
@@ -755,6 +860,20 @@ def test_a_cost_in_another_currency_than_the_space_is_left_out_of_the_sum() -> N
     data = s.data("layers", c=ctx({tx: Money.of("50", "EUR")}))
     assert [x["label"] for x in data["layers"]] == ["Cake"]
     assert data["total"] == fig("100.00 SGD", 100.0)
+    assert data["unavailable"] == [
+        {"itemId": str(UUID(int=2)), "label": "Hall", "reason": "in EUR, not SGD"}
+    ]
+
+
+def test_layers_with_everything_removed_says_nothing_yet_and_lists_what_was_left_out() -> None:
+    s = Scene(budget=Money.of("500", "SGD"))
+    s.add(
+        {"kind": "cost", "label": "Deposit", "linked": True, "transaction_id": str(UUID(int=900))}
+    )
+    data = s.data("layers")
+    assert data["layers"] == [] and data["total"] == fig("Nothing yet", 0.0)
+    assert data["left"] == fig("500.00 SGD left", 500.0)
+    assert [u["label"] for u in data["unavailable"]] == ["Deposit"]
 
 
 def test_layers_over_ten_counts_only_the_costs_it_can_draw() -> None:
@@ -846,8 +965,27 @@ def test_flags_holds_twelve_dated_tasks_and_a_thirteenth_makes_a_list() -> None:
     assert (out["block"], out["fellBackFrom"]) == ("list", "flags")
 
 
+def test_flags_keeps_undated_tasks_in_a_line_of_their_own_in_the_order_added() -> None:
+    s = Scene()
+    s.add({"kind": "task", "title": "Pack"})
+    s.add({"kind": "task", "title": "Book venue", "due": "2027-01-04"})
+    s.add({"kind": "task", "title": "Call Ben", "done": True})
+    data = s.data("flags")
+    assert [f["label"] for f in data["flags"]] == ["Book venue"]
+    assert data["undated"] == [
+        {"itemId": str(UUID(int=1)), "label": "Pack", "done": False},
+        {"itemId": str(UUID(int=3)), "label": "Call Ben", "done": True},
+    ]
+
+
+def test_flags_with_only_undated_tasks_is_still_a_list() -> None:
+    s = Scene()
+    s.add({"kind": "task", "title": "Pack"})
+    assert s.render("flags")["block"] == "list"
+
+
 def test_flags_with_no_tasks_yet_is_empty() -> None:
-    assert Scene().data("flags") == {"flags": [], "todayAt": None}
+    assert Scene().data("flags") == {"flags": [], "todayAt": None, "undated": []}
 
 
 # --- list and notes ---------------------------------------------------------------------------
@@ -961,7 +1099,9 @@ def full_scene() -> Scene:
     m = s.measure(target="1440")
     s.result(m, "1620", "2026-11-01")
     s.result(m, "1510", "2026-12-15")
-    c = s.add({"kind": "measure", "label": "Invites", "unit": "count", "target": "30"})
+    c = s.add(
+        {"kind": "measure", "label": "Invites", "unit": "count", "adds_up": True, "target": "30"}
+    )
     s.result(c, "12", "2026-12-01")
     w = s.add({"kind": "measure", "label": "Weight", "unit": "number", "unit_label": "kg"})
     s.result(w, "74.8", "2026-11-01")
@@ -970,6 +1110,8 @@ def full_scene() -> Scene:
     s.add({"kind": "person", "name": "Ben", "status": "out"})
     cost(s, "Venue", "450")
     cost(s, "Cake", "75.25")
+    s.stored({"kind": "cost", "label": "Hall", "linked": True})  # its transaction is gone
+    s.add({"kind": "task", "title": "Pack the car"})  # no date
     s.add({"kind": "task", "title": "Book venue", "due": "2026-12-25", "done": True})
     s.add({"kind": "task", "title": "Send invites", "due": "2027-01-04"})
     s.add({"kind": "note", "text": "Gate code is on the fridge"})

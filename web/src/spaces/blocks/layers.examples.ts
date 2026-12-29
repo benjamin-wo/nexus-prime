@@ -12,17 +12,18 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
   {
     name: "empty",
     heading: "Where is the money going?",
-    data: { layers: [], total: { text: "$0", value: 0 }, budget: null, left: null, over: false },
+    data: { layers: [], total: { text: "Nothing yet", value: 0 }, budget: null, left: null, over: false, unavailable: [] },
   },
   {
     name: "empty with budget",
     heading: "Kitchen budget",
     data: {
       layers: [],
-      total: { text: "$0", value: 0 },
+      total: { text: "Nothing yet", value: 0 },
       budget: { text: "$12,000", value: 12000 },
       left: { text: "$12,000", value: 12000 },
       over: false,
+      unavailable: [],
     },
   },
   {
@@ -34,6 +35,7 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
       budget: { text: "$600", value: 600 },
       left: { text: "$420", value: 420 },
       over: false,
+      unavailable: [],
     },
   },
   {
@@ -51,6 +53,7 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
       budget: { text: "$12,000", value: 12000 },
       left: { text: "$3,400", value: 3400 },
       over: false,
+      unavailable: [],
     },
   },
   {
@@ -79,6 +82,7 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
       budget: { text: "$12,000", value: 12000 },
       left: { text: "$240", value: 240 },
       over: false,
+      unavailable: [],
     },
   },
   {
@@ -101,6 +105,7 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
       budget: { text: "$180,000.00", value: 180000 },
       left: { text: "$10,000.00", value: 10000 },
       over: true,
+      unavailable: [],
     },
   },
   {
@@ -116,6 +121,7 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
       budget: { text: "$1,500", value: 1500 },
       left: { text: "$220", value: 220 },
       over: true,
+      unavailable: [],
     },
   },
   {
@@ -130,6 +136,7 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
       budget: null,
       left: null,
       over: false,
+      unavailable: [],
     },
   },
   {
@@ -158,6 +165,37 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
       budget: { text: "$50,000", value: 50000 },
       left: { text: "$1,840", value: 1840 },
       over: false,
+      unavailable: [],
+    },
+  },
+  {
+    name: "some not counted",
+    heading: "Where is the money going?",
+    data: {
+      layers: [
+        layer("c1", "Paint", "$180", 180, 260, true),
+        layer("c2", "Brushes", "$80", 80, 260, false),
+      ],
+      total: { text: "$260", value: 260 },
+      budget: { text: "$600", value: 600 },
+      left: { text: "$340", value: 340 },
+      over: false,
+      unavailable: [
+        { itemId: "c3", label: "Venue deposit", reason: "removed from your ledger" },
+        { itemId: "c4", label: "Hire of the hall for the whole weekend including cleaning", reason: "in EUR, not USD" },
+      ],
+    },
+  },
+  {
+    name: "none counted",
+    heading: "Where is the money going?",
+    data: {
+      layers: [],
+      total: { text: "Nothing yet", value: 0 },
+      budget: null,
+      left: null,
+      over: false,
+      unavailable: [{ itemId: "c1", label: "Deposit", reason: "removed from your ledger" }],
     },
   },
 ];

@@ -15,15 +15,17 @@ currency cannot be added and is left out in the same way.
 
 Reading a layout: ``render_space`` drops what a deleted item left behind (``live_blocks``), then
 ``render_block`` takes the block asked for, or, when the data passes its limit, the block that
-``resolve_block`` falls back to, and says so in ``fellBackFrom``. A count's results are
-additions and its total is their sum; any other measure stands at its latest result.
+``resolve_block`` falls back to, and says so in ``fellBackFrom``. A measure whose
+results add up (``adds_up``: books read, money put aside) stands at their sum and its trend
+line is the running total; one whose results stand alone (push-ups in one go) stands at its best
+result and its trend plots each as recorded.
 """
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, tzinfo
 from decimal import Decimal
-from typing import Literal, TypedDict
+from typing import Literal
 from uuid import UUID
 
 from nexus.domain.blocks import (
@@ -37,6 +39,25 @@ from nexus.domain.blocks import (
     spec,
 )
 from nexus.domain.money import Money
+from nexus.domain.space_block_shapes import (
+    BlockData,
+    Figure,
+    FillData,
+    Flag,
+    FlagsData,
+    LayersData,
+    ListData,
+    ListRow,
+    NoteRow,
+    NotesData,
+    RaceData,
+    RenderedBlock,
+    TableData,
+    TrendData,
+    TrendPoint,
+    Unavailable,
+    Undated,
+)
 from nexus.domain.spaces import (
     Better,
     CostData,
@@ -57,155 +78,8 @@ NOTES_VISIBLE = 5
 MAX_LAYERS = 10  # past this many costs: the largest nine and "Other"
 _TITLE_CUT = 80
 _REMOVED = "Removed from your ledger"
-
-
-# --- the shapes (what types.ts declares) ------------------------------------------------------
-
-
-class Figure(TypedDict):
-    text: str
-    value: float
-
-
-class RaceMark(TypedDict):
-    itemId: str
-    label: str
-    time: Figure
-    at: float
-
-
-class RaceData(TypedDict):
-    itemId: str
-    measure: str
-    distance: str
-    distanceMetres: int
-    target: Figure
-    start: Figure | None
-    best: Figure | None
-    gap: str | None
-    gapMetres: float | None
-    gapDistance: str | None
-    ahead: str | None
-    progress: float
-    marks: list[RaceMark]
-
-
-class TrendPoint(TypedDict):
-    itemId: str
-    date: str
-    dateText: str
-    value: Figure
-
-
-class TrendData(TypedDict):
-    itemId: str
-    measure: str
-    unit: str
-    points: list[TrendPoint]
-    target: Figure | None
-    direction: Literal["up", "down", "flat"] | None
-    change: str | None
-    lowerIsBetter: bool | None
-
-
-class FillData(TypedDict):
-    itemId: str
-    measure: str
-    done: Figure
-    total: Figure
-    remaining: Figure
-    shape: Literal["marks", "bar"]
-    fraction: float
-
-
-class TableRow(TypedDict):
-    itemId: str
-    name: str
-    status: str
-    statusText: str
-    note: str | None
-
-
-class TableTally(TypedDict):
-    status: str
-    text: str
-    count: int
-
-
-class TableData(TypedDict):
-    rows: list[TableRow]
-    tally: list[TableTally]
-    headline: Figure
-
-
-class Layer(TypedDict):
-    itemIds: list[str]
-    label: str
-    amount: Figure
-    share: float
-    spent: bool
-
-
-class LayersData(TypedDict):
-    layers: list[Layer]
-    total: Figure
-    budget: Figure | None
-    left: Figure | None
-    over: bool
-
-
-class Flag(TypedDict):
-    itemId: str
-    label: str
-    date: str
-    dateText: str
-    whenText: str
-    state: Literal["done", "overdue", "today", "ahead"]
-    at: float
-
-
-class FlagsData(TypedDict):
-    flags: list[Flag]
-    todayAt: float | None
-
-
-class ListRow(TypedDict):
-    itemId: str
-    kind: str
-    title: str
-    detail: str | None
-    figure: Figure | None
-    done: bool | None
-
-
-class ListData(TypedDict):
-    rows: list[ListRow]
-    visible: int
-
-
-class NoteRow(TypedDict):
-    itemId: str
-    text: str
-    dateText: str | None
-
-
-class NotesData(TypedDict):
-    notes: list[NoteRow]
-    visible: int
-
-
-type BlockData = (
-    RaceData | TrendData | FillData | TableData | LayersData | FlagsData | ListData | NotesData
-)
-
-
-class RenderedBlock(TypedDict):
-    block: str
-    version: int
-    heading: str
-    itemIds: list[str]
-    fellBackFrom: str | None
-    data: BlockData
+_REMOVED_REASON = "removed from your ledger"
+_NOTHING_YET = "Nothing yet"
 
 
 @dataclass(frozen=True, slots=True)
@@ -434,7 +308,7 @@ def _trend(shown: Sequence[Item], ctx: RenderContext) -> TrendData:
     values: list[Decimal] = []
     for i, r in results:
         value = r.value
-        if m.unit is UnitKind.COUNT:  # a count's line is its running total
+        if m.adds_up:  # results that add up are plotted as the running total they build
             running += r.value
             value = running
         values.append(value)
@@ -467,11 +341,23 @@ def _trend(shown: Sequence[Item], ctx: RenderContext) -> TrendData:
 # --- fill -------------------------------------------------------------------------------------
 
 
+def _standing(m: MeasureData, results: Sequence[ResultData]) -> Decimal:
+    """Where a count stands: the sum of its results when they add up (books read), otherwise
+    the best single result by the measure's direction (push-ups in one go). Never a sum for
+    results that stand alone: twenty push-ups logged three times is twenty, not sixty."""
+    values = [r.value for r in results]
+    if m.adds_up:
+        return sum(values, Decimal(0))
+    if not values:
+        return Decimal(0)
+    return min(values) if m.better is Better.LOWER else max(values)
+
+
 def _fill(shown: Sequence[Item]) -> FillData:
     item, m = _measure_of(shown)
     if m.target is None:
         raise LookupError("a fill needs a measure with a target")  # resolve_block ruled it out
-    done = sum((r.value for _, r in _results(shown, item)), Decimal(0))
+    done = _standing(m, [r for _, r in _results(shown, item)])
     left = max(m.target - done, Decimal(0))
     shape: Literal["marks", "bar"] = (
         "bar" if needs_reshape(BlockName.FILL, block_items(shown)) else "marks"
@@ -484,6 +370,7 @@ def _fill(shown: Sequence[Item]) -> FillData:
         "remaining": _measure_fig(m, left),
         "shape": shape,
         "fraction": round(min(float(done / m.target), 1.0), 6),
+        "addsUp": bool(m.adds_up),
     }
 
 
@@ -517,7 +404,11 @@ def _table(shown: Sequence[Item]) -> TableData:
             for s, n in counts.items()
             if n
         ],
-        "headline": _fig(f"{counts[PersonStatus.IN]} in", counts[PersonStatus.IN]),
+        "headline": (
+            _fig(f"{counts[PersonStatus.IN]} in", counts[PersonStatus.IN])
+            if people
+            else _fig("Nobody yet", 0)
+        ),
     }
 
 
@@ -533,21 +424,31 @@ class _Cost:
 
 
 def _layers(space: Space, shown: Sequence[Item], ctx: RenderContext) -> LayersData:
-    found: list[_Cost] = []
-    for item in shown:
+    found: list[tuple[int, _Cost]] = []
+    left_out: list[tuple[int, Unavailable]] = []
+    for n, item in enumerate(shown):
         if not isinstance(item.data, CostData):
             continue
         amount = _ledger_amount(item, ctx)
-        if amount is not None:
-            found.append(_Cost([str(item.id)], item.data.label, amount, item.data.linked))
+        if amount is None:
+            left_out.append(
+                (n, {"itemId": str(item.id), "label": item.data.label, "reason": _REMOVED_REASON})
+            )
+        else:
+            found.append((n, _Cost([str(item.id)], item.data.label, amount, item.data.linked)))
     currency = (
         space.budget.currency
         if space.budget
-        else found[0].amount.currency
+        else found[0][1].amount.currency
         if found
         else ctx.home_currency
     )
-    costs = [c for c in found if c.amount.currency == currency]  # what can be added
+    costs = [c for _, c in found if c.amount.currency == currency]  # what can be added
+    for n, c in found:
+        if c.amount.currency != currency:
+            reason = f"in {c.amount.currency}, not {currency}"
+            left_out.append((n, {"itemId": c.ids[0], "label": c.label, "reason": reason}))
+    unavailable = [u for _, u in sorted(left_out, key=lambda pair: pair[0])]
     costs.sort(key=lambda c: -c.amount.amount)  # stable: ties keep the order they were added in
     if len(costs) > MAX_LAYERS:
         rest = costs[MAX_LAYERS - 1 :]
@@ -580,10 +481,11 @@ def _layers(space: Space, shown: Sequence[Item], ctx: RenderContext) -> LayersDa
             }
             for c in costs
         ],
-        "total": _money_fig(total),
+        "total": _money_fig(total) if costs else _fig(_NOTHING_YET, 0),
         "budget": _money_fig(budget) if budget is not None else None,
         "left": left,
         "over": budget is not None and total > budget,
+        "unavailable": unavailable,
     }
 
 
@@ -597,8 +499,13 @@ def _flags(shown: Sequence[Item], ctx: RenderContext) -> FlagsData:
         if isinstance(i.data, TaskData) and i.data.due is not None
     ]
     dated.sort(key=lambda t: t[0])  # stable: one day keeps the order the tasks were added in
+    undated: list[Undated] = [
+        {"itemId": str(i.id), "label": i.data.title, "done": i.data.done}
+        for i in shown
+        if isinstance(i.data, TaskData) and i.data.due is None
+    ]
     if not dated:
-        return {"flags": [], "todayAt": None}
+        return {"flags": [], "todayAt": None, "undated": undated}
     first, last = dated[0][0], dated[-1][0]
     span = (last - first).days
 
@@ -628,7 +535,11 @@ def _flags(shown: Sequence[Item], ctx: RenderContext) -> FlagsData:
             }
         )
     on_line = first <= ctx.today <= last
-    return {"flags": flags, "todayAt": along(ctx.today) if on_line else None}
+    return {
+        "flags": flags,
+        "todayAt": along(ctx.today) if on_line else None,
+        "undated": undated,
+    }
 
 
 # --- list and notes ---------------------------------------------------------------------------

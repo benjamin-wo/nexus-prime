@@ -21,11 +21,11 @@ const flag = (
 
 /** Invented data for the block lab (public repo): empty, one, typical, full, longest. */
 export const examples: { name: string; heading: string; data: FlagsData }[] = [
-  { name: "empty", heading: "Jobs to do", data: { flags: [], todayAt: null } },
+  { name: "empty", heading: "Jobs to do", data: { flags: [], todayAt: null, undated: [] } },
   {
     name: "one",
     heading: "Next job",
-    data: { flags: [flag(1, "Book the venue", 12, "ahead", "in 3 days", 1)], todayAt: 0 },
+    data: { flags: [flag(1, "Book the venue", 12, "ahead", "in 3 days", 1)], todayAt: 0, undated: [] },
   },
   {
     name: "typical",
@@ -39,6 +39,7 @@ export const examples: { name: string; heading: string; data: FlagsData }[] = [
         flag(5, "Make a playlist", 14, "ahead", "in 5 days", 0.75),
       ],
       todayAt: 0.3,
+      undated: [],
     },
   },
   {
@@ -60,6 +61,7 @@ export const examples: { name: string; heading: string; data: FlagsData }[] = [
         flag(12, "Wash up", 17, "ahead", "in 8 days", 1),
       ],
       todayAt: 0.5,
+      undated: [],
     },
   },
   {
@@ -74,6 +76,23 @@ export const examples: { name: string; heading: string; data: FlagsData }[] = [
         flag(5, "Return chairs borrowed from neighbours", 12, "done", "3 days ago", 0.9),
       ],
       todayAt: 0.3,
+      undated: [],
+    },
+  },
+  {
+    name: "with undated",
+    heading: "Jobs to do",
+    data: {
+      flags: [
+        flag(1, "Book the venue", 12, "done", "3 days ago", 0),
+        flag(2, "Send invitations", 15, "ahead", "in 1 day", 1),
+      ],
+      todayAt: 0.5,
+      undated: [
+        { itemId: "u1", label: "Buy candles", done: false },
+        { itemId: "u2", label: "Ask Auntie Margaret about the borrowed chairs and the long extension lead", done: false },
+        { itemId: "u3", label: "Pick a playlist", done: true },
+      ],
     },
   },
 ];

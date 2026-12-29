@@ -13,6 +13,7 @@ export const examples: { name: string; heading: string; data: FillData }[] = [
       remaining: { text: "20", value: 20 },
       shape: "marks",
       fraction: 0,
+      addsUp: true,
     },
   },
   {
@@ -26,6 +27,7 @@ export const examples: { name: string; heading: string; data: FillData }[] = [
       remaining: { text: "1", value: 1 },
       shape: "marks",
       fraction: 0,
+      addsUp: true,
     },
   },
   {
@@ -39,6 +41,7 @@ export const examples: { name: string; heading: string; data: FillData }[] = [
       remaining: { text: "16", value: 16 },
       shape: "marks",
       fraction: 14 / 30,
+      addsUp: true,
     },
   },
   {
@@ -52,6 +55,7 @@ export const examples: { name: string; heading: string; data: FillData }[] = [
       remaining: { text: "13", value: 13 },
       shape: "marks",
       fraction: 47 / 60,
+      addsUp: true,
     },
   },
   {
@@ -65,6 +69,7 @@ export const examples: { name: string; heading: string; data: FillData }[] = [
       remaining: { text: "3,796", value: 3796 },
       shape: "bar",
       fraction: 1204 / 5000,
+      addsUp: true,
     },
   },
   {
@@ -78,6 +83,7 @@ export const examples: { name: string; heading: string; data: FillData }[] = [
       remaining: { text: "0", value: 0 },
       shape: "marks",
       fraction: 1,
+      addsUp: true,
     },
   },
   {
@@ -91,6 +97,7 @@ export const examples: { name: string; heading: string; data: FillData }[] = [
       remaining: { text: "0", value: 0 },
       shape: "marks",
       fraction: 1,
+      addsUp: true,
     },
   },
   {
@@ -104,6 +111,35 @@ export const examples: { name: string; heading: string; data: FillData }[] = [
       remaining: { text: "0", value: 0 },
       shape: "bar",
       fraction: 1,
+      addsUp: true,
+    },
+  },
+  {
+    name: "stand alone",
+    heading: "Push-ups in one go",
+    data: {
+      itemId: "measure-9",
+      measure: "Push-ups in one go",
+      done: { text: "20", value: 20 },
+      total: { text: "30", value: 30 },
+      remaining: { text: "10", value: 10 },
+      shape: "marks",
+      fraction: 20 / 30,
+      addsUp: false,
+    },
+  },
+  {
+    name: "stand alone reached",
+    heading: "Push-ups in one go",
+    data: {
+      itemId: "measure-10",
+      measure: "Push-ups in one go",
+      done: { text: "33", value: 33 },
+      total: { text: "30", value: 30 },
+      remaining: { text: "0", value: 0 },
+      shape: "marks",
+      fraction: 1,
+      addsUp: false,
     },
   },
 ];

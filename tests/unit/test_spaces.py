@@ -30,6 +30,7 @@ from nexus.domain.spaces import (
     archive,
     block_items,
     check_can_create,
+    edit_item,
     edit_space,
     ids_removed_with,
     new_item,
@@ -185,7 +186,7 @@ def test_each_kind_has_its_own_shape() -> None:
         {"kind": "person", "name": "Asha", "email": "a@example.com"},
         {"kind": "note", "text": "x", "pinned": True},
         {"kind": "cost", "label": "x", "amount": "1", "currency": "SGD", "paid": True},
-        {"kind": "measure", "label": "x", "unit": "count", "nope": 1},
+        {"kind": "measure", "label": "x", "unit": "count", "adds_up": True, "nope": 1},
         {"kind": "result", "measure_id": str(uuid4()), "value": "1", "on": "2026-12-01", "x": 1},
     ],
 )
@@ -261,7 +262,9 @@ def test_a_timed_distance_measure_needs_metres_and_is_lower_is_better() -> None:
 
 
 def test_a_count_counts_up_to_a_whole_target() -> None:
-    m = parse_item({"kind": "measure", "label": "Push-ups", "unit": "count", "target": "500"})
+    m = parse_item(
+        {"kind": "measure", "label": "Push-ups", "unit": "count", "adds_up": True, "target": "500"}
+    )
     assert isinstance(m, MeasureData) and m.better == "higher" and m.target == Decimal(500)
     for bad in (
         {"target": "12.5"},
@@ -271,16 +274,44 @@ def test_a_count_counts_up_to_a_whole_target() -> None:
         {"unit_label": "kg"},
     ):
         with pytest.raises(InvalidInput):
-            parse_item({"kind": "measure", "label": "x", "unit": "count", **bad})
+            parse_item({"kind": "measure", "label": "x", "unit": "count", "adds_up": True, **bad})
+
+
+def test_a_count_or_amount_must_say_whether_its_results_add_up_and_others_must_not() -> None:
+    for unit, extra in (("count", {}), ("amount", {"currency": "SGD"})):
+        with pytest.raises(InvalidInput, match="adds_up is required"):
+            parse_item({"kind": "measure", "label": "x", "unit": unit, **extra})
+        for value in (True, False):
+            m = parse_item(
+                {"kind": "measure", "label": "x", "unit": unit, "adds_up": value, **extra}
+            )
+            assert isinstance(m, MeasureData) and m.adds_up is value
+        with pytest.raises(InvalidInput):
+            parse_item({"kind": "measure", "label": "x", "unit": unit, "adds_up": "yes", **extra})
+    others: tuple[tuple[str, dict[str, Any]], ...] = (
+        ("distance_time", {"distance_m": 5000}),
+        ("number", {}),
+    )
+    for unit, extra in others:
+        with pytest.raises(InvalidInput, match="adds_up does not go"):
+            parse_item({"kind": "measure", "label": "x", "unit": unit, "adds_up": True, **extra})
+        assert parse_item({"kind": "measure", "label": "x", "unit": unit, **extra})
 
 
 def test_an_amount_needs_a_currency_and_a_free_number_may_name_a_unit() -> None:
     parse_item(
-        {"kind": "measure", "label": "Saved", "unit": "amount", "currency": "SGD", "target": "900"}
+        {
+            "kind": "measure",
+            "label": "Saved",
+            "unit": "amount",
+            "adds_up": True,
+            "currency": "SGD",
+            "target": "900",
+        }
     )
     for bad in ({}, {"currency": "sgd1"}, {"currency": "SGD", "unit_label": "kg"}):
         with pytest.raises(InvalidInput):
-            parse_item({"kind": "measure", "label": "x", "unit": "amount", **bad})
+            parse_item({"kind": "measure", "label": "x", "unit": "amount", "adds_up": True, **bad})
     weight = parse_item(
         {"kind": "measure", "label": "Weight", "unit": "number", "better": "lower", "target": "70"}
     )
@@ -331,7 +362,9 @@ def test_a_result_belongs_to_a_measure_in_the_same_space() -> None:
 def test_a_result_value_must_suit_its_measure() -> None:
     sp = space()
     items = timed(sp, [])
-    items = add(sp, items, {"kind": "measure", "label": "Push-ups", "unit": "count"})
+    items = add(
+        sp, items, {"kind": "measure", "label": "Push-ups", "unit": "count", "adds_up": True}
+    )
     mid_time, mid_count = items[0].id, items[1].id
 
     def result(mid: UUID, value: str) -> list[Item]:
@@ -377,8 +410,6 @@ def test_a_measure_with_results_cannot_change_what_it_measures() -> None:
         items,
         {"kind": "result", "measure_id": str(items[0].id), "value": "1500", "on": "2026-12-01"},
     )
-    from nexus.domain.spaces import edit_item
-
     retarget = parse_item(
         {
             "kind": "measure",
@@ -390,7 +421,7 @@ def test_a_measure_with_results_cannot_change_what_it_measures() -> None:
     )
     changed = edit_item(sp, items, items[0].id, retarget, LATER)
     assert changed.data == retarget and changed.updated_at == LATER and changed.position == 0
-    other = parse_item({"kind": "measure", "label": "5 km", "unit": "count"})
+    other = parse_item({"kind": "measure", "label": "5 km", "unit": "count", "adds_up": True})
     with pytest.raises(InvalidInput, match="results"):
         edit_item(sp, items, items[0].id, other, LATER)
     longer = parse_item(
@@ -400,9 +431,22 @@ def test_a_measure_with_results_cannot_change_what_it_measures() -> None:
         edit_item(sp, items, items[0].id, longer, LATER)
 
 
-def test_an_item_keeps_its_kind_when_edited() -> None:
-    from nexus.domain.spaces import edit_item
+def test_whether_results_add_up_cannot_change_once_results_exist() -> None:
+    sp = space()
+    count = {"kind": "measure", "label": "Push-ups", "unit": "count"}
+    items = add(sp, [], {**count, "adds_up": False})
+    flipped = parse_item({**count, "adds_up": True, "target": "30"})
+    assert edit_item(sp, items, items[0].id, flipped, LATER)  # fine while it has no results
+    items = add(
+        sp,
+        items,
+        {"kind": "result", "measure_id": str(items[0].id), "value": "20", "on": "2026-12-01"},
+    )
+    with pytest.raises(InvalidInput, match="add up"):
+        edit_item(sp, items, items[0].id, flipped, LATER)
 
+
+def test_an_item_keeps_its_kind_when_edited() -> None:
     sp = space()
     items = add(sp, [], {"kind": "task", "title": "Book"})
     ticked = edit_item(
@@ -490,7 +534,9 @@ def test_items_become_the_facts_the_blocks_check() -> None:
     sp = space()
     items = timed(sp, [], target="1440")
     items = add(
-        sp, items, {"kind": "measure", "label": "Push-ups", "unit": "count", "target": "500"}
+        sp,
+        items,
+        {"kind": "measure", "label": "Push-ups", "unit": "count", "adds_up": True, "target": "500"},
     )
     items = add(sp, items, {"kind": "measure", "label": "Weight", "unit": "number"})
     items = add(

@@ -296,8 +296,12 @@ async def test_deleting_a_measure_deletes_its_results_and_says_which(
     space = make(alice)
     async with repo_for(engine, alice) as repo:
         await repo.create(space)
-    a = await add(engine, alice, space, {"kind": "measure", "label": "A", "unit": "count"})
-    b = await add(engine, alice, space, {"kind": "measure", "label": "B", "unit": "count"})
+    a = await add(
+        engine, alice, space, {"kind": "measure", "label": "A", "unit": "count", "adds_up": True}
+    )
+    b = await add(
+        engine, alice, space, {"kind": "measure", "label": "B", "unit": "count", "adds_up": True}
+    )
     ra = [
         await add(
             engine,
@@ -330,7 +334,9 @@ async def test_a_result_needs_a_measure_of_its_own_space(
     async with repo_for(engine, alice) as repo:
         await repo.create(one)
         await repo.create(two)
-    measure = await add(engine, alice, one, {"kind": "measure", "label": "A", "unit": "count"})
+    measure = await add(
+        engine, alice, one, {"kind": "measure", "label": "A", "unit": "count", "adds_up": True}
+    )
     stray = new_item(
         two,
         [measure],  # the domain was shown the wrong space's items
@@ -510,7 +516,9 @@ async def test_postgres_itself_keeps_a_result_with_a_measure_of_the_same_space(
     async with repo_for(engine, alice) as repo:
         await repo.create(one)
         await repo.create(two)
-    measure = await add(engine, alice, one, {"kind": "measure", "label": "A", "unit": "count"})
+    measure = await add(
+        engine, alice, one, {"kind": "measure", "label": "A", "unit": "count", "adds_up": True}
+    )
     insert = text(
         "INSERT INTO space_items (id, user_id, space_id, kind, position, data, measure_id) "
         "VALUES (:id, :user, :space, :kind, 5, '{}', :measure)"

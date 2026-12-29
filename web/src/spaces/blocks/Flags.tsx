@@ -15,6 +15,9 @@ import "./flags.css";
  * is ringed rather than being told apart by a fill.
  *   done     an outline with a tick, and "Done"
  *
+ * Tasks with no date sit in a small "No date" list under the string, in the order they were added, each
+ * opening its item, so an undated task never disappears from the block.
+ *
  * The shapes are decoration; the state, the date and the label are all text. A flag is a button that
  * opens the item when the page gave the block an `onAction`, and plain text when it did not.
  */
@@ -62,8 +65,44 @@ function Pennant({ state, day, slot, first, last }: { state: Flag["state"] | "gh
   );
 }
 
+/** Tasks with no date: a small list under the string so they never vanish, each opening its item. */
+function Undated({ tasks, onAction }: { tasks: FlagsData["undated"]; onAction: BlockProps<"flags">["onAction"] }) {
+  if (tasks.length === 0) return null;
+  return (
+    <div className="flags-undated">
+      <p className="flags-undated-title">No date</p>
+      <ul className="flags-undated-list">
+        {tasks.map((t) => {
+          const body = (
+            <>
+              {t.done && (
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false" className="flags-tag-icon">
+                  <path d="M3 8.5l3.2 3.2L13 4.5" />
+                </svg>
+              )}
+              <span className="flags-undated-label">{t.label}</span>
+              {t.done && <span className="flags-undated-done">Done</span>}
+            </>
+          );
+          return (
+            <li key={t.itemId} data-done={t.done ? "" : undefined}>
+              {onAction ? (
+                <button type="button" className="flags-undated-hit" onClick={() => onAction({ name: "open_item", itemId: t.itemId })}>
+                  {body}
+                </button>
+              ) : (
+                <div className="flags-undated-hit">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 export function Flags({ data, onAction }: BlockProps<"flags">) {
-  const { flags } = data;
+  const { flags, undated } = data;
 
   // Flags that were not on the page at the last draw drop in. The first draw drops none.
   const seen = useRef<Set<string> | null>(null);
@@ -85,6 +124,7 @@ export function Flags({ data, onAction }: BlockProps<"flags">) {
           ))}
         </ul>
         <p className="flags-none">No dated jobs yet</p>
+        <Undated tasks={undated} onAction={onAction} />
       </div>
     );
   }
@@ -136,6 +176,7 @@ export function Flags({ data, onAction }: BlockProps<"flags">) {
           );
         })}
       </ul>
+      <Undated tasks={undated} onAction={onAction} />
     </div>
   );
 }

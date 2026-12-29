@@ -13,7 +13,8 @@ import "./fill.css";
  * Marks added since the last draw pop in (not under reduced motion).
  *
  * With an `onAction`, a "Log" pill sits beside the figure and hands up `log_result` for the measure.
- * Without one the block shows no control. A long name or a wide figure puts the words under the figure.
+ * Without one the block shows no control. When results stand alone (`addsUp` false: push-ups in one go)
+ * the figure is the best one and says "Best", so it never reads as a running total. A long name or a wide figure puts the words under the figure.
  */
 
 const MAX_MARKS = BLOCKS.fill.limits.maxUnits;
@@ -31,7 +32,7 @@ function whole(value: number): number {
 }
 
 export function Fill({ data, onAction }: BlockProps<"fill">) {
-  const { itemId, measure, done, total, remaining, shape, fraction } = data;
+  const { itemId, measure, done, total, remaining, shape, fraction, addsUp } = data;
   const doneCount = whole(done.value);
   const totalCount = whole(total.value);
   const reached = totalCount > 0 && doneCount >= totalCount;
@@ -77,6 +78,7 @@ export function Fill({ data, onAction }: BlockProps<"fill">) {
               )}
               <p className="fill-measure">{measure}</p>
               <p className="fill-of">
+                {addsUp ? "" : "Best "}
                 {done.text} of {total.text}
               </p>
             </div>

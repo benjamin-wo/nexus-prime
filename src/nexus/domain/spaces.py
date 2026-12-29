@@ -168,6 +168,9 @@ class MeasureData(_Data):
     target: Number | None = None  # seconds, a count, an amount or a number, by ``unit``
     distance_m: StrictInt | None = None  # distance_time only: the course, in metres
     currency: Currency | None = None  # amount only
+    # Count and amount only, and required there: do results add up (books read, money put
+    # aside: a running total) or does each stand alone (push-ups in one go: the best counts)?
+    adds_up: StrictBool | None = None
     unit_label: UnitLabel | None = None  # number only, such as "kg"
 
     @model_validator(mode="before")
@@ -199,8 +202,15 @@ class MeasureData(_Data):
             extra.append("currency")
         if u is not UnitKind.NUMBER and self.unit_label is not None:
             extra.append("unit_label")
+        if u in (UnitKind.DISTANCE_TIME, UnitKind.NUMBER) and self.adds_up is not None:
+            extra.append("adds_up")
         if extra:
             raise ValueError(f"{', '.join(extra)} does not go with the unit {u.value}")
+        if u in (UnitKind.COUNT, UnitKind.AMOUNT) and self.adds_up is None:
+            raise ValueError(
+                "adds_up is required for a count or an amount: true when each result adds to a "
+                "running total, false when each result stands alone (the best one counts)"
+            )
         if u is UnitKind.COUNT:
             if self.better is not Better.HIGHER:
                 raise ValueError("a count counts up, so higher is better")
@@ -217,8 +227,9 @@ class MeasureData(_Data):
 
 
 class ResultData(_Data):
-    """One recorded value of a measure. A count's results add up; any other measure's latest
-    result is where it stands. It holds no free text."""
+    """One recorded value of a measure. Whether results add up is the measure's ``adds_up``;
+    a measure that does not add up stands at its best result (a time, its lowest). It holds no
+    free text."""
 
     kind: Literal["result"] = "result"
     measure_id: UUID
@@ -601,15 +612,16 @@ def edit_item(
         has_results = any(
             isinstance(i.data, ResultData) and i.data.measure_id == item.id for i in items
         )
-        same = (old.unit, old.distance_m, old.currency) == (
+        same = (old.unit, old.distance_m, old.currency, old.adds_up) == (
             data.unit,
             data.distance_m,
             data.currency,
+            data.adds_up,
         )
         if has_results and not same:
             raise InvalidInput(
-                "This measure has results recorded in its unit, so the unit, course and "
-                "currency stay. Add a new measure instead."
+                "This measure has results recorded in its unit, so the unit, course, currency "
+                "and whether results add up stay. Add a new measure instead."
             )
     if isinstance(data, CostData) and data.linked and data.transaction_id is None:
         raise InvalidInput("A linked cost needs the transaction to link.")

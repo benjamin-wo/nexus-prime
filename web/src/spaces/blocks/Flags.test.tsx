@@ -103,3 +103,38 @@ describe("Flags", () => {
     expect(tsx).not.toMatch(/\bid=/);
   });
 });
+
+describe("Flags tasks with no date", () => {
+  it("lists them under the string in their own words, in order, with done ones marked", () => {
+    const { container } = render(<Flags look="track" heading="x" data={byName("with undated").data} onAction={vi.fn()} />);
+    const list = container.querySelector(".flags-undated");
+    expect(list).not.toBeNull();
+    expect(within(list as HTMLElement).getByText("No date")).toBeInTheDocument();
+    const labels = Array.from(container.querySelectorAll(".flags-undated-label")).map((n) => n.textContent);
+    expect(labels[0]).toBe("Buy candles");
+    expect(labels).toHaveLength(3);
+    expect(within(list as HTMLElement).getAllByText("Done")).toHaveLength(1);
+    expect(container.querySelector(".flags-grid")?.nextElementSibling).toBe(list);
+  });
+
+  it("opens the item when one is tapped", async () => {
+    const onAction = vi.fn();
+    render(<Flags look="track" heading="x" data={byName("with undated").data} onAction={onAction} />);
+    await userEvent.click(screen.getByRole("button", { name: /Buy candles/ }));
+    expect(onAction).toHaveBeenCalledWith({ name: "open_item", itemId: "u1" });
+  });
+
+  it("is plain text without an action, and absent when every task has a date", () => {
+    const { container, unmount } = render(<Flags look="track" heading="x" data={byName("with undated").data} />);
+    expect(container.querySelectorAll(".flags-undated button")).toHaveLength(0);
+    expect(container.textContent).toContain("Buy candles");
+    unmount();
+    const typical = render(<Flags look="track" heading="x" data={byName("typical").data} onAction={vi.fn()} />);
+    expect(typical.container.querySelector(".flags-undated")).toBeNull();
+  });
+
+  it("keeps a task with a very long name as real, wrapping text", () => {
+    render(<Flags look="track" heading="x" data={byName("with undated").data} onAction={vi.fn()} />);
+    expect(screen.getByText(/borrowed chairs and the long extension lead/)).toBeInTheDocument();
+  });
+});

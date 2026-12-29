@@ -255,6 +255,10 @@ export type FillData = {
   shape: "marks" | "bar";
   /** done / total, 0 to 1, capped at 1. */
   fraction: number;
+  /** True when results add to a running total (books read, money put aside); false when each result
+   * stands alone and `done` is the best one (push-ups in one go). The words must not suggest a sum
+   * when it is false. */
+  addsUp: boolean;
 };
 
 export type PersonStatus = "in" | "maybe" | "out" | "waiting";
@@ -288,6 +292,9 @@ export type LayersData = {
   left: Figure | null;
   /** True when the total is past the budget; `left` then reads as the amount over. */
   over: boolean;
+  /** Costs left out of the figures: their transaction was removed, or they are in another currency.
+   * `reason` is finished words ("removed from your ledger", "in EUR, not SGD"). */
+  unavailable: { itemId: string; label: string; reason: string }[];
 };
 
 /** Flags: what's next, and when? Dated tasks along a line in date order. */
@@ -306,6 +313,8 @@ export type FlagsData = {
   }[];
   /** Where today sits on the line, 0 to 1, or null when today is off either end. */
   todayAt: number | null;
+  /** Tasks with no date, in the order they were added, so they never vanish from the block. */
+  undated: { itemId: string; label: string; done: boolean }[];
 };
 
 /** List: plain rows for any kind of item, and where blocks fall back to. */

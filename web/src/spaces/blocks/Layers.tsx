@@ -12,7 +12,8 @@ import "./layers.css";
  * at the bottom, and what is over is a dark one. The summary above the stack says the same in words, and
  * the shapes are decoration: the list is the real content. Layers made of several costs ("Other") name
  * them in their label and open nothing; a single cost opens its item. Money is only ever shown as the
- * finished text in the data.
+ * finished text in the data. Costs the server could not count (removed from the ledger, or in another
+ * currency) are named in one plain line under the stack, with the reason as the server worded it.
  */
 
 const MARKS = 3;
@@ -57,7 +58,7 @@ function LayerBody({ layer }: { layer: Layer }) {
 }
 
 export function Layers({ data, onAction }: BlockProps<"layers">) {
-  const { layers, total, budget, left, over } = data;
+  const { layers, total, budget, left, over, unavailable } = data;
   const hasBudget = budget !== null && left !== null;
   const empty = layers.length === 0;
   const rest = hasBudget && !over && left.value > 0;
@@ -128,11 +129,23 @@ export function Layers({ data, onAction }: BlockProps<"layers">) {
         {empty && !hasBudget && (
           <li className="ly-layer" data-kind="left" style={{ flexGrow: 1 }}>
             <div className="ly-fill">
-              <span className="ly-label">No costs yet</span>
+              <span className="ly-label">{unavailable.length > 0 ? "No costs counted yet" : "No costs yet"}</span>
             </div>
           </li>
         )}
       </ul>
+
+      {unavailable.length > 0 && (
+        <p className="ly-skipped" dir="auto">
+          Not counted:{" "}
+          {unavailable.map((u, i) => (
+            <span key={u.itemId}>
+              {i > 0 && "; "}
+              {u.label}, {u.reason}
+            </span>
+          ))}
+        </p>
+      )}
     </div>
   );
 }

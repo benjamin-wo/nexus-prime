@@ -142,3 +142,24 @@ describe("Fill", () => {
     }
   });
 });
+
+describe("Fill when results stand alone", () => {
+  it("says Best, so the figure never reads as a running total", () => {
+    show("stand alone");
+    expect(screen.getByText("Best 20 of 30")).toBeInTheDocument();
+    expect(screen.queryByText("20 of 30")).not.toBeInTheDocument();
+    expect(screen.getByText("10")).toBeInTheDocument();
+  });
+
+  it("keeps the plain wording when results add up", () => {
+    show("typical");
+    expect(screen.getByText("14 of 30")).toBeInTheDocument();
+    expect(screen.queryByText(/Best/)).not.toBeInTheDocument();
+  });
+
+  it("still says the target is reached, with the best result past it", () => {
+    show("stand alone reached");
+    expect(screen.getByText("Target reached")).toBeInTheDocument();
+    expect(screen.getByText("Best 33 of 30")).toBeInTheDocument();
+  });
+});

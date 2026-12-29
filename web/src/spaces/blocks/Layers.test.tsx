@@ -94,3 +94,34 @@ describe("Layers", () => {
     expect(screen.getByText("$10,000.00", { selector: ".ly-fig" })).toBeInTheDocument();
   });
 });
+
+describe("Layers costs that were not counted", () => {
+  it("names each one in one plain line under the stack, with its reason", () => {
+    const { container } = render(<Layers look="track" heading="" data={byName("some not counted")} />);
+    const line = container.querySelector(".ly-skipped");
+    expect(line).not.toBeNull();
+    expect(line?.textContent).toContain("Not counted:");
+    expect(line?.textContent).toContain("Venue deposit, removed from your ledger");
+    expect(line?.textContent).toContain("in EUR, not USD");
+    expect(container.querySelector(".ly-stack")?.nextElementSibling).toBe(line);
+  });
+
+  it("shows no line when everything was counted", () => {
+    const { container } = render(<Layers look="track" heading="" data={byName("one")} />);
+    expect(container.querySelector(".ly-skipped")).toBeNull();
+    expect(screen.queryByText(/Not counted/)).not.toBeInTheDocument();
+  });
+
+  it("with nothing counted says so and still names what was left out", () => {
+    render(<Layers look="track" heading="" data={byName("none counted")} />);
+    expect(screen.getByText("Nothing yet", { selector: ".ly-fig" })).toBeInTheDocument();
+    expect(screen.getByText("No costs counted yet")).toBeInTheDocument();
+    expect(screen.getByText(/Deposit, removed from your ledger/)).toBeInTheDocument();
+  });
+
+  it("reads Nothing yet, not a zero amount, for a new space", () => {
+    render(<Layers look="track" heading="" data={byName("empty")} />);
+    expect(screen.getByText("Nothing yet", { selector: ".ly-fig" })).toBeInTheDocument();
+    expect(screen.queryByText("$0")).not.toBeInTheDocument();
+  });
+});
