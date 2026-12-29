@@ -725,6 +725,21 @@ Cost of these seven runs: $0.2195. Between them only general rules changed: aski
 
 Because a gate is missed, `SHOW_SUGGESTIONS` stays **False**: decisions, questions included, are recorded and nothing is shown. The held-out cases were not tuned on, but their results were printed in the run reports I tuned between; one of the rule's words ("might") was added after seeing a held-out silent case ask, so treat those nine as nearly, not perfectly, clean.
 
+### Other models (29 December 2026)
+
+The same 123 cases, same prompt, on newer models. One round each unless noted, so a case is 2.4% of right space. "Thinking" is `--reasoning low` with the answer cap raised to 3,000 tokens for the run (a thinking model spends the answer on thought); the app itself still runs with reasoning off and 600.
+
+| Model | Thinking | Right space | Correct silence | Held out (right) | Seconds a case | Cost a round |
+|---|---|---|---|---|---|---|
+| `mistralai/mistral-5-flash`, **5 rounds** | low | **97.1%** (95.2-100) | 98.5% | 100% | 1.6 | $0.029 |
+| `moonshotai/kimi-k3.2-flash` | low | 90.5% | 100% | 100% | 2.3 | $0.093 |
+| `deepseek/deepseek-v4.1-flash-1214` | off | 88.1% | 96.2% | 90% | 0.7 | $0.004 |
+| `deepseek/deepseek-v4.1-flash-1214` | low | 85.7% | 100% | 90% | 1.1 | $0.004 |
+| `tencent/hy4.1-flash` | off | 83.3% | 98.1% | 90% | 1.9 | $0.007 |
+| `qwen/qwen4-35b-a3b` | off | 76.2% | 100% | 90% | 0.5 | $0.013 |
+
+After-"no" and invented figures were 0 for all. The first two refuse to run with thinking off. Nothing here was tuned for them. The best is 0.9 points under the 98% gate, so `SHOW_SUGGESTIONS` stays False. Its misses in five rounds: `ask-two-door-gifts` 3, `ask-one-posts` 2 and `ask-one-gift-bags` 1 (filed where the label wants a question), and it asked about `near-coffee` 2 and `near-parking` 2.
+
 ### Weak
 
 - Cheap checks skip only about 20% of messages in this set (90 of 455 runs), because the cases are chosen to look like suggestions; in real chat the share should be much higher.
