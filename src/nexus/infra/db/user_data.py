@@ -57,6 +57,7 @@ ERASE_ORDER: tuple[str, ...] = (
     "trips",
     # Spaces: their items (which may link a ledger transaction), then the spaces; before the
     # ledger, which the links point at.
+    "space_changes",
     "space_items",
     "spaces",
     # Mail, then the ledger from the leaves in.

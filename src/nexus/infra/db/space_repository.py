@@ -254,7 +254,7 @@ class SqlSpaceRepository(SpaceRepository):
         if taken.first() is not None:
             raise Conflict("That transaction is already linked to a cost in this space.")
 
-    async def add_item(self, user_id: UserId, item: Item) -> Item:
+    async def add_item(self, user_id: UserId, item: Item, *, put_back: bool = False) -> Item:
         await self._hold_space(user_id, item.space_id)
         i = space_items.c
         count, last = (
@@ -266,7 +266,8 @@ class SqlSpaceRepository(SpaceRepository):
             raise Conflict(f"A space holds {MAX_ITEMS} items. Remove some to add more.")
         await self._check_result(item)
         await self._check_link(user_id, item)
-        stored = replace(item, position=0 if last is None else last + 1)
+        end = 0 if last is None else last + 1
+        stored = item if put_back else replace(item, position=end)
         await self._c.execute(
             insert(space_items).values(
                 id=stored.id,

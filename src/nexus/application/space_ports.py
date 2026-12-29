@@ -13,7 +13,9 @@ change that names the version it was made against. The domain rules that need no
 """
 
 from collections.abc import Collection
-from typing import Protocol
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Protocol
 from uuid import UUID
 
 from nexus.application.ports import UnitOfWork
@@ -52,8 +54,9 @@ class SpaceRepository(Protocol):
         """The space's items in the order it shows them."""
         ...
 
-    async def add_item(self, user_id: UserId, item: Item) -> Item:
-        """Store a new item at the end; the item as stored (its position is the next free one).
+    async def add_item(self, user_id: UserId, item: Item, *, put_back: bool = False) -> Item:
+        """Store a new item at the end; the item as stored (its position is the next free one,
+        or with ``put_back``, for Undo, the one it had).
         ``Conflict`` past 200 items or for a transaction already linked in the space,
         ``InvalidInput`` for a result with no measure or a transaction that is not the user's
         own spending."""
@@ -75,6 +78,49 @@ class SpaceRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class ChangeRecord:
+    """What one change to a space left behind: the client's request id, the Undo token (``id``)
+    and the recipe that restores exactly that change. ``undo`` is None when there is nothing to
+    put back. The recipe holds copies of the user's own data, so it stays out of ``repr``."""
+
+    id: UUID
+    user_id: UserId
+    space_id: SpaceId
+    op_id: UUID
+    label: str
+    changed: tuple[UUID, ...]  # the items the change touched
+    created_at: datetime
+    undo: dict[str, Any] | None = field(default=None, repr=False)
+    used_at: datetime | None = None
+
+
+class SpaceChanges(Protocol):
+    """The request ids and Undo recipes of a user's changes (``space_changes``, migration 0095)."""
+
+    async def hold_op(self, user_id: UserId, op_id: UUID) -> None:
+        """Hold this request id until the transaction ends, so the same request sent twice at
+        the same moment is handled one after the other."""
+        ...
+
+    async def by_op(self, user_id: UserId, op_id: UUID) -> ChangeRecord | None: ...
+
+    async def add(self, record: ChangeRecord) -> None: ...
+
+    async def get(self, user_id: UserId, token: UUID, *, lock: bool = False) -> ChangeRecord | None:
+        """The user's own change by its Undo token; another user's reads as None."""
+        ...
+
+    async def mark_used(self, user_id: UserId, token: UUID, at: datetime) -> None: ...
+
+    async def prune(self, user_id: UserId, before: datetime) -> None:
+        """Forget the user's changes made before ``before``."""
+        ...
+
+
 class SpaceUnitOfWork(UnitOfWork, Protocol):
     @property
     def spaces(self) -> SpaceRepository: ...
+
+    @property
+    def space_changes(self) -> SpaceChanges: ...

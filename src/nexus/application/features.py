@@ -16,6 +16,7 @@ from nexus.domain.ledger import UserId
 log = logging.getLogger(__name__)
 
 STAGE = "stage"
+SPACES = "spaces"  # ADR 0009: off for everyone until a row says otherwise
 SEED = "seed"
 
 

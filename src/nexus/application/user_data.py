@@ -111,6 +111,8 @@ NOT_EXPORTED: dict[str, str] = {
     "jobs": "queued background work: copies of data exported elsewhere, and short-lived",
     "transaction_sources": "internal keys that stop an imported item being imported twice",
     "budget_alerts": "internal markers that an alert was already sent",
+    "space_changes": "the request ids and Undo recipes of changes to your spaces: copies of "
+    "what is in spaces.json, kept 24 hours",
     "trip_reminders": "internal markers that a reminder was already sent",
     "serp_searches": "how many live fare and price searches you ran each day: a count for "
     "the daily limit, never what was searched for",

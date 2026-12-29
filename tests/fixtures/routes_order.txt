@@ -261,5 +261,15 @@ GET /api/ops/report
 GET /api/ops/costs
 POST /api/ops/tickets
 GET /api/views/{kind}
+GET /api/spaces
+POST /api/spaces/undo
+GET /api/spaces/{space_id}
+PATCH /api/spaces/{space_id}
+POST /api/spaces/{space_id}/items
+PATCH /api/spaces/{space_id}/items/{item_id}
+DELETE /api/spaces/{space_id}/items/{item_id}
+POST /api/spaces/{space_id}/archive
+POST /api/spaces/{space_id}/restore
+DELETE /api/spaces/{space_id}
 GET /api/unreleased/stage/recent
 POST /api/unreleased/stage/{screen_id}/pin

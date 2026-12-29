@@ -109,3 +109,27 @@ space_items = Table(
         postgresql_where=text("transaction_id IS NOT NULL"),
     ),
 )
+
+# What each change to a space left behind (migration 0095): the client's request id, so the same
+# request changes things once, and the recipe that puts exactly that change back (``undo``), under
+# a token that is single use and expires. The recipe holds copies of what changed, so it goes with
+# the space and the user, and is deleted with them.
+space_changes = Table(
+    "space_changes",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),  # the Undo token
+    Column("user_id", UUID(as_uuid=True), nullable=False),
+    Column("space_id", UUID(as_uuid=True), nullable=False),
+    Column("op_id", UUID(as_uuid=True), nullable=False),
+    Column("label", Text, nullable=False),
+    Column("changed", JSONB, nullable=False),  # the ids of the items the change touched
+    Column("undo", JSONB),  # None: nothing to put back
+    Column("created_at", TZ, nullable=False),
+    Column("used_at", TZ),
+    ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+    ForeignKeyConstraint(
+        ["space_id", "user_id"], ["spaces.id", "spaces.user_id"], ondelete="CASCADE"
+    ),
+    UniqueConstraint("user_id", "op_id"),
+    Index("ix_space_changes_user_id_created_at", "user_id", "created_at"),
+)
