@@ -188,7 +188,9 @@ export type Figure = { text: string; value: number };
 /** Something the user can do to a block. A block hands one up and never calls the API itself. */
 export type BlockAction =
   | { name: "open_item"; itemId: string }
-  | { name: "toggle_task"; itemId: string; done: boolean };
+  | { name: "toggle_task"; itemId: string; done: boolean }
+  /** Opens the page's form for a new result of this measure. */
+  | { name: "log_result"; itemId: string };
 
 /** Race: how far from my target? One timed measure along a course to a finish line. */
 export type RaceData = {
@@ -227,6 +229,8 @@ export type TrendData = {
 
 /** Fill: how many more to go? A whole number counting up to a target. */
 export type FillData = {
+  /** The measure's item id, for logging a result. */
+  itemId: string;
   measure: string;
   done: Figure;
   total: Figure;
