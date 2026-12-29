@@ -23,7 +23,7 @@ LARGE_FILES: dict[str, int] = {
     "src/nexus/infra/db/ledger_repository.py": 1663,
     "src/nexus/infra/db/tables.py": 2051,
     "src/nexus/infra/db/trip_repository.py": 1112,
-    "src/nexus/main.py": 927,
+    "src/nexus/main.py": 924,
     "web/src/pages/TripArrange.tsx": 808,
 }
 

@@ -25,6 +25,7 @@ from nexus.channels.web import (
     plan_api,
     radar_api,
     settings_api,
+    space_suggestions_api,
     spaces_api,
     travel_api,
     views_api,
@@ -53,6 +54,7 @@ ROUTERS: tuple[APIRouter, ...] = (
     travel_api.shared_router,
     ops_api.router,
     views_api.router,
+    space_suggestions_api.router,  # before spaces_api: /spaces/{id} would take "suggestions"
     spaces_api.router,
     stage_api.router,
 )

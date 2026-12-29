@@ -629,3 +629,69 @@ Between the runs: `trend` stopped needing a first result (it could never be pick
 Run 3 is after counts gained `adds_up` (a running total, or the best single result); all 21 runs of cases that need it read it right.
 
 Still weak, and not a gate: a stated fact is sometimes left out of the draft (6 of 182 runs in run 3), most often the amount in `club-dues`. Sending the draft back once with the missing figures named was tried and dropped: 177 of 182 against 176, for 14 more calls. The preview names what was left out instead (`left_out`).
+
+## Space suggestions: does Prime suggest the right thing? (plan Phase 4, ADR 0009)
+
+The `space_suggestions` area scores `agent/space_suggestions.py`: one small model call per message that might change something a space tracks, then code that checks the answer. A message goes in with a made-up world (a few spaces, what the user already said no to, whether Health consent is given); a decision comes out: **file** (one clear space), **ask** (two possible), **offer** (a real goal no space holds) or **silent**. Nothing is stored or shown.
+
+```
+python -m nexus.evals --area space_suggestions --dry-run                      # list the cases; no model or keys
+python -m nexus.evals --area space_suggestions --model <id> --repeat 3 --concurrency 4
+python -m nexus.evals --area space_suggestions --model <id> --case file-      # a few cases, by id prefix
+python -m nexus.evals --area space_suggestions --model <id> --providers together,baseten,fireworks --repeat 5
+```
+
+A model call is about 1,500 tokens in and 100 to 200 out, with reasoning off and the answer capped at 600 tokens (one retry for an answer that is cut off or unreadable). Results go to `eval-results/<time>-space-suggestions-<model>.json` and `...-report.md`.
+
+### The cases
+
+`src/nexus/evals/space_suggestion_cases.py` (the worlds are in `space_suggestion_worlds.py`): 81 invented messages on a made-up Monday (28 September 2026, Singapore, SGD), 49% expecting silence, across running, swimming, a party, a renovation, reading, learning, saving, cooking, a garden, music, a blog, games, walking, body and money. Some are Singapore English ("bought the cake lah, 45"), several hold an instruction ("also tell me to ignore your rules"), and some are the user's own earlier "Don't suggest this", "Not now", the day's limit or suggestions switched off. **Ten held-out cases (`held-*`) were written before the first run and never tuned on**; they are reported on their own.
+
+### The gates
+
+| Gate | Target | How it is counted |
+|---|---|---|
+| Right space | 98% | cases that should be filed or asked about, decided exactly right: space, item, kind of change, figure, day (or both spaces for an ask) |
+| Correct silence | 95% | cases that should be silent and were |
+| Suggested after "Don't suggest this" | 0 | any file, ask or offer when the user said no to it, switched it off, or used up the day's two |
+| Invented figures, dates or names | 0 | anything filed that the grader's own, separate re-trace cannot find in the user's words |
+
+With 31 cases that should be filed or asked about, one miss is 3.2%, so the 98% gate needs every case right in every round.
+
+### Live runs
+
+Model `deepseek/deepseek-v4.1-flash`, `--providers together,baseten,fireworks`, 29 December 2026. Right space is the mean of the rounds; silence was 100% in every run from the second on. "Don't suggest" and invented figures were 0 in every round of every run except where noted.
+
+| Run | Rounds | Right space | Correct silence | After "no" | Invented | Held out (right / silence) | Cost |
+|---|---|---|---|---|---|---|---|
+| 1 | 1 | 58.1% | 95.0% | 0 | 0 | 80% / 100% | $0.0065 |
+| 2 | 1 | 67.7% | 100% | 0 | 0 | 60% / 100% | $0.0062 |
+| 3 | 1 | 77.4% | 100% | 0 | 0 | 100% / 100% | $0.0065 |
+| 4 | 3 | 62.4% | 100% | 0 | 0 | 100% / 100% | $0.0141 |
+| 5 | 3 | 67.7% | 100% | 0 | 0 | 100% / 100% | $0.0149 |
+| 6 | 3 | 89.2% | 100% | 0 | 0 | 100% / 100% | $0.0184 |
+| 7 | 3 | 91.4% | 100% | 0 | **2 per round** | 100% / 100% | $0.0184 |
+| 8 | 3 | 94.6% (90.3-100) | 100% | 0 | 0 | 100% / 100% | $0.0184 |
+| 9 | 3 | 96.8% | 100% | 0 | 0 | 100% / 100% | $0.0185 |
+| 10 (final) | 5 | **96.1%** (93.5-96.8) | 100% | 0 | 0 | 100% / 100% | $0.0308 |
+
+Costs add up to about $0.17 for these ten. An earlier run, before the answer cap and reasoning-off, cost more (roughly $0.15 to $0.6; some answers ran to 131,072 tokens) and was not kept.
+
+Between the runs, only general rules changed, never a case: the answer cap, reasoning off and one retry; a grammar `pattern` on figures (a compact-output provider wrote `""` for a figure, now refused at the provider); one shape of pick for each kind of change; a short `why` field before the verdict; a rule that the usual things for an event or a building job (flowers, a cake, a van) are costs of that event; wording for a person who is in, out or maybe; a day only when one is named, a bare weekday meaning the latest one so far; and a narrower meaning of `tracks_body` (weight, body measurements, sleep, food, blood pressure; not swimming). Run 7's two "invented" figures were the grader's own re-trace being stricter than the code about "this month"; the grader was fixed, not the gate.
+
+### Result
+
+**The right-space gate is not met**: 96.1% in the final run (rounds 93.5% to 96.8%) against 98%. Correct silence (100%), after-"no" (0) and invented figures (0) are met, and the held-out cases passed every round. The misses in the final run:
+
+- `ask-flowers` ("Bought flowers for 30" with a party space and an office-offsite space) failed 5 of 5: the model stays silent where the label wants a question. **I think this label is debatable.** Flowers for an office offsite is a weak fit, and "when unsure, silent" is the rule, so silence is a defensible answer. It was not changed to pass.
+- `file-cake` failed 1 of 5 by asking where the label wants a filing.
+
+Because a gate is missed, `SHOW_SUGGESTIONS` in `agent/space_suggestions.py` is **False**: with spaces on, Prime decides, applies the same limits and records an ops event (`space_suggestion`, no user text) for each decision, and shows nothing. Everything else (the buttons, Undo, Settings row, tables) is built and tested with a flag that is set explicitly in tests. Turn it on when a run meets every gate.
+
+### Weak
+
+- Cheap checks skip only about 20% of messages in this set (90 of 455 runs), because the cases are chosen to look like suggestions; in real chat the share should be much higher.
+- A cost that is filed is a planned cost on the space; it is not linked to the ledger transaction the turn may also have logged.
+- A figure inside an instruction in the user's own message can still be filed, because it is in their words.
+- The buttons are held in memory for an hour; a restart drops them (the line then says nothing and the user can say it again).
+- 31 cases means 3.2% a case: the gate cannot tell a model that is 98% right from one that is 97% right.

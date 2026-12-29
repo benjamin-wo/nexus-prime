@@ -10,6 +10,7 @@ import { describeZone, filterZones, friendlyZone, sourceNote, zoneChoices } from
 import { CategoriesSection } from "./Categories";
 import { MemorySection } from "./Memory";
 import { RulesSection } from "./Rules";
+import { SUGGESTIONS_KEY, SpaceSuggestionsSection, type SpaceSuggestions } from "./SpaceSuggestions";
 import { HealthSettings } from "../health/HealthSettings";
 import { UpdatesSection } from "./Updates";
 import { VoiceCard } from "./Voice";
@@ -192,6 +193,8 @@ type Section = {
   /** Not for a demo account. */
   notDemo?: boolean;
   ownerOnly?: boolean;
+  /** Only for someone who has spaces. */
+  spacesOnly?: boolean;
   /** What the page shows. Receipts by email, Import, Notifications and Model costs were pages already,
    * with routes of their own, so they have none here. */
   render?: (me: Me, onPrefillChat?: (text: string) => void) => ReactNode;
@@ -203,6 +206,7 @@ const SECTIONS: Section[] = [
   { slug: "shared-trips", title: "Shared trips", group: "Notifications", notDemo: true, render: () => <TripAlertsSection /> },
   { slug: "notifications", title: "Notifications", group: "Notifications" },
   { slug: "voice", title: "How Nexus talks", group: "Notifications", render: () => <VoiceCard /> },
+  { slug: "space-suggestions", title: "Space suggestions", group: "Notifications", spacesOnly: true, render: () => <SpaceSuggestionsSection /> },
   { slug: "email", title: "Receipts by email", group: "Connections", notDemo: true },
   { slug: "import", title: "Import a statement", group: "Connections" },
   { slug: "categories", title: "Categories", group: "Your data", render: () => <CategoriesSection /> },
@@ -215,9 +219,11 @@ const SECTIONS: Section[] = [
 ];
 const GROUPS = ["Notifications", "Connections", "Your data"] as const;
 
-/** What this person gets: no email or shared trips on the demo, no costs but for the owner. */
+/** What this person gets: no email or shared trips on the demo, no costs but for the owner, space suggestions only with spaces. */
 function sectionsFor(me: Me): Section[] {
-  return SECTIONS.filter((s) => !(s.notDemo && me.demo) && !(s.ownerOnly && me.user.role !== "owner"));
+  return SECTIONS.filter(
+    (s) => !(s.notDemo && me.demo) && !(s.ownerOnly && me.user.role !== "owner") && !(s.spacesOnly && me.spaces_enabled !== true),
+  );
 }
 
 /** "9pm" or "9:30am" from "21:00". */
@@ -247,11 +253,17 @@ function useSummaries(me: Me): Record<string, string | undefined> {
   const wallets = useQuery({ queryKey: ["wallets"], queryFn: () => api<Wallet[]>("/wallets") });
   const alerts = useQuery({ queryKey: ["trip-alerts"], queryFn: () => api<TripAlerts>("/trip-alerts"), enabled: !me.demo });
   const email = useQuery({ queryKey: ["email"], queryFn: () => api<EmailOverview>("/email"), enabled: !me.demo });
+  const suggestions = useQuery({
+    queryKey: SUGGESTIONS_KEY,
+    queryFn: () => api<SpaceSuggestions>("/spaces/suggestions"),
+    enabled: me.spaces_enabled === true,
+  });
   const count = wallets.data?.length;
   return {
     updates: updates.data ? updatesSummary(updates.data) : undefined,
     "time-zone": describeZone(me.user.timezone),
     "shared-trips": alerts.data ? (alerts.data.enabled ? "On" : "Off") : undefined,
+    "space-suggestions": suggestions.data?.shown ? (suggestions.data.enabled ? "On" : "Off") : undefined,
     email: email.data ? emailSummary(email.data) : undefined,
     wallets: count === undefined ? undefined : `${count} ${count === 1 ? "wallet" : "wallets"}`,
   };
@@ -356,7 +368,8 @@ function AccountGroup({ me, onLogout }: { me: Me; onLogout: () => void }) {
  * its own page at /settings/<slug>. */
 export function Settings({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const summaries = useSummaries(me);
-  const sections = sectionsFor(me);
+  // Space suggestions join the list only once the server says they are shown, not just recorded.
+  const sections = sectionsFor(me).filter((s) => !s.spacesOnly || summaries[s.slug] !== undefined);
   return (
     <div className="set-page">
       <div className="page-head">

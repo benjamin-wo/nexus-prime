@@ -219,6 +219,12 @@ def build_email_reader(settings: Settings, primary: BaseChatModel) -> BaseChatMo
     return _quick_or(settings, None, primary)
 
 
+def build_space_suggester(settings: Settings, primary: BaseChatModel) -> BaseChatModel:
+    """The model that decides whether a chat message belongs in a space: the main model without
+    reasoning, so a short answer is never used up by thinking and fits its time limit."""
+    return _quick_or(settings, None, primary)
+
+
 def build_memory_model(settings: Settings, primary: BaseChatModel) -> BaseChatModel:
     """The model that keeps long-term memory: MEMORY_MODEL on OpenRouter when set,
     otherwise the main model, without reasoning."""
@@ -311,3 +317,9 @@ def text_of(content: Any) -> str:
         ]
         return "\n".join(p for p in parts if p).strip()
     return str(content).strip()
+
+
+def model_id(model: BaseChatModel) -> str | None:
+    """The id a chat model was built with, as the provider names it; None when it has none."""
+    found = getattr(model, "model_name", None) or getattr(model, "model", None)
+    return str(found) if found else None

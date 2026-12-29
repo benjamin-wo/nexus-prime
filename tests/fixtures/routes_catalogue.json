@@ -2127,6 +2127,51 @@
  },
  {
   "methods": [
+   "DELETE"
+  ],
+  "path": "/api/spaces/suggestions",
+  "endpoint": "reset_suggestions",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "SuggestionsOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "GET"
+  ],
+  "path": "/api/spaces/suggestions",
+  "endpoint": "get_suggestions",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "SuggestionsOut",
+  "status_code": null
+ },
+ {
+  "methods": [
+   "PATCH"
+  ],
+  "path": "/api/spaces/suggestions",
+  "endpoint": "set_suggestions",
+  "dependencies": [
+   "_own_switch",
+   "_switched_on",
+   "authenticated",
+   "runtime"
+  ],
+  "response_model": "SuggestionsOut",
+  "status_code": null
+ },
+ {
+  "methods": [
    "POST"
   ],
   "path": "/api/spaces/undo",

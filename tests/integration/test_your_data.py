@@ -841,6 +841,23 @@ async def seed(world: World, user: UUID, other: UUID) -> Seeded:
             undo={"kind": "added", "items": []},
             created_at=now,
         )
+        await add(
+            t["space_suggestions"],
+            id=uid(),
+            user_id=user,
+            kind="never",
+            space_id=space,
+            created_at=now,
+        )
+        await add(
+            t["space_suggestions"],
+            id=uid(),
+            user_id=user,
+            kind="not_now",
+            subject=f"swim {tag}",
+            until=now + timedelta(days=14),
+            created_at=now,
+        )
         # The other person: a member of this trip who changed it, and the invite they used.
         invite = uid()
         await add(

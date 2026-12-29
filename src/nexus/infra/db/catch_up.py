@@ -124,6 +124,7 @@ CHANGE_COLUMNS: dict[str, tuple[str, ...]] = {
     "statement_imports": ("created_at", "undone_at"),
     "statement_mappings": ("created_at", "updated_at"),
     "space_changes": ("created_at", "used_at"),
+    "space_suggestions": ("created_at", "until"),
     "space_items": ("created_at", "updated_at"),
     "spaces": ("created_at", "updated_at", "archived_at"),
     "subscriptions": ("created_at", "updated_at"),

@@ -15,9 +15,12 @@ from pydantic import BaseModel, ValidationError
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
 
 
-def structured[M: BaseModel](model: BaseChatModel, schema: type[M]) -> Runnable[Any, Any]:
-    """``model`` asked for ``schema``, keeping the raw reply for ``parse_reply``."""
-    return model.with_structured_output(schema, include_raw=True)
+def structured[M: BaseModel](
+    model: BaseChatModel, schema: type[M], **bound: Any
+) -> Runnable[Any, Any]:
+    """``model`` asked for ``schema``, keeping the raw reply for ``parse_reply``. ``bound`` are
+    settings of the call itself, such as ``max_tokens``."""
+    return model.with_structured_output(schema, include_raw=True, **bound)
 
 
 def parse_reply[M: BaseModel](reply: Any, schema: type[M]) -> M:

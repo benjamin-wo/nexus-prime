@@ -13,6 +13,10 @@ to account: a result's ``measure_id`` (same space; deleting the measure deletes 
 a cost's ``transaction_id`` (the same user's ledger transaction, linked once per space; if the
 transaction is deleted for good the link is cleared and the cost reads as removed).
 
+``space_suggestions`` (migration 0096) is what the chat's suggestions must remember: a count of
+what was shown today, the user's "Don't suggest this" and "Not now", and their switch. No message
+text is ever stored there.
+
 A space with ``tracks_body`` holds health data. Its rows are exported and deleted with the rest
 of the user's data, and never copied into logs.
 """
@@ -132,4 +136,52 @@ space_changes = Table(
     ),
     UniqueConstraint("user_id", "op_id"),
     Index("ix_space_changes_user_id_created_at", "user_id", "created_at"),
+)
+
+# What the chat's suggestions remember (migration 0096), never a word the user wrote. ``kind``:
+# ``shown`` (one row for each suggestion shown, to hold the two-a-day limit; pruned after two
+# days), ``never`` ("Don't suggest this": a space, or a short normalised subject key, until the
+# user resets it), ``not_now`` (a subject, quiet until ``until``) and ``off`` (the user's own
+# switch: one row). A space's rows go with it.
+space_suggestions = Table(
+    "space_suggestions",
+    metadata,
+    Column("id", UUID(as_uuid=True), primary_key=True),
+    Column("user_id", UUID(as_uuid=True), nullable=False),
+    Column("kind", Text, nullable=False),
+    Column("space_id", UUID(as_uuid=True)),
+    Column("subject", Text),
+    Column("until", TZ),
+    Column("created_at", TZ, nullable=False),
+    ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+    ForeignKeyConstraint(
+        ["space_id", "user_id"], ["spaces.id", "spaces.user_id"], ondelete="CASCADE"
+    ),
+    CheckConstraint("kind IN ('shown', 'never', 'not_now', 'off')", name="kind"),
+    CheckConstraint("space_id IS NULL OR subject IS NULL", name="one_subject"),
+    CheckConstraint("subject IS NULL OR char_length(subject) BETWEEN 1 AND 40", name="subject"),
+    CheckConstraint("kind <> 'not_now' OR until IS NOT NULL", name="not_now_until"),
+    Index("ix_space_suggestions_user_id_kind_created_at", "user_id", "kind", "created_at"),
+    Index(
+        "uq_space_suggestions_never_space",
+        "user_id",
+        "kind",
+        "space_id",
+        unique=True,
+        postgresql_where=text("space_id IS NOT NULL"),
+    ),
+    Index(
+        "uq_space_suggestions_subject",
+        "user_id",
+        "kind",
+        "subject",
+        unique=True,
+        postgresql_where=text("subject IS NOT NULL"),
+    ),
+    Index(
+        "uq_space_suggestions_off",
+        "user_id",
+        unique=True,
+        postgresql_where=text("kind = 'off'"),
+    ),
 )

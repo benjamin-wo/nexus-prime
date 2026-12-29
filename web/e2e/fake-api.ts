@@ -379,6 +379,8 @@ export async function fakeApi(
   const state: {
     /** The spaces API's stand-in: what it was asked, what it holds and a few switches (see fake-spaces.ts). */
     spaces: SpacesFake;
+    /** The Space suggestions row (GET, PATCH, DELETE /spaces/suggestions): what it holds and every change asked for. */
+    spaceSuggestions: { enabled: boolean; blocked: number; changes: string[] };
     /** How many times GET /me/export was asked for (429s included). */
     exports: number;
     /** The `days` of every GET /ops/costs, in order (a member's 404s included). */
@@ -537,6 +539,7 @@ export async function fakeApi(
     };
   } = {
     spaces: spacesFake,
+    spaceSuggestions: { enabled: true, blocked: 2, changes: [] },
     exports: 0,
     costRequests: [],
     deletes: [],
@@ -1003,6 +1006,18 @@ export async function fakeApi(
       const kind = path.slice("/views/".length);
       const view = VIEWS[kind];
       return view ? json(route, { view_id: kind, kind, params: view.params, caption: view.caption, summary: view.summary }) : json(route, { detail: "no such view" }, 404);
+    }
+    if (path === "/spaces/suggestions" && spaces) {
+      const held = state.spaceSuggestions;
+      if (method === "PATCH") {
+        held.enabled = (body as { enabled: boolean }).enabled;
+        held.changes.push(held.enabled ? "on" : "off");
+      }
+      if (method === "DELETE") {
+        held.blocked = 0;
+        held.changes.push("reset");
+      }
+      return json(route, { enabled: held.enabled, blocked: held.blocked, shown: true });
     }
     if (path === "/spaces" || path.startsWith("/spaces/")) {
       const answer = spacesFake.handle(method, path, body, url.searchParams);

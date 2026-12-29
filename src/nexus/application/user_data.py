@@ -82,8 +82,11 @@ AREAS: tuple[Area, ...] = (
          "is in each: measures and the results you recorded, tasks, people, planned costs, "
          "and notes. A cost you linked to a transaction is exported as a link to it, and "
          "its amount is in transactions.json. A space that tracks your body is health data: "
-         "its results and notes are part of your health information.",
-         ("spaces", "space_items")),
+         "its results and notes are part of your health information. Also what you told the "
+         "chat's suggestions: the spaces and subjects you said \"Don't suggest this\" or "
+         "\"Not now\" to, your on or off switch, and when a suggestion was shown (never a "
+         "message).",
+         ("spaces", "space_items", "space_suggestions")),
     Area("features.json",
          "Which preview features are switched on or off for you, who set each and when.",
          ("user_features",)),

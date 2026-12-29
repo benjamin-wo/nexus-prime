@@ -193,6 +193,8 @@ The owner uses at least two spaces for three weeks. **Go on** if both are still 
 
 ## Phase 4: suggestions from the main chat
 
+**Status (29 December 2026):** built, with `SHOW_SUGGESTIONS` False: the right-space gate reached 96.1% (final five-round run) against 98%, so decisions are recorded and not shown. Results and the label in question are in `docs/EVALS.md`.
+
 ### 4.1 Record, don't show (M)
 
 - **Goal:** log what Prime would have suggested (file it, ask, offer a new space, or stay silent), without showing it.
