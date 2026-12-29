@@ -1,0 +1,116 @@
+/*
+ * Trend block (spaces plan step 1.4). Colours only from the band's --look-* roles; the frame draws the band, the
+ * heading and the outer spacing, so nothing here sets a margin around the block. Sizes follow the container the
+ * frame names `space-block`, never the screen. The chart is one SVG scaled by its width; every word is HTML.
+ */
+.trend {
+  position: relative;
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  font-family: var(--font-ui);
+  color: var(--look-ink);
+}
+.trend p, .trend ul, .trend ol { margin: 0; }
+
+.trend-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); min-width: 0; }
+.trend-measure {
+  flex: 1 1 0;
+  min-width: 0;
+  align-self: center;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* ---- first and latest ------------------------------------------------------------------------------------- */
+.trend-ends {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.trend-ends:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.trend-end { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.trend-end[data-side="latest"] { text-align: end; }
+.trend-label { font-size: 0.9375rem; font-weight: 500; line-height: 1.25; }
+.trend-figure {
+  font-size: clamp(2rem, 11cqi, 3.25rem);
+  font-weight: 750;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+}
+.trend-figure[data-long] { text-wrap: balance; font-size: clamp(1.5rem, 7cqi, 2.25rem); letter-spacing: -0.03em; line-height: 1; }
+.trend-date { font-size: 0.9375rem; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
+
+/* ---- the chart -------------------------------------------------------------------------------------------- */
+.trend-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.trend-grid { stroke: var(--look-ink); stroke-opacity: 0.14; stroke-width: 1; }
+.trend-target { stroke: var(--look-mark-1); stroke-width: 2.5; stroke-dasharray: 6 6; }
+.trend-gap { stroke: var(--look-mark-1); stroke-width: 3.5; stroke-dasharray: 1 8; stroke-linecap: round; }
+.trend-line { fill: none; stroke: var(--look-ink); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+.trend-dot { fill: var(--look-ink); }
+.trend-first { fill: var(--look-band); stroke: var(--look-ink); stroke-width: 3; }
+.trend-latest { fill: var(--look-ink); stroke: var(--look-band); stroke-width: 2.5; }
+.trend-hope { fill: none; stroke: var(--look-ink); stroke-opacity: 0.45; stroke-width: 3; stroke-dasharray: 1 9; stroke-linecap: round; }
+
+/* ---- the key and the words -------------------------------------------------------------------------------- */
+.trend-key {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  font-size: 1rem;
+  line-height: 1.3;
+}
+.trend-key li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); min-width: 0; }
+.trend-key-label { font-size: 0.9375rem; font-weight: 500; overflow-wrap: anywhere; }
+.trend-key-figure { font-size: 1.125rem; font-weight: 700; font-variant-numeric: tabular-nums lining-nums; overflow-wrap: anywhere; }
+.trend-swatch { flex: none; display: block; width: 1.5rem; height: 0; border-top: 3.5px solid var(--look-ink); border-radius: 2px; }
+.trend-swatch-target { border-top: 2.5px dashed var(--look-mark-1); border-radius: 0; }
+
+.trend-words {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.trend-arrow {
+  flex: none;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid var(--look-ink);
+  border-radius: 50%;
+}
+.trend-arrow[data-tone="toward"] { background: var(--look-mark-1); border-color: var(--look-mark-1); color: var(--look-on-mark-1); }
+.trend-arrow-icon { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The Log pill: 44px, an outline in ink so it never depends on a mark colour. */
+.trend-log {
+  flex: none;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 2px solid var(--look-ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--look-ink);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.trend-log:hover { background: color-mix(in srgb, var(--look-ink) 12%, transparent); }
+.trend-log:active { background: color-mix(in srgb, var(--look-ink) 20%, transparent); }
+.trend-log:focus-visible { outline: 3px solid var(--look-ink); outline-offset: 3px; }

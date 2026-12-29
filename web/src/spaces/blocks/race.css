@@ -1,0 +1,133 @@
+/*
+ * Race block (spaces plan step 1.4). Colours only from the band's --look-* roles; the frame draws the band, the
+ * heading and the outer spacing, so nothing here sets a margin around the block. Sizes follow the container the
+ * frame names `space-block`, never the screen. The track is one SVG scaled by its width; every word is HTML.
+ */
+.race {
+  position: relative;
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  font-family: var(--font-ui);
+  color: var(--look-ink);
+}
+.race p, .race ul, .race ol { margin: 0; }
+
+.race-measure {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* ---- the track -------------------------------------------------------------------------------------------- */
+.race-stage {
+  position: relative;
+  width: min(100%, 34rem);
+  margin-inline: auto;
+}
+.race-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.race-grass { fill: var(--look-ink); fill-opacity: 0.08; }
+.race-surface { fill: none; stroke: var(--look-ink); stroke-opacity: 0.1; }
+.race-lane { fill: none; stroke: var(--look-ink); stroke-opacity: 0.6; stroke-width: 1.2; }
+.race-start { stroke: var(--look-ink); stroke-width: 2; stroke-opacity: 0.8; }
+.race-chequer-a { fill: var(--look-ink); }
+.race-chequer-b { fill: var(--look-band); }
+
+.race-trail {
+  fill: none;
+  stroke: var(--look-mark-1);
+  stroke-width: 4;
+  stroke-dasharray: 1 9;
+  stroke-linecap: round;
+}
+.race-trail[data-standing="ahead"] { stroke: var(--look-ink); }
+.race-trail[data-running] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .race-trail { transition: opacity 500ms ease-out; }
+}
+
+.race-runner { stroke-width: 3; }
+.race-you { fill: var(--look-mark-1); stroke: var(--look-band); stroke-width: 2.5; }
+.race-ghost { fill: var(--look-band); stroke: var(--look-ink); }
+
+/* ---- the infield: one large figure ------------------------------------------------------------------------ */
+.race-infield {
+  position: absolute;
+  left: 19.5%;
+  width: 61%;
+  top: 27%;
+  height: 46%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.race-big {
+  font-weight: 750;
+  line-height: 0.92;
+  letter-spacing: -0.045em;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: clamp(2.25rem, 12cqi, 3.5rem);
+}
+.race-infield[data-size="m"] .race-big { font-size: clamp(1.75rem, 8.5cqi, 2.5rem); letter-spacing: -0.035em; }
+.race-infield[data-size="s"] .race-big { font-size: clamp(1.25rem, 6cqi, 1.75rem); letter-spacing: -0.025em; line-height: 1; }
+.race-sub { font-size: 0.9375rem; font-weight: 500; line-height: 1.2; }
+
+/* ---- the key and the words ---------------------------------------------------------------------------------- */
+.race-key {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  font-size: 1rem;
+  line-height: 1.3;
+}
+.race-key li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); min-width: 0; }
+.race-key-label { font-size: 0.9375rem; font-weight: 500; overflow-wrap: anywhere; }
+.race-key-figure { font-weight: 700; font-size: 1.125rem; font-variant-numeric: tabular-nums lining-nums; overflow-wrap: anywhere; }
+.race-swatch {
+  flex: none;
+  box-sizing: border-box;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  border-radius: 50%;
+  align-self: center;
+}
+.race-swatch-you { background: var(--look-mark-1); }
+.race-swatch-ghost { background: var(--look-band); border: 2.5px solid var(--look-ink); }
+.race-words { font-size: 1.0625rem; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+
+/* ---- the button -------------------------------------------------------------------------------------------- */
+.race-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); justify-self: start; }
+.race-run,
+.race-log {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-5);
+  border: 2px solid var(--look-ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--look-ink);
+  font: inherit;
+  font-weight: 650;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.race-log { padding: 0 var(--space-4); font-weight: 700; line-height: 1; }
+.race-run:hover, .race-log:hover { background: color-mix(in srgb, var(--look-ink) 14%, transparent); }
+.race-log:active { background: color-mix(in srgb, var(--look-ink) 20%, transparent); }
+.race-run:focus-visible, .race-log:focus-visible { outline: 3px solid var(--look-ink); outline-offset: 3px; }
+/* While it runs the button keeps full-strength ink text, on a tint, so it stays readable. */
+.race-run[aria-disabled="true"] { cursor: default; background: color-mix(in srgb, var(--look-ink) 14%, transparent); }
+/* Nothing to play without motion: the track and the figure are the whole block. */
+@media (prefers-reduced-motion: reduce) {
+  .race-run { display: none; }
+  .race-actions:not(:has(.race-log)) { display: none; }
+}

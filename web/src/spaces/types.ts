@@ -194,10 +194,14 @@ export type BlockAction =
 
 /** Race: how far from my target? One timed measure along a course to a finish line. */
 export type RaceData = {
+  /** The measure's item id, for logging a result. */
+  itemId: string;
   /** The measure's name, e.g. "5 km time". */
   measure: string;
   /** The course: its length as text ("5 km"). */
   distance: string;
+  /** The course in metres (5000 for "5 km"), to scale the track and count its laps. */
+  distanceMetres: number;
   /** The target time, at the finish line. */
   target: Figure;
   /** The start of the course: the first result recorded, or null when there is none yet. */
@@ -206,6 +210,13 @@ export type RaceData = {
   best: Figure | null;
   /** How far the best result is from the target, in words ("1:12 to go"); null when none or met. */
   gap: string | null;
+  /** How many metres the best result is short of the line when the target runner crosses it: positive when
+   * behind, negative when ahead, 0 when level; null with no result. Worked out on the server from the two times. */
+  gapMetres: number | null;
+  /** The same as finished text, without a sign ("588 m", "3.8 km"); null with no result or when level. */
+  gapDistance: string | null;
+  /** How far ahead of the target the best result is, in words ("0:29 ahead"); null unless ahead. */
+  ahead: string | null;
   /** How far along the course the marker is, 0 to 1 (0 with no result, 1 at or past the target). */
   progress: number;
   /** Every result along the course, oldest first. */
@@ -214,6 +225,8 @@ export type RaceData = {
 
 /** Trend: am I improving? A measure's results over time. */
 export type TrendData = {
+  /** The measure's item id, for logging a result. */
+  itemId: string;
   measure: string;
   /** The unit as text ("kg", "min"), for the axis. */
   unit: string;
@@ -225,6 +238,9 @@ export type TrendData = {
   direction: "up" | "down" | "flat" | null;
   /** The change from the first result to the latest, in words ("down 2.4 kg"); null for one result. */
   change: string | null;
+  /** True where a smaller number is better (a time, a weight to lose), false where a larger one is, null when
+   * the measure does not say. Comes from the user's measure, never guessed. */
+  lowerIsBetter: boolean | null;
 };
 
 /** Fill: how many more to go? A whole number counting up to a target. */
