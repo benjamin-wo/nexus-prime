@@ -134,7 +134,7 @@ def test_a_valid_context_is_read_and_everything_else_in_it_is_left_out() -> None
         [],
         {},
         {"kind": "bogus"},
-        {"kind": "not_a_page_yet", "id": str(uuid4())},  # a later kind: an older server doesn't know it
+        {"kind": "not_a_page_yet", "id": str(uuid4())},  # a newer client's kind
         {"kind": ["trip"]},
         {"kind": "trip"},  # a trip page is nothing without its id
         {"kind": "trip", "id": "not-a-uuid"},
