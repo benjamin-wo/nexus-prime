@@ -239,7 +239,7 @@ def test_the_rule_when_unsure_ask_has_its_cases() -> None:
     asks = [c for c in CASES if c.want.outcome == ASK]
     one = [c for c in asks if not c.want.other]
     two = [c for c in asks if c.want.other]
-    assert len(one) >= 6 and len(two) >= 8
+    assert len(one) >= 5 and len(two) >= 8
     assert sum(c.id.startswith(("ask-one-", "ask-two-")) for c in CASES) >= 10
     near = [c for c in CASES if c.id.startswith("near-")]
     assert len(near) >= 8 and all(c.want.outcome == SILENT for c in near)

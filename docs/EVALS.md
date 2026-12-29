@@ -641,7 +641,7 @@ python -m nexus.evals --area space_suggestions --model <id> --case file-      # 
 python -m nexus.evals --area space_suggestions --model <id> --providers together,baseten,fireworks --repeat 5
 ```
 
-A model call is about 1,500 tokens in and 100 to 200 out, with reasoning off and the answer capped at 600 tokens (one retry for an answer that is cut off or unreadable). Results go to `eval-results/<time>-space-suggestions-<model>.json` and `...-report.md`.
+A model call is about 1,500 tokens in and 100 to 200 out, with a little thinking and the answer capped at 3,000 tokens (reasoning off and 600 in the runs before "Switched on"; one retry for an answer that is cut off or unreadable). Results go to `eval-results/<time>-space-suggestions-<model>.json` and `...-report.md`.
 
 ### The cases
 
@@ -739,6 +739,18 @@ The same 123 cases, same prompt, on newer models. One round each unless noted, s
 | `qwen/qwen4-35b-a3b` | off | 76.2% | 100% | 90% | 0.5 | $0.013 |
 
 After-"no" and invented figures were 0 for all. The first two refuse to run with thinking off. Nothing here was tuned for them. The best is 0.9 points under the 98% gate, so `SHOW_SUGGESTIONS` stays False. Its misses in five rounds: `ask-two-door-gifts` 3, `ask-one-posts` 2 and `ask-one-gift-bags` 1 (filed where the label wants a question), and it asked about `near-coffee` 2 and `near-parking` 2.
+
+### Switched on (29 December 2026)
+
+The owner chose Mistral 5 Flash for suggestions (`SPACE_SUGGESTION_MODEL`, thinking low, answer cap 3,000), and decided that gift bags with one party space are **added and said**, with Undo, not asked about. So `ask-one-gift-bags` became `file-gift-bags`, and the prompt now says that party supplies belong to a gathering when no other listed space could be what they were for. No other label and no gate changed. Three separate runs of five rounds after that:
+
+| Run | Right space | Correct silence | After "no" | Invented | Held out (right / silence) | Cost |
+|---|---|---|---|---|---|---|
+| 1 | 98.6% (97.6-100) | 97.7% | 0 | 0 | 100% / 100% | $0.145 |
+| 2 | 98.1% (95.2-100) | 98.5% | 0 | 0 | 98% / 100% | $0.144 |
+| 3 | 99.0% (97.6-100) | 98.8% | 0 | 0 | 98% / 100% | $0.144 |
+
+Every gate is met in all three, so `SHOW_SUGGESTIONS` is **True**. The margin is thin: single rounds went as low as 95.2%. What still goes wrong now and then: a needless question about parking or a coffee (`near-parking`, `near-coffee`), "Wrote 3 posts" added without asking, and a missed offer for a house deposit. Run these cases again before changing the model or the prompt.
 
 ### Weak
 

@@ -502,9 +502,9 @@ async def _suggestions(args: argparse.Namespace) -> int:
     if not args.model:
         sys.exit("--model is required: an OpenRouter model id, such as the production one")
     providers = [p.strip() for p in args.providers.split(",") if p.strip()]
-    # As the app runs it: a short answer from the main model with reasoning off (a thinking
-    # model can spend the whole answer on thought), unless --reasoning says otherwise.
-    reasoning = REASONING["off" if args.reasoning == "default" else args.reasoning]
+    # As the app runs it (``build_space_suggester``): thinking a little, unless --reasoning says
+    # otherwise.
+    reasoning = REASONING["low" if args.reasoning == "default" else args.reasoning]
     model = openrouter_model(args.model[0], key, providers=providers or None, reasoning=reasoning)
     found = (await pricing(args.model[:1])).get(args.model[0])
     return await space_suggestion_metrics.main(

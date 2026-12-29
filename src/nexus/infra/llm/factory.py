@@ -220,8 +220,11 @@ def build_email_reader(settings: Settings, primary: BaseChatModel) -> BaseChatMo
 
 
 def build_space_suggester(settings: Settings, primary: BaseChatModel) -> BaseChatModel:
-    """The model that decides whether a chat message belongs in a space: the main model without
-    reasoning, so a short answer is never used up by thinking and fits its time limit."""
+    """The model that decides whether a chat message belongs in a space: SPACE_SUGGESTION_MODEL on
+    OpenRouter, thinking a little (it scored best that way, and takes no request without), else
+    the main model without reasoning."""
+    if settings.space_suggestion_model and settings.openrouter_api_key is not None:
+        return _openrouter(settings, settings.space_suggestion_model, reasoning="low")
     return _quick_or(settings, None, primary)
 
 

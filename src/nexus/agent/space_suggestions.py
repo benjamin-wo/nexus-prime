@@ -77,7 +77,7 @@ log = logging.getLogger(__name__)
 # without showing it; this is the switch between that and 4.2. It is set by the measured gates
 # (docs/EVALS.md). False records the decision as an ops event and shows nothing; it is turned on
 # only when a run meets every gate, held-out cases included.
-SHOW_SUGGESTIONS = False
+SHOW_SUGGESTIONS = True
 
 MIN_WORDS = 2
 MIN_CHARS = 6
@@ -86,7 +86,7 @@ MAX_SHOWN_ITEMS = 14  # items of one space the model is shown
 LABEL_LIMIT = 40  # characters of a name shown to the model
 MAX_PAST_DAYS = 366
 MAX_LABEL_WORDS = 4
-MAX_ANSWER_TOKENS = 600  # of the structured answer
+MAX_ANSWER_TOKENS = 3000  # of the structured answer, with the little thinking before it
 ATTEMPTS = 2  # an answer that is cut off or unreadable is asked for once more
 
 FILE, ASK, OFFER, SILENT = "file", "ask", "offer", "silent"
@@ -299,8 +299,9 @@ today, now, a period such as this week, this month or the weekend, or no day at 
 in; unsure is maybe.
 - Something bought or paid for, with a listed space that has costs, whether or not it is one \
 of the listed costs: file it when it is plainly part of what that space is about (the message \
-ties it to the event or job, or it is the core of one: food and drink for a gathering, hiring a \
-place, catering, a tradesperson, materials for a building job, a van for moving). Ask when it \
+ties it to the event or job, or it is what such a thing is made of: food, drink and party \
+supplies for a gathering, hiring a place, catering, a tradesperson, materials for a building \
+job, a van for moving) and no other listed space could be what it was for. Ask when it \
 has no particular tie to what that space is about, a generic item anyone might buy for any \
 reason. Silent when none of the listed spaces could be what it was for. When two or more spaces \
 list costs and it could be for either: ask, with two picks, the likelier first.

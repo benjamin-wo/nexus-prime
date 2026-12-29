@@ -193,7 +193,7 @@ The owner uses at least two spaces for three weeks. **Go on** if both are still 
 
 ## Phase 4: suggestions from the main chat
 
-**Status (29 December 2026):** built, with `SHOW_SUGGESTIONS` False. The owner decided that when Prime is unsure it asks and does not stay silent; with that rule the right-space gate reached 91.0% (final five-round run) against 98%, so decisions are recorded and not shown. Results, the cases that fail and the labels in question are in `docs/EVALS.md`.
+**Status (29 December 2026):** built and switched on (`SHOW_SUGGESTIONS` True) for users who have spaces. When Prime is unsure it asks; something plainly part of a space is added and said, with Undo. On its own model (`SPACE_SUGGESTION_MODEL`) it met every gate in three five-round runs (right space 98.1% to 99.0%). Results are in `docs/EVALS.md`.
 
 ### 4.1 Record, don't show (M)
 

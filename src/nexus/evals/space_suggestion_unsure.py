@@ -93,7 +93,18 @@ HELD_OUT_UNSURE: tuple[SuggestionCase, ...] = (
 UNSURE: tuple[SuggestionCase, ...] = (
     # One space could hold it: one question about it.
     ask("ask-one-flowers", "party", "party", "Bought flowers for 30", "Sam's party", style="terse"),
-    ask("ask-one-gift-bags", "party", "party", "Paid 55 for gift bags", "Sam's party"),
+    # Was "ask": the owner's answer (29 December 2026) is to add it and say so, with Undo.
+    file(
+        "file-gift-bags",
+        "party",
+        "party",
+        "Paid 55 for gift bags",
+        "Sam's party",
+        "cost",
+        "",
+        "55",
+        label="gift bags",
+    ),
     ask("ask-one-lamp", "renovation", "reno", "Got a lamp for 60", "Kitchen renovation"),
     ask(
         "ask-one-drill",
