@@ -172,7 +172,7 @@ function Cockpit({ me }: { me: Me }) {
   // Tells Nexus where this browser is, once per page load, without holding anything up.
   useReportTimeZone(me.user);
   // The chat drawer, opened empty, with a question to send, or with a prefill to edit before sending.
-  const [chat, setChat] = useState<{ ask?: string; prefill?: string; prefillKey?: number; restoreScroll?: number } | null>(null);
+  const [chat, setChat] = useState<{ ask?: string; askKey?: number; prefill?: string; prefillKey?: number; restoreScroll?: number } | null>(null);
   // On a phone a card's Open closes the chat and goes to its page: this is where the chat was scrolled to,
   // for the bar on that page that opens it again.
   const [cameFromChat, setCameFromChat] = useState<{ scroll: number } | null>(null);
@@ -202,19 +202,22 @@ function Cockpit({ me }: { me: Me }) {
   const closeSaved = useCallback(() => setSaved(null), []);
   const closeNotice = useCallback(() => setNotice(null), []);
   const refresh = useCallback(() => {
-    for (const key of ["transactions", "summary", "ious", "budgets", "bills", "salary", "category-explanation", "email", "home", "runs", "investments", "watchlist", "stock", "plans", "plan", "wallets", "health", "memories", "view"]) void client.invalidateQueries({ queryKey: [key] });
+    for (const key of ["transactions", "summary", "ious", "budgets", "bills", "salary", "category-explanation", "email", "home", "runs", "investments", "watchlist", "stock", "plans", "plan", "wallets", "health", "memories", "view", "trip", "trips", "trip-places", "trip-hops", "trip-members", "trip-activity", "loose-bookings", "next-trip", "research"]) void client.invalidateQueries({ queryKey: [key] });
   }, [client]);
-  // After a chat reply: the pages may have changed, and in the demo the messages left have.
+  // After a chat reply: the pages may have changed, and so may the menu (it follows `me`, and Prime can add
+  // a section), and in the demo the messages left.
   const changed = useCallback(() => {
     refresh();
-    if (me.demo) void client.invalidateQueries({ queryKey: ["me"] });
-  }, [client, refresh, me.demo]);
+    void client.invalidateQueries({ queryKey: ["me"] });
+  }, [client, refresh]);
   const editTx = useCallback((tx: Transaction) => setSheet({ editing: tx }), []);
   const closeSheet = useCallback(() => setSheet(null), []);
   const prefillChat = useCallback(
     (prefill: string) => setChat((open) => ({ prefill, prefillKey: (open?.prefillKey ?? 0) + 1 })),
     [],
   );
+  // A question from a page. The key is bumped each time, so asking the same thing again is sent again.
+  const askChat = useCallback((ask: string) => setChat((open) => ({ ask, askKey: (open?.askKey ?? 0) + 1 })), []);
   const closeChat = useCallback(() => setChat(null), []);
   // Ctrl/⌘ + K opens the chat from anywhere, empty: the way in on a keyboard, whichever page is open.
   useEffect(() => {
@@ -264,7 +267,7 @@ function Cockpit({ me }: { me: Me }) {
           <Routes>
             <Route path="/" element={<Navigate to="/app" replace />} />
             <Route path="/app" element={<Home me={me} onLog={() => setSheet({})} />} />
-            <Route path="/accounting" element={<Dashboard me={me} onAsk={(ask) => setChat({ ask })} />} />
+            <Route path="/accounting" element={<Dashboard me={me} onAsk={askChat} />} />
             <Route
               path="/accounting/ledger"
               element={<Ledger me={me} onAdd={() => setSheet({})} onEdit={(tx) => setSheet({ editing: tx })} />}
@@ -276,8 +279,8 @@ function Cockpit({ me }: { me: Me }) {
             <Route path="/investment/stocks/:symbol" element={<StockPage />} />
             <Route path="/investment/plans" element={<PlansPage />} />
             <Route path="/investment/plans/:id" element={<PlanPage />} />
-            <Route path="/travel" element={<TripsPage onAsk={(ask) => setChat({ ask })} />} />
-            <Route path="/travel/trips/:id" element={<TripPage onAsk={(ask) => setChat({ ask })} />} />
+            <Route path="/travel" element={<TripsPage onAsk={askChat} />} />
+            <Route path="/travel/trips/:id" element={<TripPage onAsk={askChat} />} />
             <Route path="/travel/research/:id" element={<ResearchPage />} />
             <Route path="/health" element={<HealthHome onOpenChat={() => setChat({})} />} />
             {/* Food and Weight folded into Today. */}
@@ -345,7 +348,7 @@ function Cockpit({ me }: { me: Me }) {
           }}
         />
       )}
-      {chat && <ChatDrawer ask={chat.ask} prefill={chat.prefill} prefillKey={chat.prefillKey} restoreScroll={chat.restoreScroll} onOpenView={openView} demo={me.demo} stage={me.stage_enabled} onClose={closeChat} onChanged={changed} />}
+      {chat && <ChatDrawer ask={chat.ask} askKey={chat.askKey} prefill={chat.prefill} prefillKey={chat.prefillKey} restoreScroll={chat.restoreScroll} onOpenView={openView} demo={me.demo} stage={me.stage_enabled} onClose={closeChat} onChanged={changed} />}
       {saved && (
         <Toast
           message={savedMessage(saved.tx, saved.fresh)}

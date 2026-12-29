@@ -227,6 +227,7 @@ const WHEN = new Intl.DateTimeFormat(undefined, {
  * aren't part of it), with older messages a tap away. */
 export function ChatDrawer({
   ask,
+  askKey,
   prefill,
   prefillKey,
   demo,
@@ -237,6 +238,7 @@ export function ChatDrawer({
   onChanged,
 }: {
   ask?: string; // a question asked on Home, sent as soon as the chat opens
+  askKey?: number; // bumped when asking again while the drawer is already open, so the same question is sent again
   prefill?: string; // text put in the message box without sending, cursor at the end
   prefillKey?: number; // bumped when re-prefilling while the drawer is already open
   demo?: Demo | null; // in the public demo: how many messages are left
@@ -466,14 +468,15 @@ export function ChatDrawer({
     wasRecording.current = voice.recording;
   }, [voice.recording]);
 
-  const asked = useRef(false);
+  // The question last sent: a new one (another text, or the same text with a new key) is sent too.
+  const asked = useRef<{ ask: string; key: number | undefined } | null>(null);
   useEffect(() => {
-    // Once, even when React runs effects twice in development.
-    if (ask && !asked.current) {
-      asked.current = true;
+    // Once each, even when React runs effects twice in development.
+    if (ask && !(asked.current?.ask === ask && asked.current.key === askKey)) {
+      asked.current = { ask, key: askKey };
       say(ask);
     }
-  }, [ask]);
+  }, [ask, askKey]);
 
   // Prefill puts starter text in the box without sending, with the cursor at the end.
   // A message already being typed is kept: the starter text goes in only over an empty box or an

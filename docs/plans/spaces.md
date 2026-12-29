@@ -1,6 +1,6 @@
 # Spaces: build plan
 
-Status: proposed, waiting for the owner's approval. Decision: [ADR 0009](../adr/0009-spaces-from-tested-blocks.md).
+Status: approved by the owner on 2026-12-29; in progress. Decision: [ADR 0009](../adr/0009-spaces-from-tested-blocks.md).
 
 ## Summary
 
@@ -39,14 +39,14 @@ Phase 2 needs only step 1.1, so it runs alongside the rest of Phase 1.
 
 ## Phase 0: fixes and page-aware chat
 
-0.1, 0.2 and 0.3 run in parallel. 0.4 needs 0.3 **deployed**: the server refuses unknown fields, so a newer client against an older server would fail every message.
+0.1, 0.2 and 0.3 run in parallel. 0.4 follows 0.3. The server refuses unknown fields, so `GET /api/config` says when it accepts the open page, and the client sends it only then.
 
-### 0.1 Close the gap in the pain check (S)
+### 0.1 Remove the pain refusal (S)
 
-- **Goal:** "I have a sore lower back" and "a training plan mindful of my sore lower back" count as pain. Today only "my back is sore" does, because the pattern needs the body part first.
-- **Files:** `src/nexus/domain/pain.py` (new, moved out of `domain/coach.py`), `src/nexus/domain/coach.py` (re-exports it), `tests/unit/test_coach.py`, `tests/unit/test_module_size.py` (lower or remove the `coach.py` entry).
-- **Constraints:** keep every phrase caught today. Add near-misses that must not match, such as "back squat" and "back at the gym".
-- **Verify:** `uv run pytest tests/unit/test_coach.py tests/unit/test_module_size.py`.
+- **Goal:** mentioning soreness, pain or an injury no longer blocks workout suggestions and plans. The owner removed this rule on 2026-12-29 as wrong for a general app.
+- **Files:** `src/nexus/domain/coach.py`, `src/nexus/agent/tools/coach.py`, `src/nexus/skills/coach/SKILL.md`, `src/nexus/skills/gym/SKILL.md`, their tests and evals, `docs/adr/0004-health-gym.md`, `CONTEXT.md`.
+- **Constraints:** Prime takes what the user says into account, and doesn't diagnose or claim an exercise treats an injury. These are separate rules and stay: the fixed reply to urgent signs such as chest pain, the under-18 check and Health consent.
+- **Verify:** `uv run pytest tests/unit/test_coach.py tests/integration/test_coach_tools.py tests/unit/test_health_red_flags.py`.
 
 ### 0.2 Pages catch up after a chat reply (S)
 
@@ -182,7 +182,7 @@ Files for each: `web/src/spaces/blocks/<Name>.tsx`, its test and its lab example
 
 - **Files:** `src/nexus/agent/tools/spaces.py` and `src/nexus/skills/spaces/SKILL.md` (new), `src/nexus/agent/tools/registry.py`, `src/nexus/agent/views.py` (class the new tools), `tests/unit/fixtures/tools_catalogue.json`, `tests/integration/test_space_tools.py` (new).
 - **Tools:** make a space (preview first), change its items, change its blocks, finish or archive it. One small set takes a space id; no tool is made per space.
-- **Constraints:** nothing is stored until the user taps Create. If a similar space exists, offer that one first. Saved titles and notes are quoted to the model as data. A pain mention stops training changes in any space, and so does a saved pain note. On Telegram the reply stands alone and links to the space.
+- **Constraints:** nothing is stored until the user taps Create. If a similar space exists, offer that one first. Saved titles and notes are quoted to the model as data. On Telegram the reply stands alone and links to the space.
 - **Verify:** `uv run pytest tests/integration/test_space_tools.py tests/unit/test_tools_catalogue.py`; the Phase 2 evals still pass, and existing evals don't drop.
 
 ### Stop or go on
@@ -217,8 +217,11 @@ The owner uses at least two spaces for three weeks. **Go on** if both are still 
 
 Sharing a space, reminders, dark versions of looks, reading results from Gym, a space for each existing area, and users drawing their own blocks.
 
-## Decisions for the owner
+## Decisions
 
-1. **Approve ADR 0009**, mainly its three exceptions: Prime may choose a flat list of blocks, spaces may look different from Paper, and a space's own items can be changed by tap.
-2. **Where this sits against other work.** Phase 0 is worth doing either way. Phases 1 to 3 would take the place of something on the proposed 90-day roadmap.
-3. **The pain rule stays:** Prime won't draft or adapt training around pain or an injury.
+On 2026-12-29 the owner approved the designs, asked for every phase to be built without waiting between them, and removed the pain refusal. The gates still apply: a failed gate stops the work and goes back to the owner.
+
+Still open:
+
+1. **What waits:** Phases 1 to 3 take the place of something on the proposed 90-day roadmap.
+2. **Going live:** merging, and switching spaces on for anyone but the owner.
