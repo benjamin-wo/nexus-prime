@@ -108,7 +108,9 @@ export function Measured({
       void settled(el).then(() => {
         if (gone) return;
         const width = overflowWidth(el);
-        if (width !== null) report.current(width);
+        if (width === null) return;
+        gone = true; // once: another check may be waiting on the same animations
+        report.current(width);
       });
     };
     const later = () => {
