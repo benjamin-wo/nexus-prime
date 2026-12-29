@@ -70,6 +70,12 @@ web() {
   if [ -z "${PLAYWRIGHT_CHROMIUM_PATH:-}" ] && [ -x /opt/pw-browsers/chromium ]; then
     export PLAYWRIGHT_CHROMIUM_PATH=/opt/pw-browsers/chromium # Claude Code's cloud machines
   fi
+  # Playwright would use a preview that is already running, of another copy or about to stop.
+  if (exec 3<>/dev/tcp/localhost/4173) 2>/dev/null; then
+    echo "FAIL  web-e2e: something is already serving port 4173; stop it first"
+    failed=1
+    return
+  fi
   step web-e2e "cd web && npm run e2e -- --trace off" || failed=1
   step web-blocks "cd web && npm run e2e:blocks -- --trace off" || failed=1
 }
