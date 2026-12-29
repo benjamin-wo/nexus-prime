@@ -1,0 +1,183 @@
+/*
+ * List, the fallback block (ADR 0009). Colours are the band's role tokens only, so it is right in every band of
+ * every look. The frame draws the heading and the space around it; this draws the inside, with no margin of its
+ * own, no fixed height, no scroll and no fixed or sticky position.
+ */
+.blk-list {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0;
+  color: var(--look-ink);
+  font-family: var(--font-ui);
+  font-size: 1rem;
+  line-height: 1.3;
+}
+.blk-list-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@container space-block (min-width: 40rem) {
+  .blk-list-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* A ticket: a thick edge in the kind's mark colour, a thin dashed outline, the badge, then the words. */
+.blk-list-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  border: 2px dashed var(--look-quiet);
+  border-inline-start: 8px solid var(--look-ink);
+  border-radius: var(--radius-inner);
+}
+.blk-list-row[data-mark="1"] { border-inline-start-color: var(--look-mark-1); }
+.blk-list-row[data-mark="2"] { border-inline-start-color: var(--look-mark-2); }
+.blk-list-row[data-mark="3"] { border-inline-start-color: var(--look-mark-3); }
+.blk-list-row[data-done="true"] { border-style: solid; }
+
+.blk-list-lead {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.blk-list-glyph { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* The badge: a round mark with the kind's shape in it. */
+.blk-list-badge {
+  width: 36px;
+  height: 36px;
+  margin: 4px;
+  border-radius: 50%;
+  background: var(--look-mark-1);
+  color: var(--look-on-mark-1);
+}
+.blk-list-row[data-mark="2"] .blk-list-badge { background: var(--look-mark-2); color: var(--look-on-mark-2); }
+.blk-list-row[data-mark="3"] .blk-list-badge { background: var(--look-mark-3); color: var(--look-on-mark-3); }
+
+/* A task's badge is its tick box: a ring, filled with the mark and ticked when done. */
+.blk-list-tick {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--look-ink);
+  border-radius: 50%;
+}
+.blk-list-tick[data-done="true"] { border-color: var(--look-mark-1); background: var(--look-mark-1); color: var(--look-on-mark-1); }
+.blk-list-check { cursor: pointer; border-radius: var(--radius-inner); }
+
+/* Title, second line and figure; the figure drops under the words when there is no room beside them. */
+.blk-list-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.blk-list-open { cursor: pointer; width: 100%; }
+.blk-list-text { display: grid; flex: 1 1 9rem; gap: 2px; min-width: 0; }
+.blk-list-title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.blk-list-row[data-done="true"] .blk-list-title { text-decoration: line-through; text-decoration-thickness: 2px; }
+.blk-list-detail {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.blk-list-figure {
+  flex: 0 1 auto;
+  max-width: 100%;
+  padding: 2px var(--space-3);
+  border-radius: 999px;
+  background: var(--look-mark-1);
+  color: var(--look-on-mark-1);
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.blk-list-row[data-mark="2"] .blk-list-figure { background: var(--look-mark-2); color: var(--look-on-mark-2); }
+.blk-list-row[data-mark="3"] .blk-list-figure { background: var(--look-mark-3); color: var(--look-on-mark-3); }
+
+/* Read out, not drawn: the kind and whether a task is done. */
+.blk-list-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.blk-list-body, .blk-list-lead { position: relative; }
+
+/* See all: an outlined pill that fills with ink when pointed at. */
+.blk-list-more {
+  justify-self: start;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-5);
+  border: 2px solid var(--look-ink);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--look-ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.blk-list-more:hover { background: var(--look-ink); color: var(--look-band); }
+
+/* Nothing yet: a dashed outline with a few lines drawn in it, meant, not missing. */
+.blk-list-empty {
+  grid-auto-flow: column;
+  justify-content: start;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 2px dashed var(--look-quiet);
+  border-radius: var(--radius-inner);
+}
+.blk-list-empty p { margin: 0; font-size: 1.0625rem; font-weight: 600; }
+
+.blk-list-lead:focus-visible, .blk-list-body:focus-visible, .blk-list-more:focus-visible {
+  outline: 3px solid var(--look-ink);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .blk-list-open, .blk-list-check, .blk-list-more { transition: transform var(--t-micro); }
+  .blk-list-open:active, .blk-list-check:active, .blk-list-more:active { transform: scale(0.97); }
+}

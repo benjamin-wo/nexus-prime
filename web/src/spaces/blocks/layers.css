@@ -127,7 +127,7 @@ button.ly-fill:focus-visible { outline: 3px solid var(--look-ink); outline-offse
   color: var(--ly-on);
 }
 .ly-layer[data-kind="planned"] .ly-fill {
-  background: color-mix(in srgb, var(--ly-mark) 20%, transparent);
+  background: color-mix(in srgb, var(--ly-mark) 8%, transparent);
 }
 /* What is left: dashed and empty. What is over: dark, like a lid. */
 .ly-layer[data-kind="left"] .ly-fill {

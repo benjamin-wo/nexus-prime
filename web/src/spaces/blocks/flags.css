@@ -140,6 +140,7 @@ button.flags-hit:hover { background: color-mix(in srgb, var(--look-ink) 9%, tran
 .flags-svg[data-state="ghost"] .flags-cloth { fill: none; stroke: var(--look-quiet); stroke-dasharray: 4 5; }
 
 .flags-empty { display: grid; gap: var(--space-2); }
+.flags-empty .flags-pic { width: 100%; margin: 0; }
 .flags-none {
   margin: 0;
   font-size: 1.0625rem;

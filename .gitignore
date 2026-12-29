@@ -10,6 +10,7 @@ build/
 *.egg-info/
 node_modules/
 web/dist/
+web/dist-lab/
 web/coverage/
 .DS_Store
 web/test-results/

@@ -56,8 +56,16 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      # The block lab is its own build (dist-lab); the production build must not hold any of it.
+      - name: Production build has no block lab
+        run: |
+          test ! -e dist/lab.html
+          ! grep -rlE "data-lab-example|data-lab-ready" dist
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+      # Builds the lab and measures every block in it (e2e/blocks.spec.ts): layout, tap targets, contrast, motion.
+      - name: Block checks
+        run: npm run e2e:blocks
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

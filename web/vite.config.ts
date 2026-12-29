@@ -8,21 +8,29 @@ import { defineConfig } from "vitest/config";
 // are child processes, so they pick this up when they start.
 if (process.env.VITEST) process.env.LC_ALL = "en_US.UTF-8";
 
-export default defineConfig({
+// `vite build --mode lab` builds the block lab (lab.html, ADR 0009 and plan step 1.3) on its own, into dist-lab. It
+// is not an input of the production build, so the lab never ships; src/spaces/lab/lab-isolation.test.ts holds that.
+// In development `/lab.html` is served by `vite` like any page.
+const LAB_MODE = "lab";
+
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
+  // The lab needs none of the app's public files (icons, manifest, sitemap).
+  ...(mode === LAB_MODE ? { publicDir: false as const } : {}),
   build: {
+    ...(mode === LAB_MODE ? { outDir: "dist-lab", emptyOutDir: true } : {}),
     // Fonts must stay files: the CSP (font-src 'self') blocks data: URIs.
     assetsInlineLimit: (file) => (/\.woff2?$/.test(file) ? false : undefined),
     rollupOptions: {
       // Two entries: the app, and the public pages (landing, privacy, terms, support), which are
       // plain prerendered HTML that the server serves at / (for visitors), /privacy, /terms and /support.
-      input: {
+      input: (mode === LAB_MODE ? { lab: resolve(__dirname, "lab.html") } : {
         index: resolve(__dirname, "index.html"),
         landing: resolve(__dirname, "landing/index.html"),
         privacy: resolve(__dirname, "landing/privacy.html"),
         terms: resolve(__dirname, "landing/terms.html"),
         support: resolve(__dirname, "landing/support.html"),
-      },
+      }) as Record<string, string>,
       output: {
         // The libraries every page shares change far less often than the app, so keep them in
         // their own file: a deploy then leaves the browser's cached copy of it alone.
@@ -37,4 +45,4 @@ export default defineConfig({
     setupFiles: ["./src/test-setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
   },
-});
+}));
