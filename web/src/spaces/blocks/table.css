@@ -1,0 +1,187 @@
+/*
+ * Table block (spaces plan step 1.6). Colours only from the band's --look-* roles; the frame draws the
+ * band, the heading and the outer spacing, so nothing here sets a margin around the block. Sizes follow
+ * the container the frame names `space-block`, and the table itself is a container for its own type.
+ */
+.tb {
+  display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+  font-family: var(--font-ui);
+  color: var(--look-ink);
+}
+
+/* The table: an oval box, the surface inside it, the seats on its rim. */
+.tb-table {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 28rem;
+  margin-inline: auto;
+  aspect-ratio: 1 / 0.86;
+  container: tb-table / inline-size;
+}
+.tb-surface {
+  position: absolute;
+  inset: 16% 13%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 11%;
+  border-radius: 50%;
+  border: 2px solid var(--look-quiet);
+  background: color-mix(in srgb, var(--look-ink) 12%, transparent);
+  text-align: center;
+  overflow: hidden;
+}
+.tb-centre { display: grid; place-items: center; max-width: 100%; min-height: 0; }
+.tb-centre > svg, .tb-centre > img { display: block; max-width: 100%; max-height: 5rem; }
+.tb-headline {
+  margin: 0;
+  max-width: 100%;
+  font-size: clamp(1.5rem, 11cqi, 3rem);
+  font-weight: 750;
+  line-height: 1;
+  letter-spacing: -0.035em;
+  font-variant-numeric: tabular-nums lining-nums;
+  overflow-wrap: anywhere;
+}
+.tb[data-state="empty"] .tb-surface { border-style: dashed; }
+
+.tb-seats { position: absolute; inset: 0; pointer-events: none; }
+.tb-seat {
+  position: absolute;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  font-style: normal;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  line-height: 1;
+  overflow: hidden;
+  border: 2px solid transparent;
+}
+.tb-seat[data-status="in"] {
+  background: var(--look-mark-1);
+  border-color: var(--look-mark-1);
+  color: var(--look-on-mark-1);
+}
+.tb-seat[data-status="maybe"] {
+  background: var(--look-mark-2);
+  border: 4px double var(--look-band);
+  color: var(--look-on-mark-2);
+}
+.tb-seat[data-status="waiting"] {
+  border: 2.5px dashed var(--look-ink);
+  color: var(--look-ink);
+}
+.tb-seat[data-status="out"] {
+  border: 1.5px solid var(--look-quiet);
+  color: var(--look-ink);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+.tb-seat[data-status="ghost"] { border: 2px dashed var(--look-quiet); }
+
+/* The groups, one per status in the tally's order, each person a full-size button. */
+.tb-groups { display: grid; gap: var(--space-4); }
+.tb-group { display: grid; gap: var(--space-2); min-width: 0; }
+.tb-group-title {
+  color: inherit;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.tb-icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.tb-icon path { fill: none; }
+.tb-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tb-people li { min-width: 0; max-width: 100%; }
+
+.tb-chip {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-3);
+  border: 2px solid var(--look-quiet);
+  border-radius: 22px;
+  background: transparent;
+  color: var(--look-ink);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.2;
+  text-align: start;
+  cursor: pointer;
+}
+.tb-chip:focus-visible { outline: 3px solid var(--look-ink); outline-offset: 2px; }
+.tb-chip[data-status="in"] {
+  background: var(--look-mark-1);
+  border-color: var(--look-mark-1);
+  color: var(--look-on-mark-1);
+}
+.tb-chip[data-status="maybe"] {
+  background: var(--look-mark-2);
+  border-color: var(--look-mark-2);
+  color: var(--look-on-mark-2);
+}
+.tb-chip[data-status="waiting"] { border: 2.5px dashed var(--look-ink); }
+.tb-chip[data-status="out"] .tb-name { text-decoration: line-through; text-decoration-thickness: 2px; }
+.tb-who { display: grid; gap: 2px; min-width: 0; }
+.tb-name { overflow-wrap: anywhere; }
+.tb-note { font-size: 0.9375rem; font-weight: 500; overflow-wrap: anywhere; }
+.tb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tb-none { margin: 0; text-align: center; font-size: 1.0625rem; font-weight: 650; }
+
+@container space-block (min-width: 36rem) {
+  .tb-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-6); align-items: start; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tb-seat { animation: tb-seat-in 380ms backwards; animation-delay: calc(var(--tb-i, 0) * 28ms); }
+  .tb-chip { transition: transform var(--t-micro); }
+  .tb-chip:active { transform: scale(0.97); }
+}
+@keyframes tb-seat-in {
+  0% { scale: 0; opacity: 0; }
+  70% { scale: 1.12; opacity: 1; }
+}
