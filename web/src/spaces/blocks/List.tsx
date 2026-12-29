@@ -1,6 +1,10 @@
 import { useId, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
+import { lift, spring, useChanges } from "../motion/effects";
+import { useFlip } from "../motion/flip";
+import { useEnter } from "../motion/hooks";
+import { RollingText } from "../motion/RollingText";
 import type { BlockProps, ItemKind, ListData } from "../types";
 import "./list.css";
 
@@ -14,6 +18,10 @@ import "./list.css";
  *
  * Changes go up through `onAction` only: a tick is `toggle_task`, a tap on the row is `open_item`. Without
  * `onAction` the rows are plain text and there is nothing to tap.
+ *
+ * Motion (shows what changed): a task that is ticked springs its tick and its row lifts and settles; a row that
+ * changes place slides there with a spring, and a new row drops in (FLIP, transform only); a row's figure is a
+ * RollingText; the rows rise into place once as the block first comes into view. Nothing of it under reduced motion.
  */
 
 type Row = ListData["rows"][number];
@@ -75,7 +83,7 @@ function Tick({ done }: { done: boolean }) {
   );
 }
 
-function ListRow({ row, onAction }: { row: Row; onAction: BlockProps<"list">["onAction"] }) {
+function ListRow({ row, index, onAction }: { row: Row; index: number; onAction: BlockProps<"list">["onAction"] }) {
   const isTask = row.kind === "task";
   const done = isTask && row.done === true;
   const text = (
@@ -88,11 +96,22 @@ function ListRow({ row, onAction }: { row: Row; onAction: BlockProps<"list">["on
         <span className="blk-list-title">{row.title}</span>
         {row.detail && <span className="blk-list-detail">{row.detail}</span>}
       </span>
-      {row.figure && <span className="blk-list-figure">{row.figure.text}</span>}
+      {row.figure && (
+        <span className="blk-list-figure">
+          <RollingText text={row.figure.text} />
+        </span>
+      )}
     </>
   );
   return (
-    <li className="blk-list-row" data-kind={row.kind} data-mark={MARK[row.kind]} data-done={done}>
+    <li
+      className="blk-list-row"
+      data-flip={row.itemId}
+      data-kind={row.kind}
+      data-mark={MARK[row.kind]}
+      data-done={done}
+      style={{ "--i": Math.min(index, 8) } as CSSProperties}
+    >
       {isTask && onAction ? (
         <button
           type="button"
@@ -128,12 +147,22 @@ export function List({ heading, data, onAction }: BlockProps<"list">) {
   const [open, setOpen] = useState(false);
   const moreId = useId();
   const rows = data.rows;
+  const [rootRef, enter] = useEnter<HTMLDivElement>();
+  useFlip(rootRef, { arrive: true, easing: "spring" });
+  // A task that has just been ticked (or unticked) springs its tick, and its row lifts and settles.
+  const ticks = new Map(rows.filter((r) => r.kind === "task").map((r) => [r.itemId, r.done === true]));
+  useChanges(ticks, (key, _was, now) => {
+    const row = Array.from(rootRef.current?.querySelectorAll<HTMLElement>("[data-flip]") ?? []).find((el) => el.dataset.flip === key);
+    if (!row) return;
+    if (now) spring(row.querySelector(".blk-list-tick"));
+    lift(row);
+  });
   const visible = Math.max(1, Math.floor(Number.isFinite(data.visible) ? data.visible : rows.length));
   const extra = rows.length - visible;
 
   if (rows.length === 0) {
     return (
-      <div className="blk-list blk-list-empty">
+      <div className="blk-list blk-list-empty" ref={rootRef} data-enter={enter}>
         <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false" className="blk-list-glyph">
           <path d="M5 8h14M5 12h14M5 16h8" />
         </svg>
@@ -144,10 +173,10 @@ export function List({ heading, data, onAction }: BlockProps<"list">) {
 
   const shown = open || extra <= 0 ? rows : rows.slice(0, visible);
   return (
-    <div className="blk-list">
+    <div className="blk-list" ref={rootRef} data-enter={enter}>
       <ul className="blk-list-rows" id={moreId} aria-label={heading || undefined}>
-        {shown.map((row) => (
-          <ListRow key={row.itemId} row={row} onAction={onAction} />
+        {shown.map((row, i) => (
+          <ListRow key={row.itemId} row={row} index={i} onAction={onAction} />
         ))}
       </ul>
       {extra > 0 && (

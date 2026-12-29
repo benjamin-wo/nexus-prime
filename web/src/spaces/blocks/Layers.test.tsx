@@ -21,19 +21,31 @@ describe("Layers", () => {
 
   it("says what is left in words, with the total and the budget", () => {
     render(<Layers look="party" heading="" data={byName("typical")} />);
-    expect(screen.getByText("$3,400", { selector: ".ly-fig" })).toBeInTheDocument();
+    expect(screen.getByText("$3,400", { selector: ".ly-fig .rt-sr" })).toBeInTheDocument();
     expect(screen.getByText("left to spend")).toBeInTheDocument();
     expect(screen.getByText("$8,600 in costs · $12,000 budget")).toBeInTheDocument();
   });
 
   it("names every cost with its amount and says planned or spent in words", () => {
-    render(<Layers look="party" heading="" data={byName("typical")} />);
+    render(<Layers look="party" heading="" data={byName("typical")} onAction={vi.fn()} />);
     const list = screen.getByRole("list", { name: "Costs" });
     const cabinets = screen.getByRole("button", { name: /Cabinets/ });
     expect(cabinets).toHaveTextContent("$4,800");
     expect(cabinets).toHaveTextContent("Spent");
     expect(screen.getByRole("button", { name: /Worktop/ })).toHaveTextContent("Planned");
     expect(list.querySelectorAll("li")).toHaveLength(6); // five costs and the dashed "left" layer
+  });
+
+  it("draws plain rows, not buttons, when the page gave it no way to act (an archived space)", () => {
+    const { container } = render(<Layers look="party" heading="" data={byName("typical")} />);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    const list = screen.getByRole("list", { name: "Costs" });
+    expect(list.querySelectorAll("button, a, [tabindex], [role=button]")).toHaveLength(0);
+    // the words are all still there, in the same place
+    expect(list).toHaveTextContent("Cabinets");
+    expect(list).toHaveTextContent("$4,800");
+    expect(list).toHaveTextContent("Spent");
+    expect(container.querySelectorAll("div.ly-fill").length).toBeGreaterThanOrEqual(5);
   });
 
   it("hides the dashed left layer from assistive tech, because the summary says it", () => {
@@ -57,7 +69,7 @@ describe("Layers", () => {
   it("says it is over budget in words and shows the amount over", () => {
     const { container } = render(<Layers look="track" heading="" data={byName("over budget")} />);
     expect(screen.getByText("over budget")).toBeInTheDocument();
-    expect(screen.getByText("$220", { selector: ".ly-fig" })).toBeInTheDocument();
+    expect(screen.getByText("$220", { selector: ".ly-fig .rt-sr" })).toBeInTheDocument();
     expect(container.querySelector('[data-kind="over"]')).not.toBeNull();
     expect(container.querySelector('[data-kind="left"]')).toBeNull();
   });
@@ -91,7 +103,7 @@ describe("Layers", () => {
     render(<Layers look="track" heading="" data={byName("longest")} />);
     expect(screen.getByText(/Extraordinarily long supplier name/)).toBeInTheDocument();
     expect(screen.getByText("$128,400.00")).toBeInTheDocument();
-    expect(screen.getByText("$10,000.00", { selector: ".ly-fig" })).toBeInTheDocument();
+    expect(screen.getByText("$10,000.00", { selector: ".ly-fig .rt-sr" })).toBeInTheDocument();
   });
 });
 
@@ -114,14 +126,14 @@ describe("Layers costs that were not counted", () => {
 
   it("with nothing counted says so and still names what was left out", () => {
     render(<Layers look="track" heading="" data={byName("none counted")} />);
-    expect(screen.getByText("Nothing yet", { selector: ".ly-fig" })).toBeInTheDocument();
+    expect(screen.getByText("Nothing yet", { selector: ".ly-fig .rt-sr" })).toBeInTheDocument();
     expect(screen.getByText("No costs counted yet")).toBeInTheDocument();
     expect(screen.getByText(/Deposit, removed from your ledger/)).toBeInTheDocument();
   });
 
   it("reads Nothing yet, not a zero amount, for a new space", () => {
     render(<Layers look="track" heading="" data={byName("empty")} />);
-    expect(screen.getByText("Nothing yet", { selector: ".ly-fig" })).toBeInTheDocument();
+    expect(screen.getByText("Nothing yet", { selector: ".ly-fig .rt-sr" })).toBeInTheDocument();
     expect(screen.queryByText("$0")).not.toBeInTheDocument();
   });
 });

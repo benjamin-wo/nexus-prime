@@ -148,20 +148,18 @@ button.flags-hit:hover { background: color-mix(in srgb, var(--look-ink) 9%, tran
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .flags-cell[data-state="today"] .flags-hang { animation: flags-sway 900ms ease-out backwards; }
-  .flags-cell[data-new] .flags-pic { animation: flags-drop 520ms backwards; }
+  /* Once, as the block first comes into view: the flag for today swings and settles. */
+  .flags[data-enter="in"] .flags-cell[data-state="today"] .flags-hang { animation: flags-sway var(--mo-dur-figure) var(--mo-ease-out) backwards; }
+  /* Until then the flags hang still and the words are all there. */
+  .flags[data-enter="pending"] .flags-cell[data-state="today"] .flags-hang { rotate: 14deg; }
 }
-/* Once, as the page opens: the flag for today swings and settles. */
 @keyframes flags-sway {
   0% { rotate: 14deg; }
   35% { rotate: -8deg; }
   65% { rotate: 4deg; }
   100% { rotate: 0deg; }
 }
-@keyframes flags-drop {
-  0% { transform: translateY(-1.5rem); opacity: 0; }
-  60% { transform: translateY(0.25rem); opacity: 1; }
-}
+.flags-tick, .flags-tag-icon { transform-box: fill-box; transform-origin: center; }
 
 /* Tasks with no date: a small list under the string. Each is a 44px tap target; long names wrap. */
 .flags-undated { margin-top: var(--space-4); }

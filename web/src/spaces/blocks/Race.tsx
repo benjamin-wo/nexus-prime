@@ -1,5 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
+import { Burst } from "../motion/Burst";
+import { RollingText } from "../motion/RollingText";
+import { useEnter, useNewlyReached } from "../motion/hooks";
+import { bezier, canAnimate, ms, reduced, token } from "../motion/tokens";
 import type { BlockProps, RaceData } from "../types";
 
 import "./race.css";
@@ -14,6 +18,12 @@ import "./race.css";
  * places the runners. The one thing worked out here is course geometry (how many lap-lengths the gap is), never
  * money or a time, and the animation shows a lap count, not a clock, because a clock would mean formatting times.
  * With an `onAction`, a "Log" pill hands up `log_result` for the measure.
+ *
+ * Motion (shows what changed): when the result changes the runner glides along the track, bends included, from where
+ * it was to where it is, and the dotted trail is drawn or drawn back to match; the first time the block is on the
+ * screen they run out from the finish line the same way. The runner moves by transform and the trail by the offset of
+ * a stroke that masks it. The gap in the infield is a RollingText. A target newly reached, with the page open,
+ * bursts once from the figure. Reduced motion: all of it at once.
  */
 
 // --- the track -----------------------------------------------------------------------------------------------
@@ -93,8 +103,30 @@ function sizeFor(text: string): "l" | "m" | "s" {
   return text.length <= 7 ? "l" : text.length <= 12 ? "m" : "s";
 }
 
-const prefersReducedMotion = () =>
-  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const prefersReducedMotion = reduced;
+
+// --- change: what moves when the result does ------------------------------------------------------------------
+
+/** The most a runner goes round in one move: a change of several laps shows the last one, not a spin. */
+const MAX_TRAVEL = LAP_METRES;
+/** Stops along a move that is drawn: enough for the bends to read as bends at 60 frames a second. */
+const STEPS = 36;
+
+/** The trail is one lap of dots; a mask shows the first part of it. Its stroke offset says how much (pathLength is 1:
+ * a dash of 1 then a gap of 2, pulled back by the offset). A little more than 1 hides it, round cap and all. */
+const hidden = 1.02;
+const offsetFor = (fraction: number) => (fraction <= 0 ? hidden : 1 - Math.min(1, fraction));
+
+type Run = { from: number; to: number; anim: Animation };
+type Seen = { you: number | null; ghost: number; reveal: number; standing: Standing };
+
+/** Where a move has got to now, from its own clock. Every move is drawn on a linear clock, so this is exact. */
+function nowOf(run: Run | undefined, ease: (t: number) => number, fallback: number): number {
+  if (!run) return fallback;
+  if (run.anim.playState === "finished") return run.to;
+  const t = run.anim.effect?.getComputedTiming().progress ?? 0;
+  return run.from + (run.to - run.from) * ease(Math.min(1, Math.max(0, Number(t))));
+}
 
 function place(el: SVGCircleElement | null, metresShort: number, lane: number) {
   if (!el) return;
@@ -105,6 +137,8 @@ function place(el: SVGCircleElement | null, metresShort: number, lane: number) {
 
 export function Race({ data, onAction }: BlockProps<"race">) {
   const { best, target } = data;
+  const [rootRef, enter] = useEnter<HTMLDivElement>();
+  const maskId = `race-reveal-${useId().replace(/[^\w-]/g, "")}`;
   const metres = courseMetres(data);
   const laps = Math.max(1, Math.ceil(metres / LAP_METRES - 1e-9));
 
@@ -119,7 +153,65 @@ export function Race({ data, onAction }: BlockProps<"race">) {
   const [ghostX, ghostY] = pointAt(ghostShort, GHOST_LANE);
   const trailLane = standing === "ahead" ? GHOST_LANE : YOU_LANE;
   const showTrail = gap >= 1;
+  const reached = standing === "ahead" || standing === "level";
+  const burst = useNewlyReached(reached);
+  // Once there has been a trail it stays in the page, drawn back to nothing, so it can be drawn back.
+  const hadTrail = useRef(false);
+  if (showTrail) hadTrail.current = true;
   const startsOffLine = metres % LAP_METRES > 0.5;
+
+  const reveal = useRef<SVGPathElement>(null);
+  const seen = useRef<Seen | null>(null);
+  const runs = useRef<{ you?: Run; ghost?: Run; reveal?: Run }>({});
+  const revealFraction = showTrail ? Math.min(gap, LAP_METRES) / LAP_METRES : 0;
+
+  // The result changed, or the block has come into view: the runners and the trail go from where they were.
+  useLayoutEffect(() => {
+    const host = rootRef.current;
+    if (enter !== "in" || !host) return;
+    const now: Seen = { you: best === null ? null : youShort, ghost: ghostShort, reveal: revealFraction, standing };
+    const was = seen.current;
+    seen.current = now;
+    if (reduced() || !canAnimate(host)) return;
+    // the first time: out from the finish line; a new standing: the trail starts again
+    const before: Seen = was ?? { you: now.you === null ? null : 0, ghost: 0, reveal: 0, standing };
+    const easing = token(host, "--mo-ease-out");
+    const ease = bezier(easing) ?? ((t: number) => t);
+    const duration = ms(host, "--mo-dur-figure");
+
+    const glide = (el: SVGCircleElement | null, key: "you" | "ghost", lane: number, from: number, to: number) => {
+      const run = runs.current[key];
+      const cur = nowOf(run, ease, from);
+      run?.anim.cancel();
+      delete runs.current[key];
+      if (!el || Math.abs(cur - to) < 0.5) return;
+      const start = to + Math.max(-MAX_TRAVEL, Math.min(MAX_TRAVEL, cur - to));
+      const [tx, ty] = pointAt(to, lane);
+      const frames: Keyframe[] = [];
+      for (let i = 0; i <= STEPS; i++) {
+        const [x, y] = pointAt(start + (to - start) * ease(i / STEPS), lane);
+        frames.push({ offset: i / STEPS, transform: `translate3d(${(x - tx).toFixed(2)}px, ${(y - ty).toFixed(2)}px, 0)` });
+      }
+      const anim = el.animate(frames, { duration, easing: "linear", fill: "backwards" });
+      runs.current[key] = { from: start, to, anim };
+    };
+    if (now.you !== null) glide(you.current, "you", YOU_LANE, before.you ?? 0, now.you);
+    glide(ghost.current, "ghost", GHOST_LANE, before.ghost, now.ghost);
+
+    const path = reveal.current;
+    if (path) {
+      const run = runs.current.reveal;
+      const cur = nowOf(run, ease, before.standing === standing ? before.reveal : 0);
+      run?.anim.cancel();
+      delete runs.current.reveal;
+      if (Math.abs(cur - now.reveal) > 0.001) {
+        const frames: Keyframe[] = [];
+        for (let i = 0; i <= STEPS; i++) frames.push({ offset: i / STEPS, strokeDashoffset: offsetFor(cur + (now.reveal - cur) * ease(i / STEPS)) });
+        runs.current.reveal = { from: cur, to: now.reveal, anim: path.animate(frames, { duration, easing: "linear", fill: "backwards" }) };
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enter, youShort, ghostShort, revealFraction, standing, best === null]);
 
   const [playing, setPlaying] = useState(false);
   const [lap, setLap] = useState(1);
@@ -170,7 +262,7 @@ export function Race({ data, onAction }: BlockProps<"race">) {
           : data.ahead;
 
   return (
-    <div className="race">
+    <div className="race" ref={rootRef} data-enter={enter}>
       <p className="race-measure">{data.measure}</p>
 
       <div className="race-stage">
@@ -203,13 +295,26 @@ export function Race({ data, onAction }: BlockProps<"race">) {
               )),
             )}
           </g>
-          {showTrail && (
-            <path
-              className="race-trail"
-              data-standing={standing}
-              data-running={playing || undefined}
-              d={trailPath(gap, trailLane)}
-            />
+          {(showTrail || hadTrail.current) && (
+            <>
+              <mask id={maskId} className="race-mask" maskUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
+                <path
+                  ref={reveal}
+                  className="race-reveal"
+                  d={trailPath(LAP_METRES, trailLane)}
+                  pathLength={1}
+                  strokeDasharray="1 2"
+                  strokeDashoffset={offsetFor(revealFraction)}
+                />
+              </mask>
+              <path
+                className="race-trail"
+                data-standing={standing}
+                data-running={playing || undefined}
+                d={trailPath(LAP_METRES, trailLane)}
+                mask={`url(#${maskId})`}
+              />
+            </>
           )}
           <circle key={`ghost-${run}`} ref={ghost} className="race-runner race-ghost" cx={ghostX} cy={ghostY} r={8} />
           {best !== null && (
@@ -217,8 +322,11 @@ export function Race({ data, onAction }: BlockProps<"race">) {
           )}
         </svg>
         <div className="race-infield" data-size={size} data-standing={standing} aria-hidden={playing || undefined}>
-          <span className="race-big">{big}</span>
+          <span className="race-big">
+            <RollingText text={big} />
+          </span>
           {sub && <span className="race-sub">{sub}</span>}
+          <Burst fire={burst} />
         </div>
       </div>
 
@@ -227,13 +335,17 @@ export function Race({ data, onAction }: BlockProps<"race">) {
           <li>
             <i className="race-swatch race-swatch-you" aria-hidden="true" />
             <span className="race-key-label">You</span>
-            <b className="race-key-figure">{best.text}</b>
+            <b className="race-key-figure">
+              <RollingText text={best.text} />
+            </b>
           </li>
         )}
         <li>
           <i className="race-swatch race-swatch-ghost" aria-hidden="true" />
           <span className="race-key-label">Target</span>
-          <b className="race-key-figure">{target.text}</b>
+          <b className="race-key-figure">
+            <RollingText text={target.text} />
+          </b>
           <span className="race-key-label">for {data.distance}</span>
         </li>
       </ul>

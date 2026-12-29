@@ -1,6 +1,10 @@
 import { useId, useMemo } from "react";
 import type { CSSProperties, ReactNode } from "react";
 
+import { lift, spring, useChanges, wash } from "../motion/effects";
+import { useFlip } from "../motion/flip";
+import { useEnter } from "../motion/hooks";
+import { RollingText } from "../motion/RollingText";
 import type { BlockProps, PersonStatus, TableData } from "../types";
 import "./table.css";
 
@@ -15,7 +19,13 @@ import "./table.css";
  * like the rest, and the server's tally decides the order of the groups.
  *
  * The middle of the table carries the headline figure and, if the page supplies one, a `centre` slot for a
- * drawing that suits the occasion. The block has no theme of its own.
+ * drawing that suits the occasion. The block has no theme of its own. Without an `onAction` (an archived space) a person
+ * is a plain chip, not a button.
+ *
+ * Motion (shows what changed): a person whose status changes gets a brief wash over their chip, their chip lifts and
+ * settles and their seat springs; they slide to their new group (FLIP, transform only); the headline is a RollingText;
+ * the seats spring in around the table, one after another, once, as the block first comes into view. Nothing of it
+ * under reduced motion.
  */
 
 /** The ellipse the seats sit on, in units of the table's width; the table is `HEIGHT` of its width tall. */
@@ -93,6 +103,25 @@ function StatusIcon({ status }: { status: PersonStatus }) {
   );
 }
 
+function Person({ row }: { row: TableData["rows"][number] }) {
+  return (
+    <>
+      <StatusIcon status={row.status} />
+      <span className="tb-who">
+        <span className="tb-name" dir="auto">
+          {row.name}
+        </span>
+        <span className="tb-sr">, {row.statusText}</span>
+        {row.note ? (
+          <span className="tb-note" dir="auto">
+            {row.note}
+          </span>
+        ) : null}
+      </span>
+    </>
+  );
+}
+
 type Group = { status: PersonStatus; heading: string; rows: TableData["rows"] };
 
 function groupRows(data: TableData): Group[] {
@@ -114,13 +143,26 @@ export function Table({ data, onAction, centre }: BlockProps<"table"> & { centre
   const groups = useMemo(() => groupRows(data), [data]);
   const empty = rows.length === 0;
   const size = Math.min(SEAT_MAX, SEAT_SHARE / (rows.length || GHOSTS));
+  const [rootRef, enter] = useEnter<HTMLDivElement>();
+  useFlip(rootRef, { arrive: true, easing: "out" });
+  const statuses = new Map(rows.map((r) => [r.itemId, r.status as string]));
+  useChanges(statuses, (key) => {
+    const find = (sel: string, attr: string) =>
+      Array.from(rootRef.current?.querySelectorAll<HTMLElement>(sel) ?? []).find((el) => el.dataset[attr] === key) ?? null;
+    const chip = find(".tb-chip", "person");
+    wash(chip);
+    lift(chip);
+    spring(find(".tb-seat", "seat"));
+  });
 
   return (
-    <div className="tb" data-state={empty ? "empty" : rows.length === 1 ? "one" : "some"}>
+    <div className="tb" ref={rootRef} data-enter={enter} data-state={empty ? "empty" : rows.length === 1 ? "one" : "some"}>
       <div className="tb-table">
         <div className="tb-surface">
           {centre ? <div className="tb-centre">{centre}</div> : null}
-          <p className="tb-headline">{headline.text}</p>
+          <p className="tb-headline">
+            <RollingText text={headline.text} />
+          </p>
         </div>
         <div className="tb-seats" aria-hidden="true">
           {empty
@@ -128,7 +170,7 @@ export function Table({ data, onAction, centre }: BlockProps<"table"> & { centre
                 <i key={i} className="tb-seat" data-status="ghost" style={seatStyle(spot, size, i)} />
               ))
             : rows.map((row, i) => (
-                <i key={row.itemId} className="tb-seat" data-status={row.status} style={seatStyle(spots[i], size, i)}>
+                <i key={row.itemId} className="tb-seat" data-seat={row.itemId} data-status={row.status} style={seatStyle(spots[i], size, i)}>
                   {initialOf(row.name)}
                 </i>
               ))}
@@ -147,26 +189,22 @@ export function Table({ data, onAction, centre }: BlockProps<"table"> & { centre
               </h3>
               <ul className="tb-people">
                 {group.rows.map((row) => (
-                  <li key={row.itemId}>
-                    <button
-                      type="button"
-                      className="tb-chip"
-                      data-status={row.status}
-                      onClick={() => onAction?.({ name: "open_item", itemId: row.itemId })}
-                    >
-                      <StatusIcon status={row.status} />
-                      <span className="tb-who">
-                        <span className="tb-name" dir="auto">
-                          {row.name}
-                        </span>
-                        <span className="tb-sr">, {row.statusText}</span>
-                        {row.note ? (
-                          <span className="tb-note" dir="auto">
-                            {row.note}
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
+                  <li key={row.itemId} data-flip={row.itemId}>
+                    {onAction ? (
+                      <button
+                        type="button"
+                        className="tb-chip"
+                        data-person={row.itemId}
+                        data-status={row.status}
+                        onClick={() => onAction({ name: "open_item", itemId: row.itemId })}
+                      >
+                        <Person row={row} />
+                      </button>
+                    ) : (
+                      <div className="tb-chip" data-person={row.itemId} data-status={row.status} data-plain="">
+                        <Person row={row} />
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>

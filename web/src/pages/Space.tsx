@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 
 import { ApiError, type Me } from "../api";
@@ -45,6 +45,11 @@ export function SpacePage({ me }: { me: Me }) {
   const next = () => (counter.current += 1);
   const toast = useCallback((message: string, action?: ToastAction) => setSay({ id: next(), message, action }), []);
   const closeToast = useCallback(() => setSay(null), []);
+  // A sheet that opens takes the last toast with it: it would lie over the sheet's own fields.
+  const opened = sheet?.id;
+  useEffect(() => {
+    if (opened !== undefined) setSay(null);
+  }, [opened]);
 
   const space = detail.data;
   const gone = detail.error instanceof ApiError && detail.error.status === 404;

@@ -69,7 +69,7 @@ test.describe("a training space", () => {
     await shot(page, `training-${page.viewportSize()?.width}`);
   });
 
-  test("logs a result as mm:ss, and Undo takes it back", async ({ page }) => {
+  test("logs a result as mm:ss", async ({ page }) => {
     const state = await fakeApi(page, { spaces: true });
     await page.goto(TRAIN);
     await page.getByRole("button", { name: "Log 10 km time" }).click();
@@ -88,6 +88,19 @@ test.describe("a training space", () => {
     await expect(toast(page)).toContainText("Logged 52:30.");
     await expect(page.getByRole("region", { name: "10 km" })).toContainText("52:30");
     expect(state.spaces.changes).toBe(1);
+    // Opening the next form takes the toast away: it would cover the form's own field.
+    await page.getByRole("button", { name: "Log Push-ups" }).click();
+    await expect(page.getByRole("dialog", { name: "Log a result" })).toBeVisible();
+    await expect(page.getByText("Logged 52:30.")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+  });
+
+  test("Undo takes a logged time back", async ({ page }) => {
+    await fakeApi(page, { spaces: true });
+    await page.goto(TRAIN);
+    await page.getByRole("button", { name: "Log 10 km time" }).click();
+    await page.getByRole("dialog", { name: "Log a result" }).getByRole("textbox").fill("52:30");
+    await page.getByRole("dialog", { name: "Log a result" }).getByRole("button", { name: "Log result" }).click();
     await toast(page).getByRole("button", { name: "Undo" }).click();
     await expect(toast(page)).toContainText("Undone.");
     await expect(page.getByRole("region", { name: "10 km" })).not.toContainText("52:30");
@@ -244,10 +257,9 @@ test.describe("a dinner space", () => {
     await expect(toast(page)).toContainText("Archived Dinner for eight.");
     await expect(page.getByText("Archived", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
-    // Read-only: the blocks are given no action, so a tap on a person opens nothing. (Table and Layers still draw
-    // their rows as buttons without one; they do nothing.)
-    await page.getByRole("region", { name: "Who's coming?" }).getByRole("button", { name: /Priya/ }).first().click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // Read-only: the blocks are given no action, so nothing in them is a button.
+    await expect(page.getByRole("region", { name: "Who's coming?" }).getByText("Priya").first()).toBeVisible();
+    await expect(page.getByRole("region", { name: "Who's coming?" }).getByRole("button")).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Jobs to do" }).getByRole("button")).toHaveCount(0);
     await shot(page, `archived-${page.viewportSize()?.width}`);
     await page.getByRole("button", { name: "Restore" }).click();

@@ -35,6 +35,7 @@
 .trend-end[data-side="latest"] { text-align: end; }
 .trend-label { font-size: 0.9375rem; font-weight: 500; line-height: 1.25; }
 .trend-figure {
+  position: relative; /* the burst comes from the latest one */
   font-size: clamp(2rem, 11cqi, 3.25rem);
   font-weight: 750;
   line-height: 0.95;
@@ -49,8 +50,10 @@
 .trend-svg { display: block; width: 100%; height: auto; overflow: visible; }
 .trend-grid { stroke: var(--look-ink); stroke-opacity: 0.14; stroke-width: 1; }
 .trend-target { stroke: var(--look-mark-1); stroke-width: 2.5; stroke-dasharray: 6 6; }
-.trend-gap { stroke: var(--look-mark-1); stroke-width: 3.5; stroke-dasharray: 1 8; stroke-linecap: round; }
-.trend-line { fill: none; stroke: var(--look-ink); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+.trend-gap { transform-box: fill-box; transform-origin: 50% 0; stroke: var(--look-mark-1); stroke-width: 3.5; stroke-dasharray: 1 8; stroke-linecap: round; }
+/* pathLength is 1, so one dash is the whole line; the offset is what draws it in. */
+.trend-line { fill: none; stroke: var(--look-ink); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1 2; }
+.trend-dot, .trend-first, .trend-latest { transform-box: fill-box; transform-origin: center; }
 .trend-dot { fill: var(--look-ink); }
 .trend-first { fill: var(--look-band); stroke: var(--look-ink); stroke-width: 3; }
 .trend-latest { fill: var(--look-ink); stroke: var(--look-band); stroke-width: 2.5; }
@@ -114,3 +117,14 @@
 .trend-log:hover { background: color-mix(in srgb, var(--look-ink) 12%, transparent); }
 .trend-log:active { background: color-mix(in srgb, var(--look-ink) 20%, transparent); }
 .trend-log:focus-visible { outline: 3px solid var(--look-ink); outline-offset: 3px; }
+
+/* ---- motion: the line draws once as the block comes into view, its marks popping in as it reaches them -------- */
+@media (prefers-reduced-motion: no-preference) {
+  .trend[data-enter="pending"] .trend-line { stroke-dashoffset: 1.02; }
+  .trend[data-enter="pending"] :is(.trend-dot, .trend-first, .trend-latest) { transform: scale(0); }
+  .trend[data-enter="in"] .trend-line { animation: mo-draw var(--mo-dur-figure) var(--mo-ease-out) backwards; }
+  .trend[data-enter="in"] :is(.trend-dot, .trend-first, .trend-latest) {
+    animation: mo-pop var(--mo-dur-normal) var(--mo-ease-spring) backwards;
+    animation-delay: calc(var(--p, 0) * var(--mo-dur-figure) * 0.8);
+  }
+}

@@ -3,7 +3,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { type Call, allowMotion, stubAnimate } from "../motion/testing";
 
 import { Flags } from "./Flags";
 import { examples } from "./flags.examples";
@@ -83,15 +85,6 @@ describe("Flags", () => {
     expect(screen.queryAllByRole("button")).toHaveLength(0);
   });
 
-  it("drops in only flags that were not there at the last draw", () => {
-    const e = byName("typical");
-    const { container, rerender } = render(<Flags look="track" heading="x" data={e.data} onAction={vi.fn()} />);
-    expect(container.querySelectorAll("[data-new]")).toHaveLength(0);
-    const extra = { ...e.data.flags[3], itemId: "flag-new", label: "Sweep up" };
-    rerender(<Flags look="track" heading="x" data={{ ...e.data, flags: [...e.data.flags, extra] }} onAction={vi.fn()} />);
-    expect(container.querySelectorAll("[data-new]")).toHaveLength(1);
-  });
-
   it("uses only the band's colour roles, no literals, no ids and no fixed placement", () => {
     const css = readFileSync(join(HERE, "flags.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(|[^-]gradient\(/i);
@@ -136,5 +129,59 @@ describe("Flags tasks with no date", () => {
   it("keeps a task with a very long name as real, wrapping text", () => {
     render(<Flags look="track" heading="x" data={byName("with undated").data} onAction={vi.fn()} />);
     expect(screen.getByText(/borrowed chairs and the long extension lead/)).toBeInTheDocument();
+  });
+});
+
+describe("Flags motion", () => {
+  let calls: Call[];
+  let restore: () => void;
+  beforeEach(() => {
+    ({ calls, restore } = stubAnimate());
+    allowMotion(true);
+  });
+  afterEach(() => {
+    restore();
+    vi.unstubAllGlobals();
+  });
+  const e = () => byName("typical");
+
+  it("drops a new flag in with a spring and moves nothing else", () => {
+    const { rerender } = render(<Flags look="track" heading="x" data={e().data} onAction={vi.fn()} />);
+    calls.length = 0;
+    const extra = { ...e().data.flags[3], itemId: "flag-new", label: "Sweep up" };
+    rerender(<Flags look="track" heading="x" data={{ ...e().data, flags: [...e().data.flags, extra] }} onAction={vi.fn()} />);
+    expect(calls).toHaveLength(1);
+    expect((calls[0].el as HTMLElement).dataset.flip).toBe("flag-new");
+    expect(String(calls[0].options.easing)).toMatch(/^linear\(/);
+  });
+
+  it("does not drop anything in on the first draw", () => {
+    render(<Flags look="track" heading="x" data={e().data} onAction={vi.fn()} />);
+    expect(calls.filter((c) => (c.el as HTMLElement).dataset.flip)).toHaveLength(0);
+  });
+
+  it("springs the tick of a flag that has just become done, and only that one", () => {
+    const { rerender } = render(<Flags look="track" heading="x" data={e().data} onAction={vi.fn()} />);
+    calls.length = 0;
+    const flags = e().data.flags.map((f) => (f.itemId === "flag-4" ? { ...f, state: "done" as const } : f));
+    rerender(<Flags look="track" heading="x" data={{ ...e().data, flags }} onAction={vi.fn()} />);
+    const ticks = calls.filter((c) => (c.el as Element).classList.contains("flags-tick"));
+    expect(ticks).toHaveLength(1);
+    expect(ticks[0].keyframes[0]).toMatchObject({ scale: "0" });
+  });
+
+  it("springs nothing for a flag that was already done, or when it is the first draw", () => {
+    const { rerender } = render(<Flags look="track" heading="x" data={e().data} onAction={vi.fn()} />);
+    rerender(<Flags look="track" heading="x" data={{ ...e().data }} onAction={vi.fn()} />);
+    expect(calls.filter((c) => (c.el as Element).classList.contains("flags-tick"))).toHaveLength(0);
+  });
+
+  it("does none of it under reduced motion", () => {
+    allowMotion(false);
+    const { rerender } = render(<Flags look="track" heading="x" data={e().data} onAction={vi.fn()} />);
+    const extra = { ...e().data.flags[3], itemId: "flag-new", label: "Sweep up" };
+    const flags = [...e().data.flags, extra].map((f) => (f.itemId === "flag-4" ? { ...f, state: "done" as const } : f));
+    rerender(<Flags look="track" heading="x" data={{ ...e().data, flags }} onAction={vi.fn()} />);
+    expect(calls).toHaveLength(0);
   });
 });

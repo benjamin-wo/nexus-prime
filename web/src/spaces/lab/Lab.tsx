@@ -4,6 +4,7 @@ import { type FrameBlock, SpaceFrame, bandFor } from "../SpaceFrame";
 import { LOOKS, type BlockAction, type Look } from "../types";
 import { LAYOUT_COUNT, LAYOUT_SEED, makeLayout } from "./layouts";
 import { LAB_BLOCKS, type Example, type LabBlock } from "./registry";
+import { STEPS, stepFor } from "./steps";
 
 /**
  * The block lab (ADR 0009, plan step 1.3): every example of every block, drawn on the real space frame in each
@@ -13,6 +14,9 @@ import { LAB_BLOCKS, type Example, type LabBlock } from "./registry";
  *   /lab.html?block=list                        every example of one block, in both looks, hero and ordinary bands
  *   /lab.html?block=list&example=longest&look=party&band=hero&width=320
  *   /lab.html?layout=7                          one of the random layouts (seeded; `seed=` changes it)
+ *
+ *   /lab.html?block=fill&step=reached&look=track  one block drawn before a change; "Play the change" (or
+ *                                               `window.labStep()`) hands it the after state, as the page does
  *
  * `band` is `hero` (band 1, under the title), `ordinary` (bands 2, 3 and 4) or `all`. `width` only narrows the page
  * for a person with a wide screen; the tests set the screen's width instead. Every drawn block sits in an element
@@ -27,6 +31,8 @@ export type LabQuery = {
   width: number | null;
   layout: number | null;
   seed: number;
+  /** A change to play (steps.ts): the step's name, or "" for the block's first one; null for none. */
+  step: string | null;
 };
 
 export function parseQuery(search: string): LabQuery {
@@ -45,6 +51,7 @@ export function parseQuery(search: string): LabQuery {
     width: num("width"),
     layout: num("layout"),
     seed: num("seed") ?? LAYOUT_SEED,
+    step: q.has("step") ? (q.get("step") ?? "") : null,
   };
 }
 
@@ -167,6 +174,20 @@ function Index() {
           </li>
         ))}
       </ul>
+      <h2>Changes to play</h2>
+      <ul>
+        {Object.entries(STEPS).flatMap(([name, steps]) =>
+          steps.map((st) => (
+            <li key={`${name}-${st.name}`}>
+              <a href={`?block=${name}&step=${st.name}`}>
+                {name}: {st.name}
+              </a>
+              {": "}
+              {st.what}
+            </li>
+          )),
+        )}
+      </ul>
       <h2>Random layouts</h2>
       <p>
         {Array.from({ length: LAYOUT_COUNT }, (_, i) => (
@@ -179,20 +200,51 @@ function Index() {
   );
 }
 
+/** One block, drawn before a change and then after it, in each look (or the one asked for). */
+function StepFrames({ block, query, phase, act }: { block: LabBlock; query: LabQuery; phase: "before" | "after"; act: Act }) {
+  const step = stepFor(block.name, query.step);
+  if (!step || !block.Component) return <p data-lab-error="">{block.name} has no change to play (lab/steps.ts)</p>;
+  const looks = query.look ? [query.look] : LOOKS;
+  const example: Example = { name: step.name, heading: block.examples[0]?.heading ?? "", data: phase === "after" ? step.after : step.before };
+  const bandIndex = query.band === "ordinary" ? 1 : 0;
+  return (
+    <>
+      {looks.map((look) => (
+        <SpaceFrame
+          key={look}
+          look={look}
+          title={`${block.name}: ${step.name}`}
+          goal={step.what}
+          blocks={[frameBlock({ block, example, look, index: bandIndex, label: step.name, act })]}
+        />
+      ))}
+    </>
+  );
+}
+
 export function Lab({ search }: { search: string }) {
   const query = parseQuery(search);
   const [last, setLast] = useState<BlockAction | null>(null);
+  const [phase, setPhase] = useState<"before" | "after">("before");
   const act: Act = (action) => setLast(action);
   useEffect(() => {
     void document.fonts.ready.then(() => {
       document.documentElement.dataset.labReady = "1";
     });
   }, []);
+  // The change can be played from the button, from a test (`window.labStep()`), or by asking for `&phase=after`.
+  useEffect(() => {
+    if (query.step === null) return;
+    (window as unknown as { labStep?: () => void }).labStep = () => setPhase("after");
+    return () => void delete (window as unknown as { labStep?: () => void }).labStep;
+  }, [query.step]);
 
   const block = query.block ? LAB_BLOCKS.find((b) => b.name === query.block) : null;
   let page: ReactNode;
   if (query.layout !== null) page = <LayoutFrame query={query} act={act} />;
-  else if (query.block !== null) {
+  else if (query.block !== null && query.step !== null) {
+    page = block ? <StepFrames block={block} query={query} phase={phase} act={act} /> : <p data-lab-error="">No block called {query.block}.</p>;
+  } else if (query.block !== null) {
     page = block ? <BlockFrames block={block} query={query} act={act} /> : <p data-lab-error="">No block called {query.block}.</p>;
   } else page = <Index />;
 
@@ -200,6 +252,16 @@ export function Lab({ search }: { search: string }) {
     <>
       <header className="lab-bar">
         <a href="?">Block lab</a>
+        {query.step !== null && (
+          <span className="lab-step">
+            <button type="button" data-lab-step="" disabled={phase === "after"} onClick={() => setPhase("after")}>
+              Play the change
+            </button>
+            <button type="button" data-lab-reset="" disabled={phase === "before"} onClick={() => setPhase("before")}>
+              Back
+            </button>
+          </span>
+        )}
         <output data-lab-action="">{last ? `Last action: ${JSON.stringify(last)}` : "No action yet"}</output>
       </header>
       <main className="lab-stage" style={query.width ? { maxWidth: `${query.width}px` } : undefined}>

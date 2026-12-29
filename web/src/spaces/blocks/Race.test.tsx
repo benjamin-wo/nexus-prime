@@ -37,7 +37,9 @@ describe("Race examples", () => {
     for (const v of [e.data.target.value, e.data.best?.value]) {
       if (v !== undefined && v > 99) expect(container.textContent).not.toContain(String(v));
     }
-    expect(container.querySelectorAll("[id]")).toHaveLength(0);
+    // the only id is the trail's mask, made for this block alone so two races on a page never share one
+    const ids = Array.from(container.querySelectorAll("[id]"));
+    expect(ids.every((n) => n.tagName.toLowerCase() === "mask")).toBe(true);
     expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 });

@@ -28,3 +28,6 @@
 .lab-index a { color: var(--accent-text); font-weight: 600; }
 .lab-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
 .lab-problem { color: var(--rose-accent); }
+.lab-step { display: inline-flex; gap: var(--space-2); }
+.lab-step button { min-height: 44px; padding: 0 var(--space-4); border: 2px solid currentColor; border-radius: 999px; background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.lab-step button:disabled { opacity: 0.5; cursor: default; }

@@ -22,7 +22,7 @@ describe("Table", () => {
 
   it("writes the headline and a group per status in the tally's order", () => {
     render(<Table look="track" heading="Team dinner" data={byName("typical")} />);
-    expect(screen.getByText("5 in", { selector: ".tb-headline" })).toBeInTheDocument();
+    expect(screen.getByText("5 in", { selector: ".tb-headline .rt-sr" })).toBeInTheDocument();
     const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
     expect(headings).toEqual(["5 in", "1 maybe", "2 still to reply", "1 can't come"]);
   });
@@ -39,14 +39,14 @@ describe("Table", () => {
   });
 
   it("keeps every person in the list at 24 people, and the seats out of the accessibility tree", () => {
-    const { container } = render(<Table look="party" heading="Everyone" data={byName("full")} />);
+    const { container } = render(<Table look="party" heading="Everyone" data={byName("full")} onAction={vi.fn()} />);
     expect(screen.getAllByRole("button")).toHaveLength(24);
     expect(container.querySelector(".tb-seats")).toHaveAttribute("aria-hidden", "true");
     expect(container.querySelectorAll(".tb-seats button")).toHaveLength(0);
   });
 
   it("tells the four statuses apart by more than colour", () => {
-    const { container } = render(<Table look="party" heading="" data={byName("typical")} />);
+    const { container } = render(<Table look="party" heading="" data={byName("typical")} onAction={vi.fn()} />);
     for (const status of ["in", "maybe", "waiting", "out"]) {
       expect(container.querySelector(`.tb-seat[data-status="${status}"]`)).not.toBeNull();
       // each group heading carries its own icon, and the chip names the status in words
@@ -56,6 +56,19 @@ describe("Table", () => {
     expect(screen.getByRole("button", { name: /Femi, No reply yet/ })).toBeInTheDocument();
   });
 
+  it("draws plain chips, not buttons, when the page gave it no way to act (an archived space)", () => {
+    const { container } = render(<Table look="party" heading="Team dinner" data={byName("typical")} />);
+    expect(screen.queryAllByRole("button")).toHaveLength(0);
+    const chips = container.querySelectorAll(".tb-chip");
+    expect(chips).toHaveLength(9);
+    for (const chip of chips) {
+      expect(chip.tagName).toBe("DIV");
+      expect(chip).toHaveAttribute("data-plain");
+    }
+    // the words are all still there: name, status in words, note
+    expect(container.querySelector(".tb-groups")).toHaveTextContent(/Dev, Maybe/);
+  });
+
   it("shows an empty table with a plain sentence and no buttons", () => {
     render(<Table look="track" heading="" data={byName("empty")} />);
     expect(screen.getByText("No one on the list yet")).toBeInTheDocument();
@@ -63,13 +76,13 @@ describe("Table", () => {
   });
 
   it("handles one person", () => {
-    const { container } = render(<Table look="track" heading="" data={byName("one")} />);
+    const { container } = render(<Table look="track" heading="" data={byName("one")} onAction={vi.fn()} />);
     expect(container.querySelectorAll(".tb-seat")).toHaveLength(1);
     expect(screen.getByRole("button", { name: /Ada, No reply yet/ })).toBeInTheDocument();
   });
 
   it("keeps the longest names, notes and scripts whole", () => {
-    render(<Table look="party" heading="" data={byName("longest")} />);
+    render(<Table look="party" heading="" data={byName("longest")} onAction={vi.fn()} />);
     expect(screen.getByRole("button", { name: /Alexandra Konstantinopoulou-Featherstonehaugh/ })).toHaveTextContent("six chairs");
     expect(screen.getByRole("button", { name: /李雷/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /محمد/ })).toBeInTheDocument();

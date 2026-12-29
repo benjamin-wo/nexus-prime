@@ -5,6 +5,7 @@ import { Button } from "../components/ui";
 import type { Look } from "./types";
 
 import "./looks.css";
+import "./motion/motion.css";
 import "./spaces.css";
 
 /**

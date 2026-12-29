@@ -178,6 +178,14 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .blk-list-open, .blk-list-check, .blk-list-more { transition: transform var(--t-micro); }
+  .blk-list-open, .blk-list-check, .blk-list-more { transition: transform var(--mo-dur-quick); }
   .blk-list-open:active, .blk-list-check:active, .blk-list-more:active { transform: scale(0.97); }
+  /* The rows rise into place once, a few at a time, as the block first comes into view; the words are never faded. */
+  .blk-list { --mo-rise: 10px; }
+  .blk-list[data-enter="pending"] .blk-list-row { transform: translateY(var(--mo-rise)); }
+  .blk-list[data-enter="in"] .blk-list-row {
+    animation: mo-rise var(--mo-dur-normal) var(--mo-ease-out) backwards;
+    animation-delay: calc(var(--i, 0) * 40ms);
+  }
 }
+.blk-list-tick { transform-origin: center; }

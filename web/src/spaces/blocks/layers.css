@@ -146,12 +146,15 @@ button.ly-fill:focus-visible { outline: 3px solid var(--look-ink); outline-offse
 .ly[data-state="empty"] .ly-stack { min-height: calc(var(--ly-n, 1) * 4rem + 4rem); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ly-layer { animation: ly-in 360ms backwards; animation-delay: calc(var(--ly-i, 0) * 45ms); }
-  button.ly-fill { transition: transform var(--t-micro); }
+  /* The layers rise into place once, as the block first comes into view: only their boxes move, the words are never faded. */
+  .ly { --mo-rise: 14px; }
+  .ly[data-enter="pending"] .ly-layer { transform: translateY(var(--mo-rise)); }
+  .ly[data-enter="in"] .ly-layer {
+    animation: mo-rise var(--mo-dur-normal) var(--mo-ease-out) backwards;
+    animation-delay: calc(var(--ly-i, 0) * 45ms);
+  }
+  button.ly-fill { transition: transform var(--mo-dur-quick); }
   button.ly-fill:active { transform: scale(0.985); }
-}
-@keyframes ly-in {
-  0% { opacity: 0; translate: 0 10px; }
 }
 
 /* Costs left out of the figures: one plain line, wrapped, never clipped. */

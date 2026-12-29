@@ -44,8 +44,14 @@
 .race-trail[data-standing="ahead"] { stroke: var(--look-ink); }
 .race-trail[data-running] { opacity: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .race-trail { transition: opacity 500ms ease-out; }
+  .race-trail { transition: opacity var(--mo-dur-normal) var(--mo-ease-out); }
 }
+/* The trail is one lap of dots; this stroke, drawn only as far as the gap, is the mask that shows the part of it that
+   is wanted. Its offset is what moves when the result does (Race.tsx). */
+.race-mask { mask-type: alpha; }
+.race-reveal { fill: none; stroke: currentColor; stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; }
+/* Until the block first comes into view the runners and the trail wait; the figure and the words never do. */
+.race[data-enter="pending"] :is(.race-runner, .race-trail) { visibility: hidden; }
 
 .race-runner { stroke-width: 3; }
 .race-you { fill: var(--look-mark-1); stroke: var(--look-band); stroke-width: 2.5; }

@@ -176,12 +176,16 @@
   .tb-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-6); align-items: start; }
 }
 
+.tb-chip[data-plain] { cursor: default; }
+
 @media (prefers-reduced-motion: no-preference) {
-  .tb-seat { animation: tb-seat-in 380ms backwards; animation-delay: calc(var(--tb-i, 0) * 28ms); }
-  .tb-chip { transition: transform var(--t-micro); }
-  .tb-chip:active { transform: scale(0.97); }
-}
-@keyframes tb-seat-in {
-  0% { scale: 0; opacity: 0; }
-  70% { scale: 1.12; opacity: 1; }
+  .tb-chip:not([data-plain]) { transition: transform var(--mo-dur-quick); }
+  .tb-chip:not([data-plain]):active { transform: scale(0.97); }
+  /* The seats spring in around the table one after another, once, as the block first comes into view. The initials on
+     them are never faded: only the seat's size moves. */
+  .tb[data-enter="pending"] .tb-seat { scale: 0; }
+  .tb[data-enter="in"] .tb-seat {
+    animation: mo-pop var(--mo-dur-normal) var(--mo-ease-spring) backwards;
+    animation-delay: calc(var(--tb-i, 0) * 28ms);
+  }
 }

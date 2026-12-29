@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
-
+import { spring, useChanges } from "../motion/effects";
+import { useFlip } from "../motion/flip";
+import { useEnter } from "../motion/hooks";
 import type { BlockProps, FlagsData } from "../types";
 import "./flags.css";
 
@@ -20,6 +21,10 @@ import "./flags.css";
  *
  * The shapes are decoration; the state, the date and the label are all text. A flag is a button that
  * opens the item when the page gave the block an `onAction`, and plain text when it did not.
+ *
+ * Motion (shows what changed): a flag that becomes done springs its tick in; a flag that changes place slides there,
+ * and one that is new drops in with a spring (FLIP, transform only); the flag for today swings once as the block first
+ * comes into view. Nothing of it under reduced motion, and nothing loops.
  */
 
 type Flag = FlagsData["flags"][number];
@@ -85,7 +90,7 @@ function Undated({ tasks, onAction }: { tasks: FlagsData["undated"]; onAction: B
             </>
           );
           return (
-            <li key={t.itemId} data-done={t.done ? "" : undefined}>
+            <li key={t.itemId} data-undated={t.itemId} data-done={t.done ? "" : undefined}>
               {onAction ? (
                 <button type="button" className="flags-undated-hit" onClick={() => onAction({ name: "open_item", itemId: t.itemId })}>
                   {body}
@@ -104,16 +109,24 @@ function Undated({ tasks, onAction }: { tasks: FlagsData["undated"]; onAction: B
 export function Flags({ data, onAction }: BlockProps<"flags">) {
   const { flags, undated } = data;
 
-  // Flags that were not on the page at the last draw drop in. The first draw drops none.
-  const seen = useRef<Set<string> | null>(null);
-  const known = seen.current;
-  useEffect(() => {
-    seen.current = new Set(flags.map((f) => f.itemId));
-  }, [flags]);
+  const [rootRef, enter] = useEnter<HTMLDivElement>();
+  useFlip(rootRef, { arrive: true, easing: "out" });
+  // A task that is newly done springs its tick in, whether it has a date or not.
+  const states = new Map<string, string>([
+    ...flags.map((f) => [f.itemId, f.state === "done" ? "done" : "open"] as [string, string]),
+    ...undated.map((t) => [t.itemId, t.done ? "done" : "open"] as [string, string]),
+  ]);
+  useChanges(states, (key, _was, now) => {
+    if (now !== "done") return;
+    const cell = Array.from(rootRef.current?.querySelectorAll<HTMLElement>("[data-flip], [data-undated]") ?? []).find(
+      (el) => el.dataset.flip === key || el.dataset.undated === key,
+    );
+    spring(cell?.querySelector(".flags-tick, .flags-tag-icon") ?? null);
+  });
 
   if (flags.length === 0) {
     return (
-      <div className="flags flags-empty">
+      <div className="flags flags-empty" ref={rootRef} data-enter={enter}>
         <ul className="flags-grid" aria-hidden="true">
           {[1, 2, 3].map((slot) => (
             <li className="flags-cell" key={slot}>
@@ -130,14 +143,13 @@ export function Flags({ data, onAction }: BlockProps<"flags">) {
   }
 
   return (
-    <div className="flags">
+    <div className="flags" ref={rootRef} data-enter={enter}>
       <ul className="flags-grid">
         {flags.map((flag, i) => {
           const slot = ((i % 3) + 1) as 1 | 2 | 3;
           const first = i % 3 === 0;
           const last = i % 3 === 2 || i === flags.length - 1;
           const word = STATE_WORD[flag.state];
-          const isNew = known !== null && !known.has(flag.itemId);
           const body = (
             <>
               <span className="flags-pic">
@@ -162,8 +174,8 @@ export function Flags({ data, onAction }: BlockProps<"flags">) {
             <li
               className="flags-cell"
               key={flag.itemId}
+              data-flip={flag.itemId}
               data-state={flag.state}
-              data-new={isNew ? "" : undefined}
             >
               {onAction ? (
                 <button type="button" className="flags-hit" onClick={() => onAction({ name: "open_item", itemId: flag.itemId })}>

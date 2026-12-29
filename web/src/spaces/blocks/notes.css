@@ -112,6 +112,13 @@
 .blk-notes-more:focus-visible { outline: 3px solid var(--look-ink); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .blk-notes-open, .blk-notes-more { transition: transform var(--t-micro); }
+  .blk-notes-open, .blk-notes-more { transition: transform var(--mo-dur-quick); }
   .blk-notes-open:active, .blk-notes-more:active { transform: scale(0.98); }
+  /* The cards rise into place once as the block first comes into view; the words are never faded. */
+  .blk-notes { --mo-rise: 10px; }
+  .blk-notes[data-enter="pending"] .blk-notes-card { transform: translateY(var(--mo-rise)); }
+  .blk-notes[data-enter="in"] .blk-notes-card {
+    animation: mo-rise var(--mo-dur-normal) var(--mo-ease-out) backwards;
+    animation-delay: calc(var(--i, 0) * 40ms);
+  }
 }

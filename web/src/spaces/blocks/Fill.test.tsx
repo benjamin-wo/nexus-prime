@@ -3,7 +3,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { type Call, allowMotion, stubAnimate } from "../motion/testing";
 
 import { Fill } from "./Fill";
 import { examples } from "./fill.examples";
@@ -87,13 +89,11 @@ describe("Fill", () => {
     expect(screen.getByText("No target set yet")).toBeInTheDocument();
   });
 
-  it("pops in only the marks added since the last draw", () => {
-    const e = byName("typical");
-    const { container, rerender } = render(<Fill look="track" heading="x" data={e.data} />);
+  it("draws the final state with no animation api, and the same text from the first render", () => {
+    const { container } = show("typical");
     expect(container.querySelectorAll("[data-new]")).toHaveLength(0);
-    const more = { ...e.data, done: { text: "17", value: 17 }, remaining: { text: "13", value: 13 } };
-    rerender(<Fill look="track" heading="x" data={more} />);
-    expect(container.querySelectorAll("[data-new]")).toHaveLength(3);
+    expect(container.querySelector(".fill-num")?.textContent).toBe("16");
+    expect(marks(container).filter((m) => m.dataset.state === "on")).toHaveLength(14);
   });
 
   it("has no buttons when the page gave it no way to act", () => {
@@ -161,5 +161,113 @@ describe("Fill when results stand alone", () => {
     show("stand alone reached");
     expect(screen.getByText("Target reached")).toBeInTheDocument();
     expect(screen.getByText("Best 33 of 30")).toBeInTheDocument();
+  });
+});
+
+describe("Fill motion", () => {
+  let calls: Call[];
+  let restore: () => void;
+  beforeEach(() => {
+    ({ calls, restore } = stubAnimate());
+    allowMotion(true);
+  });
+  afterEach(() => {
+    restore();
+    vi.unstubAllGlobals();
+  });
+  const springs = () => calls.filter((c) => (c.el as HTMLElement).classList.contains("fill-mark"));
+  const more = (n: number) => {
+    const e = byName("typical");
+    const left = 30 - n;
+    return { ...e.data, done: { text: String(n), value: n }, remaining: { text: String(left), value: left }, fraction: n / 30 };
+  };
+
+  it("springs the marks that were just filled in, one after another and quickly, and nothing else", () => {
+    const e = byName("typical");
+    const { rerender } = render(<Fill look="track" heading="x" data={e.data} />);
+    calls.length = 0;
+    rerender(<Fill look="track" heading="x" data={more(17)} />);
+    const s = springs();
+    expect(s).toHaveLength(3);
+    expect(s.map((c) => c.options.delay)).toEqual([0, 40, 80]);
+    expect(s.every((c) => String(c.options.easing).startsWith("linear("))).toBe(true);
+    expect(s.map((c) => marks(document.body).indexOf(c.el as HTMLElement))).toEqual([14, 15, 16]);
+  });
+
+  it("shows the figure at once as the new text, rolling only what changed", () => {
+    const e = byName("typical");
+    const { container, rerender } = render(<Fill look="track" heading="x" data={e.data} />);
+    rerender(<Fill look="track" heading="x" data={more(17)} />);
+    expect(container.querySelector(".fill-num")?.textContent).toBe("13");
+  });
+
+  it("carries on from where things are when the count changes again, nothing queued", () => {
+    const e = byName("typical");
+    const { rerender } = render(<Fill look="track" heading="x" data={e.data} />);
+    calls.length = 0;
+    rerender(<Fill look="track" heading="x" data={more(16)} />);
+    rerender(<Fill look="track" heading="x" data={more(18)} />);
+    // 2 then 2 more: each mark once, the first two not touched again, none waits for another
+    expect(springs().map((c) => marks(document.body).indexOf(c.el as HTMLElement))).toEqual([14, 15, 16, 17]);
+    expect(springs().every((c) => !c.cancelled)).toBe(true);
+    expect(springs().slice(2).map((c) => c.options.delay)).toEqual([0, 40]);
+  });
+
+  it("does not move a mark when the count goes down", () => {
+    const e = byName("typical");
+    const { rerender } = render(<Fill look="track" heading="x" data={e.data} />);
+    calls.length = 0;
+    rerender(<Fill look="track" heading="x" data={more(10)} />);
+    expect(springs()).toHaveLength(0);
+  });
+
+  it("slides the bar by a custom property, so it carries on from where it is", () => {
+    const e = byName("longest");
+    const { container, rerender } = render(<Fill look="track" heading="x" data={e.data} />);
+    const bar = container.querySelector<HTMLElement>(".fill-bar-on")!;
+    const before = bar.style.getPropertyValue("--fill-f");
+    rerender(<Fill look="track" heading="x" data={{ ...e.data, fraction: 0.9 }} />);
+    expect(before).not.toBe("0.9");
+    expect(container.querySelector<HTMLElement>(".fill-bar-on")!.style.getPropertyValue("--fill-f")).toBe("0.9");
+  });
+
+  describe("the burst", () => {
+    const reachedNow = () => {
+      const e = byName("reached");
+      return e.data;
+    };
+    const dots = () => calls.filter((c) => (c.el as HTMLElement).classList.contains("mo-dot"));
+
+    it("fires once when the target is newly reached, from the figure, in the look's own mark colours", () => {
+      const e = byName("typical");
+      const done = reachedNow();
+      const { container, rerender } = render(<Fill look="track" heading="x" data={e.data} />);
+      calls.length = 0;
+      rerender(<Fill look="track" heading="x" data={done} />);
+      expect(dots().length).toBeGreaterThan(8);
+      expect(container.querySelector(".fill-num .mo-burst")).not.toBeNull();
+      const colours = new Set(dots().map((c) => (c.el as HTMLElement).style.background));
+      expect([...colours].every((c) => /var\(--look-mark-[123]\)/.test(c))).toBe(true);
+      const once = dots().length;
+      rerender(<Fill look="track" heading="x" data={{ ...done, done: { ...done.done } }} />);
+      expect(dots()).toHaveLength(once);
+    });
+
+    it("does not fire on load, nor when it was already reached", () => {
+      const done = reachedNow();
+      const { rerender } = render(<Fill look="track" heading="x" data={done} />);
+      expect(dots()).toHaveLength(0);
+      rerender(<Fill look="track" heading="x" data={{ ...done, done: { text: "27", value: 27 } }} />);
+      expect(dots()).toHaveLength(0);
+    });
+
+    it("does not fire under reduced motion", () => {
+      allowMotion(false);
+      const e = byName("typical");
+      const { rerender } = render(<Fill look="track" heading="x" data={e.data} />);
+      rerender(<Fill look="track" heading="x" data={reachedNow()} />);
+      expect(dots()).toHaveLength(0);
+      expect(springs()).toHaveLength(0);
+    });
   });
 });
