@@ -632,7 +632,10 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
     if not tokens and problems:
         raise InvalidInput("\n".join(problems))
     lines = [f"In {q(space.title, 40)}: " + "; ".join(done) + "." if done else "Nothing changed."]
+    said = lines[0]  # the user's part, if the turn is cut short; the rest is for the model
     if problems:
+        n = len(problems)
+        said += f"\n{n} other change{'s were' if n > 1 else ' was'} not saved."
         lines += problems
         lines.append(
             "Say plainly which of the user's changes were not saved and why. Send each of those "
@@ -656,6 +659,7 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
         wrote=bool(tokens),
         buttons=common.buttons(ctx, space.id, *([key] if tokens else [])),
         own_undo=True,
+        said=said,
     )
 
 

@@ -33,6 +33,8 @@ INSTRUCTIONS = (
     "Mention the question",
     "(say so)",
     "(Saved, but nothing",
+    "Say plainly",
+    "was refused",
 )
 
 
@@ -122,3 +124,26 @@ async def test_an_entry_without_a_time_cut_short_says_it_has_none_and_nothing_mo
     assert "Not given a time" in result.text and "(say so)" in result.text  # the model's
     assert result.said is not None and "Not given a time" in result.said
     clean(result.said)
+
+
+async def test_a_list_with_one_refused_change_cut_short_says_so_without_the_instructions(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    changes = [
+        {"action": "add", "kind": "task", "title": "Bibs"},
+        {"action": "add", "kind": "cost"},
+    ]
+    model = scripted(
+        call("update_space_items", space=str(mine.id), changes=changes),
+        *[call("list_spaces") for _ in range(MAX_STEPS)],
+    )
+    service = agent(uow, model, scripted())
+    replies = await service.handle_text(alice, "add bibs and a cost", "tg:3:1")
+    confirm = next(
+        (b.data for row in only(replies).buttons for b in row if b.label == "Confirm"), ""
+    )
+    reply = only(await service.press(alice, confirm)) if confirm else only(replies)
+    assert "added a task" in reply.text and "1 other change was not saved." in reply.text
+    clean(reply.text)

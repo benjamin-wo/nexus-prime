@@ -15,7 +15,6 @@ user's data and is quoted (``space_text``). A button press is ``press``.
 
 import re
 from collections.abc import Sequence
-from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
@@ -265,12 +264,7 @@ class SpaceTools:
     async def items(self, ctx: ToolContext, a: space_items.ItemsArgs) -> ToolResult:
         if not await self._on(ctx):
             return common.off()
-        result = await space_items.run(ctx, a)
-        # What was done (and what was refused) comes first; the figures after it are for the
-        # model to quote in its own reply, with the link.
-        return replace(
-            result, said=result.text.partition("\nWhere it stands now")[0].partition("\nLink: ")[0]
-        )
+        return await space_items.run(ctx, a)
 
     async def items_card(self, ctx: ToolContext, a: space_items.ItemsArgs) -> str:
         return await space_items.confirm(ctx, a) if await self._on(ctx) else ""
