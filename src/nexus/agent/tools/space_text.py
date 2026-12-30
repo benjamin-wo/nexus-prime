@@ -183,11 +183,8 @@ def _layers(d: Mapping[str, Any]) -> list[str]:
     ]
     total = f"total {_text(d['total'])}"
     if d.get("budget"):
-        total += f", budget {_text(d['budget'])}, " + (
-            f"over by {_text(d['left'])}"
-            if d.get("over") and d.get("left")
-            else f"{_text(d['left'])} left"
-        )
+        # The figure says "left" or "over" itself.
+        total += f", budget {_text(d['budget'])}, {_text(d['left'])}"
     lines.append(total)
     lines += [f"left out: {q(u['label'])} ({u['reason']})" for u in d.get("unavailable") or []]
     return lines

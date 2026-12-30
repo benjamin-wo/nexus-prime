@@ -14,6 +14,7 @@ from uuid import UUID
 
 import pytest
 
+from nexus.agent.tools.space_text import block_lines
 from nexus.domain.blocks import BlockName, Layout, LayoutBlock, Look
 from nexus.domain.ledger import UserId
 from nexus.domain.money import Money
@@ -758,6 +759,20 @@ def test_layers_size_costs_by_share_largest_first_against_the_budget() -> None:
     assert data["total"] == fig("1,000.00 SGD", 1000.0)
     assert data["budget"] == fig("1,000.00 SGD", 1000.0)
     assert data["left"] == fig("0.00 SGD left", 0.0) and data["over"] is False
+
+
+@pytest.mark.parametrize(
+    ("spent", "line"),
+    [
+        ("250.50", "total 250.50 SGD, budget 1,000.00 SGD, 749.50 SGD left"),
+        ("1030", "total 1,030.00 SGD, budget 1,000.00 SGD, 30.00 SGD over"),
+    ],
+)
+def test_prime_is_told_the_budget_line_once(spent: str, line: str) -> None:
+    s = Scene(budget=Money.of("1000", "SGD"))
+    cost(s, "Venue", spent)
+    entry = LayoutBlock(block="layers", version=1, items=(), heading="Costs")
+    assert block_lines(render_block(entry, s.space, s.items, ctx()))[-1].strip() == line
 
 
 def test_layers_under_budget_says_what_is_left() -> None:
