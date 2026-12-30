@@ -8,6 +8,7 @@ parses what the model sent (a time as ``24:10``, a status as a word), the use ca
 the blocks the change touched.
 """
 
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
@@ -75,6 +76,21 @@ class ItemChange(Args):
         description=(
             "cost: link to a ledger transaction (the id log_expense or find_transactions gave) "
             "instead of an amount, for money spent on what the space is about"
+        ),
+    )
+    pays: str | None = Field(
+        None,
+        description=(
+            "cost with transaction_id: the planned cost (its id, or exact title) this payment is "
+            "towards. The plan keeps its amount; the payment is its own cost"
+        ),
+    )
+    settled: bool | None = Field(
+        None,
+        description=(
+            "cost: true when the planned cost is paid in full. On an add with pays: this payment "
+            "settles its plan. On a change of the planned cost: mark it paid in full (true) or "
+            "open again (false)"
         ),
     )
     due: date | None = Field(None, description="task: the date, ISO")
@@ -157,6 +173,27 @@ def _in_its_currency(c: ItemChange, own: str | None) -> None:
         )
 
 
+PAYS_NEEDS_LINK = (
+    "pays and settled go with a payment: log the expense first, then add the cost with its "
+    "transaction_id."
+)
+PAY_INSTEAD = (
+    "a planned cost keeps its amount: add the payment as its own cost instead (action add, kind "
+    "cost, title, transaction_id, pays this item's id), and settled true if it pays it in full."
+)
+
+
+def _plan_of(c: ItemChange, items: Sequence[Item]) -> Item | None:
+    """The planned cost a payment is towards, named by its id or exact title; None when it pays
+    towards nothing."""
+    if not c.pays:
+        return None
+    plan = common.by_ref(items, c.pays, kinds=("cost",))
+    if not isinstance(plan.data, CostData) or plan.data.linked:
+        raise InvalidInput("pays names a payment: name the planned cost it is towards.")
+    return plan
+
+
 def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> dict[str, Any]:
     items = view.items
     if c.kind is None:
@@ -204,12 +241,16 @@ def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> di
             raw = {"kind": "person", "name": c.name, "status": c.status or PersonStatus.WAITING}
             return raw | ({"note": c.note} if c.note else {})
         case "cost":
+            plan = _plan_of(c, items)
             # Models often put what was bought under another field: any of them names the cost.
-            title = c.title or c.name or c.item or c.text or c.note
+            title = c.title or c.name or c.item or c.text or c.note or (plan and label(plan))
             if not title:
                 raise InvalidInput("a cost needs what it is for, in title.")
             if c.transaction_id:
-                return {"kind": "cost", "label": title} | _linked(c.transaction_id)
+                raw = {"kind": "cost", "label": title} | _linked(c.transaction_id)
+                return raw | ({"pays": str(plan.id)} if plan else {})
+            if c.pays or c.settled is not None:
+                raise InvalidInput(PAYS_NEEDS_LINK)
             if not c.amount:
                 raise InvalidInput("a cost needs an amount, or a transaction_id to link.")
             return {
@@ -262,13 +303,19 @@ def _changes(c: ItemChange, item: Item, items: list[Item]) -> dict[str, Any]:
     elif isinstance(d, CostData):
         if c.title:
             out["label"] = c.title
-        if c.transaction_id:  # it was paid: the ledger's amount takes the planned one's place
-            out |= _linked(c.transaction_id) | {"amount": None, "currency": None}
+        if c.transaction_id:
+            if not d.linked:
+                raise InvalidInput(PAY_INSTEAD)
+            out |= _linked(c.transaction_id)
         elif c.amount:
             if d.linked:
                 raise InvalidInput("a linked cost's amount is the ledger's: change it there.")
             _in_its_currency(c, d.currency)
             out["amount"] = _decimal(c.amount, "the amount")
+        if c.settled is not None:
+            if d.linked:
+                raise InvalidInput("only a planned cost is paid in full: a payment is not.")
+            out["settled"] = c.settled
     elif c.text:
         out["text"] = c.text
     if not out:
@@ -311,6 +358,8 @@ def _shown(f: dict[str, Any], measure: MeasureData | None, today: date, adding: 
         parts.append("paid, the amount is the ledger's")
     elif f.get("amount") is not None:
         parts.append(str(Money(f["amount"], f["currency"])))
+    if f.get("settled") is not None:
+        parts.append("paid in full" if f["settled"] else "not paid in full")
     when = day_text(f["on"], today) if "on" in f else None
     if "value" in f and measure is not None:
         parts.append(value_text(measure, f["value"]) + (f" on {when}" if when else ""))
@@ -392,8 +441,11 @@ async def confirm(ctx: ToolContext, a: ItemsArgs) -> str:
 # --- doing it -------------------------------------------------------------------------------------
 
 
-async def _apply(ctx: ToolContext, space_id: UUID, c: ItemChange) -> tuple[space_cases.Change, str]:
-    """One change through the use case, as its own request (so its own Undo)."""
+async def _apply(
+    ctx: ToolContext, space_id: UUID, c: ItemChange
+) -> list[tuple[space_cases.Change, str]]:
+    """One change through the use case, as its own request (so its own Undo). A payment that
+    settles its plan is two: the payment, then the plan paid in full."""
     sid = SpaceId(space_id)
     view = await space_cases.get_space(ctx.uow(), ctx.user.id, sid, now=ctx.now)
     items = list(view.items)
@@ -401,20 +453,33 @@ async def _apply(ctx: ToolContext, space_id: UUID, c: ItemChange) -> tuple[space
     uow, user = ctx.uow(), ctx.user.id
     match c.action:
         case "add":
-            change = await space_cases.add_item(
-                uow, user, sid, _raw_add(c, view, ctx), op_id=op, now=ctx.now
-            )
-            return change, f"added a {c.kind}"
+            raw = _raw_add(c, view, ctx)
+            change = await space_cases.add_item(uow, user, sid, raw, op_id=op, now=ctx.now)
+            done = [(change, f"added a {c.kind}")]
+            if c.settled and raw.get("pays"):
+                try:
+                    done.append(await _settle(ctx, sid, UUID(raw["pays"])))
+                except NexusError as exc:  # the payment stands, with its Undo
+                    done = [(change, f"added a cost (the plan could not be marked paid: {exc})")]
+            return done
         case "change":
             item = common.by_ref(items, c.item or "")
             change = await space_cases.update_item(
                 uow, user, sid, item.id, _changes(c, item, items), op_id=op, now=ctx.now
             )
-            return change, f"changed the {item.data.kind}"
+            return [(change, f"changed the {item.data.kind}")]
         case _:
             item = common.by_ref(items, c.item or "")
             change = await space_cases.remove_item(uow, user, sid, item.id, op_id=op, now=ctx.now)
-            return change, f"removed the {item.data.kind}"
+            return [(change, f"removed the {item.data.kind}")]
+
+
+async def _settle(ctx: ToolContext, sid: SpaceId, plan: UUID) -> tuple[space_cases.Change, str]:
+    """The planned cost marked paid in full, after a payment that settles it."""
+    change = await space_cases.update_item(
+        ctx.uow(), ctx.user.id, sid, plan, {"settled": True}, op_id=uuid4(), now=ctx.now
+    )
+    return change, "marked the planned cost paid in full"
 
 
 def _unseen(count: int) -> str:
@@ -441,19 +506,20 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
     problem: str | None = None
     for n, c in enumerate(a.changes, start=1):
         try:
-            change, what = await _apply(ctx, space.id, c)
+            made = await _apply(ctx, space.id, c)
         except NexusError as exc:
             problem = f"Change {n} was refused and nothing after it was tried: {exc}"
             break
-        after = change.view
-        touched |= {str(i) for i in change.changed}
-        if c.action == "add":
-            added += [str(i) for i in change.changed]
-        if change.undo is None:
-            done.append(f"{what} (nothing was different)")
-            continue
-        done.append(what)
-        tokens.append(change.undo.token)
+        for step, (change, what) in enumerate(made):
+            after = change.view
+            touched |= {str(i) for i in change.changed}
+            if c.action == "add" and step == 0:
+                added += [str(i) for i in change.changed]
+            if change.undo is None:
+                done.append(f"{what} (nothing was different)")
+                continue
+            done.append(what)
+            tokens.append(change.undo.token)
     if not tokens and problem:
         raise InvalidInput(problem)
     lines = [f"In {q(space.title, 40)}: " + "; ".join(done) + "." if done else "Nothing changed."]

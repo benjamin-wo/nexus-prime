@@ -283,6 +283,9 @@ class CostData(_Data):
     A linked cost holds no amount: it is read from the ledger every time. When the transaction is
     deleted for good the link is cleared and ``linked`` stays true, so the page can say the cost
     was removed instead of breaking. A new link needs its ``transaction_id`` (``new_item``).
+
+    A linked cost can be a payment towards a planned one (``pays``: the plan's id); the plan keeps
+    its amount and ``settled`` says no more is to be paid (``domain/space_costs.py``).
     """
 
     kind: Literal["cost"] = "cost"
@@ -291,9 +294,15 @@ class CostData(_Data):
     currency: Currency | None = None  # planned
     linked: StrictBool = False
     transaction_id: UUID | None = None
+    pays: UUID | None = None  # a payment: the planned cost it pays towards
+    settled: StrictBool = False  # a planned cost: paid in full, whatever was planned
 
     @model_validator(mode="after")
     def _planned_or_linked(self) -> "CostData":
+        if self.pays is not None and not self.linked:
+            raise ValueError("pays goes with linked: true, a payment is a linked cost")
+        if self.settled and self.linked:
+            raise ValueError("settled is for a planned cost, not a linked one")
         if self.linked:
             if self.amount is not None or self.currency is not None:
                 raise ValueError("a cost linked to a transaction has no amount of its own")
@@ -565,7 +574,8 @@ def block_items(items: Sequence[Item]) -> list[SpaceItem]:
             case PersonData():
                 out.append(SpaceItem(ident, ItemKind.PERSON))
             case CostData():
-                out.append(SpaceItem(ident, ItemKind.COST))
+                pays = str(d.pays) if d.pays else None
+                out.append(SpaceItem(ident, ItemKind.COST, pays=pays))
             case NoteData():
                 out.append(SpaceItem(ident, ItemKind.NOTE))
     return out
@@ -642,8 +652,26 @@ def _check_result(measure: MeasureData, result: ResultData) -> None:
         raise InvalidInput("An amount is 0 or more.")
 
 
+def _check_pays(items: Sequence[Item], data: CostData, old: Item | None, restoring: bool) -> None:
+    """A payment pays towards a planned cost of this space (not itself, not another payment), and
+    a planned cost that has payments stays one. A plan that is gone later leaves its payments as
+    ordinary costs, so an item put back by Undo is not asked again."""
+    held = old.data if old is not None and isinstance(old.data, CostData) else None
+    if data.pays is not None and not restoring and (held is None or held.pays != data.pays):
+        plan = _find([i for i in items if i is not old], data.pays)
+        if plan is None or not isinstance(plan.data, CostData) or plan.data.linked:
+            raise InvalidInput("A payment is towards a planned cost of this space; none matched.")
+    if old is not None and data.linked and held is not None and not held.linked:
+        if any(isinstance(i.data, CostData) and i.data.pays == old.id for i in items):
+            raise InvalidInput("This cost has payments, so it stays planned: add the new one too.")
+
+
 def _check_costs(
-    space: Space, items: Sequence[Item], data: CostData, replacing: ItemId | None
+    space: Space,
+    items: Sequence[Item],
+    data: CostData,
+    replacing: ItemId | None,
+    restoring: bool,
 ) -> None:
     others = [i for i in items if i.id != replacing]
     if data.currency is not None:
@@ -658,10 +686,16 @@ def _check_costs(
         for i in others
     ):
         raise Conflict("That transaction is already linked to a cost in this space.")
+    _check_pays(items, data, _find(items, replacing) if replacing else None, restoring)
 
 
 def _check_data(
-    space: Space, items: Sequence[Item], data: ItemData, replacing: ItemId | None = None
+    space: Space,
+    items: Sequence[Item],
+    data: ItemData,
+    replacing: ItemId | None = None,
+    *,
+    restoring: bool = False,
 ) -> None:
     others = [i for i in items if i.id != replacing]
     if isinstance(data, ResultData):
@@ -672,7 +706,7 @@ def _check_data(
             )
         _check_result(measure.data, data)
     elif isinstance(data, CostData):
-        _check_costs(space, items, data, replacing)
+        _check_costs(space, items, data, replacing, restoring)
 
 
 def new_item(
@@ -682,15 +716,17 @@ def new_item(
     now: datetime,
     *,
     id: ItemId | None = None,
+    restoring: bool = False,
 ) -> Item:
     """A new item at the end of the space's list, once the rules hold: at most 200 items, a
     result for a measure of this space and suited to it, costs in one currency, a transaction
-    linked at most once."""
+    linked at most once. ``restoring``: Undo puts back an item that was valid when it went, so
+    a payment whose plan has gone since is let through (it counts as an ordinary cost)."""
     if len(items) >= MAX_ITEMS:
         raise Conflict(f"A space holds {MAX_ITEMS} items. Remove some to add more.")
     if isinstance(data, CostData) and data.linked and data.transaction_id is None:
         raise InvalidInput("A linked cost needs the transaction to link.")
-    _check_data(space, items, data)
+    _check_data(space, items, data, restoring=restoring)
     position = max((i.position for i in items), default=-1) + 1
     return Item(ItemId(id or uuid4()), space.id, position, data, now, now)
 

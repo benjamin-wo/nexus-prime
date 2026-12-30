@@ -77,6 +77,12 @@ class SpaceRepository(Protocol):
         deleted, or that is not theirs, is left out: the cost shows as removed."""
         ...
 
+    async def linked_times(
+        self, user_id: UserId, transaction_ids: Collection[UUID]
+    ) -> dict[UUID, datetime]:
+        """When each of the user's ledger transactions happened, for the same ones."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class ChangeRecord:

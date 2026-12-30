@@ -6,6 +6,7 @@ import { Icon } from "../../components/Icon";
 import { Sheet } from "../../components/Sheet";
 import { Button } from "../../components/ui";
 import type { ItemKind, PersonStatus } from "../../spaces/types";
+import { CostPayments } from "./CostPayments";
 import { Choice, FormError, Hint, type Submit } from "./fields";
 import {
   formatKm,
@@ -54,6 +55,7 @@ type Draft = {
   status: PersonStatus;
   note: string;
   amount: string;
+  settled: boolean;
   text: string;
 };
 
@@ -76,6 +78,7 @@ const blank = (homeCurrency: string, today: string, measureId: string): Draft =>
   status: "waiting",
   note: "",
   amount: "",
+  settled: false,
   text: "",
 });
 
@@ -111,7 +114,7 @@ function draftOf(item: SpaceItemJson, base: Draft, items: SpaceItemJson[]): Draf
     case "person":
       return { ...base, name: d.name, status: d.status, note: d.note ?? "" };
     case "cost":
-      return { ...base, label: d.label, amount: d.amount ? plainNumber(d.amount) : "", currency: d.currency ?? base.currency };
+      return { ...base, label: d.label, amount: d.amount ? plainNumber(d.amount) : "", currency: d.currency ?? base.currency, settled: d.settled };
     case "note":
       return { ...base, text: d.text };
   }
@@ -196,7 +199,7 @@ function build(kind: ItemKind, d: Draft, measure: Measure | null, editing: Space
       if (amount === null || Number(amount) <= 0) return { error: "Type the amount, like 120 or 12.50." };
       const currency = d.currency.trim().toUpperCase();
       if (!/^[A-Z]{3}$/.test(currency)) return { error: "Type the currency as three letters, like SGD." };
-      return { data: { kind, label, amount, currency } };
+      return { data: editing ? { kind, label, amount, currency, settled: d.settled } : { kind, label, amount, currency } };
     }
     case "note": {
       const text = d.text.trim();
@@ -354,12 +357,15 @@ export function ItemSheet({
   if (view.name === "delete" && editing) {
     const d = editing.data;
     const results = d.kind === "measure" ? space.items.filter((i) => i.data.kind === "result" && i.data.measure_id === editing.id).length : 0;
+    const payments = d.kind === "cost" ? space.items.filter((i) => i.data.kind === "cost" && i.data.pays === editing.id).length : 0;
     const question =
       d.kind === "measure"
         ? `Delete ${label}${results ? ` and its ${results} ${results === 1 ? "result" : "results"}` : ""}? Undo brings them back.`
         : d.kind === "cost" && d.linked
           ? `Remove ${label} from this space? The spending it is linked to stays in your ledger.`
-          : `Delete ${label}? Undo brings it back.`;
+          : payments > 0
+            ? `Delete ${label}? Its ${payments === 1 ? "payment stays" : `${payments} payments stay`} as spent ${payments === 1 ? "cost" : "costs"}. Undo brings it back.`
+            : `Delete ${label}? Undo brings it back.`;
     return (
       <Sheet title="Delete" as="form" onSubmit={save} onClose={onClose} onBack={() => setView({ name: "form", kind: editing.kind, fromChoice: false })} backLabel="Back to the form">
         <ConfirmBox
@@ -384,6 +390,8 @@ export function ItemSheet({
   const noResultsYet = k === "result" && measures.length === 0;
   const result = k === "result" && measure ? resultField(measure) : null;
   const linked = editing?.data.kind === "cost" && editing.data.linked;
+  const pays = editing?.data.kind === "cost" ? editing.data.pays : null;
+  const plan = pays ? space.items.find((i) => i.id === pays) : undefined;
   const unit = editing && editing.data.kind === "measure" ? editing.data.unit : draft.unit;
 
   return (
@@ -554,7 +562,10 @@ export function ItemSheet({
               <input className="input" maxLength={80} autoComplete="off" {...text("label")} />
             </label>
             {linked ? (
-              <Hint>This cost is linked to your ledger, so its amount comes from there. Change the amount in the ledger.</Hint>
+              <Hint>
+                This cost is linked to your ledger, so its amount comes from there. Change the amount in the ledger.
+                {plan ? ` It is a payment towards ${labelOf(plan, space.items)}.` : ""}
+              </Hint>
             ) : (
               <div className="space-form-row">
                 <label className="field">
@@ -567,6 +578,7 @@ export function ItemSheet({
                 </label>
               </div>
             )}
+            {editing && !linked && <CostPayments pay={space.plans?.[editing.id]} settled={draft.settled} onSettled={(v) => set("settled", v)} />}
           </>
         )}
 

@@ -272,20 +272,34 @@ export type TableData = {
   headline: Figure;
 };
 
-/** Layers: where is the money going? Costs stacked by share, largest first. */
+/** Layers: where is the money going? Costs stacked by share, largest first. A planned cost and the payments made
+ * towards it are one layer, sized by what it counts for: the plan until more is paid, then what was paid. */
 export type LayersData = {
   /** At most ten: past ten costs, the largest nine and one "Other" that names all the rest. */
   layers: {
-    /** The cost's item ids; one for a single cost, several for "Other". */
+    /** The cost's item ids; one for a single cost (a plan's payments are not listed), several for "Other". */
     itemIds: string[];
     label: string;
+    /** What it counts for. */
     amount: Figure;
     /** Its share of the total, 0 to 1, already worked out. */
     share: number;
-    /** True when the cost is already spent (linked to the ledger) and false when only planned. */
+    /** True when nothing is left to pay of it: a cost linked to the ledger, or a plan paid in full. */
     spent: boolean;
+    /** What of it is paid and what is still to pay. */
+    paid: Figure;
+    toPay: Figure;
+    /** paid / amount, 0 to 1: how much of the layer is drawn filled. 0 for a cost only planned. */
+    paidShare: number;
+    /** Finished words for a plan that has payments ("100.00 SGD paid, 200.00 SGD to pay", "paid in full"); null
+     * for any other cost, which the page words as Spent or Planned. */
+    words: string | null;
   }[];
+  /** What the layers count for together: the committed total. */
   total: Figure;
+  /** Of the total, what is paid and what is still to pay. */
+  paid: Figure;
+  toPay: Figure;
   /** The space's budget (a field of the space, not an item), or null when it has none. */
   budget: Figure | null;
   /** What is left of the budget, or null with no budget. */
@@ -294,6 +308,21 @@ export type LayersData = {
   over: boolean;
   /** Costs left out of the figures: their transaction was removed, or they are in another currency.
    * `reason` is finished words ("removed from your ledger", "in EUR, not SGD"). */
+  unavailable: { itemId: string; label: string; reason: string }[];
+};
+
+/** One planned cost and what was paid towards it, for its sheet. Only a plan that has payments has one. */
+export type PlanPay = {
+  /** What was planned, and what it counts for now (more when more was paid, what was paid when settled). */
+  planned: Figure;
+  counts: Figure;
+  paid: Figure;
+  toPay: Figure;
+  /** "100.00 SGD paid, 200.00 SGD to pay" or "paid in full". */
+  words: string | null;
+  /** The payments that count, oldest first. `dateText` is when the money went out. */
+  payments: { itemId: string; label: string; dateText: string | null; amount: Figure }[];
+  /** Payments left out of the figures: their transaction was removed, or they are in another currency. */
   unavailable: { itemId: string; label: string; reason: string }[];
 };
 

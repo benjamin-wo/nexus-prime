@@ -118,10 +118,13 @@ def item_line(item: Item, by_id: Mapping[Any, Item]) -> str:
         case CostData():
             if d.linked:
                 body = f"cost {q(d.label)}: linked to a ledger transaction (amount from the ledger)"
+                plan = by_id.get(d.pays) if d.pays else None
+                if plan is not None:
+                    body += f", a payment towards {short(plan)} {q(label(plan), 40)}"
             else:
-                body = (
-                    f"cost {q(d.label)}: planned {Money(d.amount or Decimal(0), d.currency or '')}"
-                )
+                planned = Money(d.amount or Decimal(0), d.currency or "")
+                body = f"cost {q(d.label)}: planned {planned}"
+                body += ", paid in full (settled)" if d.settled else ""
         case NoteData():
             body = f"note {q(d.text, NOTE_QUOTE)}"
     return f"- {ident} {body}"
@@ -179,9 +182,13 @@ def _table(d: Mapping[str, Any]) -> list[str]:
 
 def _layers(d: Mapping[str, Any]) -> list[str]:
     lines = [
-        f"{q(x['label'])}: {_text(x['amount'])} ({round(x['share'] * 100)}%)" for x in d["layers"]
+        f"{q(x['label'])}: {_text(x['amount'])} ({round(x['share'] * 100)}%)"
+        + (f", {x['words']}" if x.get("words") else "")
+        for x in d["layers"]
     ]
     total = f"total {_text(d['total'])}"
+    if any(x.get("words") for x in d["layers"]):  # a plan has payments: the total is committed
+        total += f" (committed), {_text(d['paid'])} paid, {_text(d['toPay'])} to pay"
     if d.get("budget"):
         # The figure says "left" or "over" itself.
         total += f", budget {_text(d['budget'])}, {_text(d['left'])}"

@@ -81,6 +81,7 @@ class SpaceDetailOut(SpaceSummaryOut):
     budget: MoneyOut | None
     tracks_body: bool
     blocks: list[dict[str, Any]]
+    plans: dict[str, dict[str, Any]]  # each planned cost that has payments, by item id
     items: list[SpaceItemOut]
 
 
@@ -133,6 +134,7 @@ def _detail(view: space_cases.SpaceView) -> SpaceDetailOut:
         else None,
         tracks_body=s.tracks_body,
         blocks=[dict(b) for b in view.blocks],
+        plans={k: dict(v) for k, v in view.plans.items()},
         items=[
             SpaceItemOut(id=i.id, kind=i.data.kind, data=item_to_json(i.data)) for i in view.items
         ],

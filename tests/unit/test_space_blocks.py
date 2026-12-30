@@ -723,6 +723,16 @@ def test_table_can_name_some_people_and_takes_exactly_24() -> None:
 # --- layers -----------------------------------------------------------------------------------
 
 
+def unpaid(amount: str, value: float) -> dict[str, Any]:
+    """What a layer says about payment when nothing of it was paid: all of it is still to pay."""
+    return {
+        "paid": fig("0.00 SGD", 0.0),
+        "toPay": fig(amount, value),
+        "paidShare": 0.0,
+        "words": None,
+    }
+
+
 def cost(s: Scene, label: str, amount: str, currency: str = "SGD") -> Item:
     return s.add({"kind": "cost", "label": label, "amount": amount, "currency": currency})
 
@@ -740,6 +750,7 @@ def test_layers_size_costs_by_share_largest_first_against_the_budget() -> None:
             "amount": fig("600.00 SGD", 600.0),
             "share": 0.6,
             "spent": False,
+            **unpaid("600.00 SGD", 600.0),
         },
         {
             "itemIds": [str(UUID(int=1))],
@@ -747,6 +758,7 @@ def test_layers_size_costs_by_share_largest_first_against_the_budget() -> None:
             "amount": fig("300.00 SGD", 300.0),
             "share": 0.3,
             "spent": False,
+            **unpaid("300.00 SGD", 300.0),
         },
         {
             "itemIds": [str(UUID(int=3))],
@@ -754,9 +766,11 @@ def test_layers_size_costs_by_share_largest_first_against_the_budget() -> None:
             "amount": fig("100.00 SGD", 100.0),
             "share": 0.1,
             "spent": False,
+            **unpaid("100.00 SGD", 100.0),
         },
     ]
     assert data["total"] == fig("1,000.00 SGD", 1000.0)
+    assert (data["paid"], data["toPay"]) == (fig("0.00 SGD", 0.0), fig("1,000.00 SGD", 1000.0))
     assert data["budget"] == fig("1,000.00 SGD", 1000.0)
     assert data["left"] == fig("0.00 SGD left", 0.0) and data["over"] is False
 
@@ -806,6 +820,8 @@ def test_layers_with_no_costs_is_empty_in_the_budget_or_home_currency() -> None:
     assert data == {
         "layers": [],
         "total": fig("Nothing yet", 0.0),
+        "paid": fig("0.00 SGD", 0.0),
+        "toPay": fig("0.00 SGD", 0.0),
         "budget": None,
         "left": None,
         "over": False,

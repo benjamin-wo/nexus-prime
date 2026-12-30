@@ -7015,6 +7015,30 @@
                       "default": null,
                       "description": "cost: link to a ledger transaction (the id log_expense or find_transactions gave) instead of an amount, for money spent on what the space is about"
                     },
+                    "pays": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "cost with transaction_id: the planned cost (its id, or exact title) this payment is towards. The plan keeps its amount; the payment is its own cost"
+                    },
+                    "settled": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "cost: true when the planned cost is paid in full. On an add with pays: this payment settles its plan. On a change of the planned cost: mark it paid in full (true) or open again (false)"
+                    },
                     "due": {
                       "anyOf": [
                         {

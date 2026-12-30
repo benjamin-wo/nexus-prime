@@ -25,7 +25,7 @@ The Undo recipes hold copies of what changed, so they stay out of ``repr``.
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -56,8 +56,9 @@ from nexus.domain.blocks import Layout, LayoutError, Look, validate_layout
 from nexus.domain.errors import Conflict, ConsentRequired, InvalidInput, NotFound
 from nexus.domain.ledger import User, UserId
 from nexus.domain.money import Money
-from nexus.domain.space_block_shapes import RenderedBlock
+from nexus.domain.space_block_shapes import PlanPay, RenderedBlock
 from nexus.domain.space_blocks import RenderContext, goal_text, render_space
+from nexus.domain.space_plans import plan_pays
 from nexus.domain.spaces import (
     CostData,
     Item,
@@ -113,6 +114,7 @@ class SpaceView:
     blocks: list[RenderedBlock]
     today: date  # the user's own day
     goal_text: str | None
+    plans: Mapping[str, PlanPay] = field(default_factory=dict)  # each plan that has payments
 
 
 @dataclass(frozen=True, slots=True)
@@ -210,13 +212,18 @@ async def _view(
         if isinstance(i.data, CostData) and i.data.transaction_id is not None
     }
     ledger = await work.spaces.linked_amounts(user.id, linked)
-    ctx = RenderContext(today=today, zone=zone, home_currency=user.home_currency, ledger=ledger)
+    times = await work.spaces.linked_times(user.id, linked)
+    paid_on = {k: v.astimezone(zone).date() for k, v in times.items()}
+    ctx = RenderContext(
+        today=today, zone=zone, home_currency=user.home_currency, ledger=ledger, paid_on=paid_on
+    )
     return SpaceView(
         space=space,
         items=tuple(items),
         blocks=render_space(space, items, ctx),
         today=today,
         goal_text=goal_text(space, today),
+        plans=plan_pays(items, ctx),
     )
 
 

@@ -968,21 +968,147 @@ async def test_a_time_with_no_distance_is_added_and_logged_as_a_clock(
     assert "12:30" in text
 
 
-async def test_paying_for_a_planned_cost_takes_its_place_and_undo_plans_it_again(
+async def logged_expense(uow: UowFactory, alice: UserId, amount: str) -> str:
+    text, _, _ = await run(uow, alice, "log_expense", {"amount": amount, "merchant": "Hall"})
+    return text.split("[id ")[1].split("]")[0]
+
+
+async def hall(uow: UowFactory, alice: UserId, mine: Seeded) -> CostData:
+    found = next(i.data for i in await items_of(uow, alice, mine.id) if i.id == mine.ids["cost"])
+    assert isinstance(found, CostData)
+    return found
+
+
+async def test_a_deposit_is_a_payment_and_the_plan_keeps_its_amount(
     uow: UowFactory, alice: UserId
 ) -> None:
     await on(uow, alice)
     mine = await seed(uow, alice)
-    text, _, _ = await run(uow, alice, "log_expense", {"amount": "310", "merchant": "Hall"})
-    logged = text.split("[id ")[1].split("]")[0]
+    logged = await logged_expense(uow, alice, "30")
+    plan = str(mine.ids["cost"])[:8]
+    change = {"action": "add", "kind": "cost", "title": "Deposit", "transaction_id": logged}
+    args = {"space": str(mine.id), "changes": [change | {"pays": plan}]}
+    text, error, buttons = await run(uow, alice, "update_space_items", args)
+    assert error is None and "300.00 SGD" in text  # the plan is not replaced
+    assert "30.00 SGD paid, 270.00 SGD to pay" in text and "committed" in text
+    assert (await hall(uow, alice, mine)).amount == 300  # nothing was changed on the plan
+    items = await items_of(uow, alice, mine.id)
+    paid = next(i.data for i in items if isinstance(i.data, CostData) and i.data.linked)
+    assert isinstance(paid, CostData) and paid.pays == mine.ids["cost"]
+    await space_press(uow, alice, undo_of(buttons), NOW, ORIGIN)
+    assert [i for i in await items_of(uow, alice, mine.id) if isinstance(i.data, CostData)] == [
+        i for i in items if i.id == mine.ids["cost"]
+    ]
+
+
+async def test_a_payment_that_covers_the_plan_settles_it_with_one_undo_for_both(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    logged = await logged_expense(uow, alice, "280")
+    change: dict[str, Any] = {"action": "add", "kind": "cost", "title": "Hall"}
+    change |= {"transaction_id": logged, "pays": "Hall", "settled": True}  # the plan by its title
+    text, error, buttons = await run(
+        uow, alice, "update_space_items", {"space": str(mine.id), "changes": [change]}
+    )
+    assert error is None and "paid in full" in text and "280.00 SGD" in text
+    assert (await hall(uow, alice, mine)).settled is True
+    await space_press(uow, alice, undo_of(buttons), NOW, ORIGIN)  # both changes, newest first
+    assert (await hall(uow, alice, mine)).settled is False
+    assert not any(
+        isinstance(i.data, CostData) and i.data.linked for i in await items_of(uow, alice, mine.id)
+    )
+
+
+async def test_settling_and_reopening_a_plan_are_changes_with_their_own_undo(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    logged = await logged_expense(uow, alice, "100")
+    pay = {"action": "add", "kind": "cost", "title": "Part", "transaction_id": logged}
+    await run(
+        uow,
+        alice,
+        "update_space_items",
+        {"space": str(mine.id), "changes": [pay | {"pays": "Hall"}]},
+    )
+
+    async def settle(value: bool) -> list[list[tuple[str, str]]]:
+        change = {"action": "change", "item": "Hall", "settled": value}
+        _, error, buttons = await run(
+            uow, alice, "update_space_items", {"space": str(mine.id), "changes": [change]}
+        )
+        assert error is None
+        return buttons
+
+    undo = await settle(True)
+    assert (await hall(uow, alice, mine)).settled is True
+    reopened = await settle(False)
+    assert (await hall(uow, alice, mine)).settled is False
+    await space_press(uow, alice, undo_of(reopened), NOW, ORIGIN)  # Undo puts "paid in full" back
+    assert (await hall(uow, alice, mine)).settled is True
+    await space_press(uow, alice, undo_of(undo), NOW, ORIGIN)  # the first settling, undone
+
+
+async def test_a_planned_cost_cannot_be_swapped_for_its_payment(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    logged = await logged_expense(uow, alice, "310")
     change = {"action": "change", "item": str(mine.ids["cost"])[:8], "transaction_id": logged}
     args = {"space": str(mine.id), "changes": [change]}
-    text, error, buttons = await run(uow, alice, "update_space_items", args)
-    assert error is None and "310.00" in text and "300.00" not in text
-    await space_press(uow, alice, undo_of(buttons), NOW, ORIGIN)
-    hall = next(i.data for i in await items_of(uow, alice, mine.id) if i.id == mine.ids["cost"])
-    assert isinstance(hall, CostData)
-    assert (hall.linked, hall.transaction_id, str(hall.amount)) == (False, None, "300")
+    text, error, _ = await run(uow, alice, "update_space_items", args)
+    assert error is not None and "pays" in text and "keeps its amount" in text
+    assert (await hall(uow, alice, mine)).amount == 300
+
+
+async def test_pays_and_settled_need_a_payment_and_a_planned_cost(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    logged = await logged_expense(uow, alice, "20")
+    first = {"action": "add", "kind": "cost", "title": "Fee", "transaction_id": logged}
+    await run(uow, alice, "update_space_items", {"space": str(mine.id), "changes": [first]})
+    for change in (
+        {"action": "add", "kind": "cost", "title": "X", "amount": "5", "pays": "Hall"},
+        {"action": "add", "kind": "cost", "title": "X", "amount": "5", "settled": True},
+        {"action": "change", "item": "Fee", "settled": True},  # a payment is never "paid in full"
+    ):
+        text, error, _ = await run(
+            uow, alice, "update_space_items", {"space": str(mine.id), "changes": [change]}
+        )
+        assert error is not None, text
+    again = await logged_expense(uow, alice, "7")
+    towards_payment = first | {"transaction_id": again, "pays": "Fee"}
+    text, error, _ = await run(
+        uow, alice, "update_space_items", {"space": str(mine.id), "changes": [towards_payment]}
+    )
+    assert error is not None and "payment" in text
+
+
+async def test_the_page_guidance_for_an_expense_names_each_plan_and_how_to_pay_it(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    first = await logged_expense(uow, alice, "30")
+    pay = {"action": "add", "kind": "cost", "title": "Part", "transaction_id": first}
+    await run(
+        uow,
+        alice,
+        "update_space_items",
+        {"space": str(mine.id), "changes": [pay | {"pays": "Hall"}]},
+    )
+    spent = {"amount": "50", "merchant": "hall"}
+    text, error, _ = await run(uow, alice, "log_expense", spent, page=open_page(mine))
+    assert error is None
+    assert "Hall" in text and "planned 300.00 SGD, 30.00 SGD paid, 270.00 SGD to pay" in text
+    assert "pays set to that cost's id" in text and "never change the planned cost" in text
+    assert "Is that all of it, or is there more to pay?" in text and "settled true" in text
 
 
 async def test_a_link_that_is_no_id_is_refused(uow: UowFactory, alice: UserId) -> None:

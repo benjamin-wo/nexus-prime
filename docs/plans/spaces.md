@@ -150,7 +150,7 @@ Files for each: `web/src/spaces/blocks/<Name>.tsx`, its test and its lab example
 
 - **Files:** `src/nexus/domain/spaces.py` (new), `tests/unit/test_spaces.py` (new).
 - **Item kinds:** measure, result, task, person, cost, note. Each has its own checked shape.
-- **Rules:** a space is active or archived. A cost is either planned, or a link to a ledger transaction whose amount is always read from the ledger. At most 20 active spaces and 200 items in each (proposal).
+- **Rules:** a space is active or archived. A cost is either planned, or a link to a ledger transaction whose amount is always read from the ledger. A payment is such a link with `pays`, the planned cost it is towards (see Payments towards a plan, below). At most 20 active spaces and 200 items in each (proposal).
 
 ### 3.2 Storage, export and deletion (M, sensitive)
 

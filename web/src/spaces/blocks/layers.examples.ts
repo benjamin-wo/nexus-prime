@@ -4,11 +4,53 @@ import type { LayersData } from "../types";
 
 type Layer = LayersData["layers"][number];
 
+const usd = (n: number) => `$${n.toLocaleString("en-US")}`;
+const fig = (n: number) => ({ text: usd(n), value: n });
+
+/** A cost that is spent (all paid) or planned (nothing paid). */
 function layer(id: string, label: string, text: string, value: number, total: number, spent: boolean): Layer {
-  return { itemIds: [id], label, amount: { text, value }, share: value / total, spent };
+  return {
+    itemIds: [id],
+    label,
+    amount: { text, value },
+    share: value / total,
+    spent,
+    paid: fig(spent ? value : 0),
+    toPay: fig(spent ? 0 : value),
+    paidShare: spent ? 1 : 0,
+    words: null,
+  };
 }
 
-export const examples: { name: string; heading: string; data: LayersData }[] = [
+/** Several costs grouped as "Other", none of them paid. */
+function other(ids: string[], label: string, text: string, value: number, total: number): Layer {
+  return { ...layer(ids[0], label, text, value, total, false), itemIds: ids };
+}
+
+/** A plan with payments: `paid` of `value` is paid, in the server's words. */
+function plan(id: string, label: string, value: number, paid: number, total: number): Layer {
+  const toPay = Math.max(value - paid, 0);
+  return {
+    itemIds: [id],
+    label,
+    amount: fig(value),
+    share: value / total,
+    spent: toPay === 0,
+    paid: fig(paid),
+    toPay: fig(toPay),
+    paidShare: paid / value,
+    words: toPay === 0 ? "paid in full" : `${usd(paid)} paid, ${usd(toPay)} to pay`,
+  };
+}
+
+/** What the server adds to a block: what is paid and what is still to pay, of the total. */
+function sums(layers: Layer[]): Pick<LayersData, "paid" | "toPay"> {
+  const paid = layers.reduce((n, l) => n + l.paid.value, 0);
+  const toPay = layers.reduce((n, l) => n + l.toPay.value, 0);
+  return { paid: fig(paid), toPay: fig(toPay) };
+}
+
+const RAW: { name: string; heading: string; data: Omit<LayersData, "paid" | "toPay"> }[] = [
   {
     name: "empty",
     heading: "Where is the money going?",
@@ -70,13 +112,7 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
         layer("c7", "Handles", "$320", 320, 11760, false),
         layer("c8", "Lighting", "$280", 280, 11760, true),
         layer("c9", "Skip hire", "$210", 210, 11760, true),
-        {
-          itemIds: ["c10", "c11"],
-          label: "Other: bin bags, tape",
-          amount: { text: "$320", value: 320 },
-          share: 320 / 11760,
-          spent: false,
-        },
+        other(["c10", "c11"], "Other: bin bags, tape", "$320", 320, 11760),
       ],
       total: { text: "$11,760", value: 11760 },
       budget: { text: "$12,000", value: 12000 },
@@ -93,13 +129,7 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
         layer("c1", "Structural engineer's survey and the full set of drawings for the extension", "$128,400.00", 128400, 190000, false),
         layer("c2", "Scaffolding hire for the rear elevation, including the extra month", "$21,950.50", 21950.5, 190000, true),
         layer("c3", "Extraordinarily long supplier name Konstantinopoulou-Featherstonehaugh & Sons", "$18,000.00", 18000, 190000, true),
-        {
-          itemIds: ["c4", "c5", "c6"],
-          label: "Other: skip hire, parking permit, tea for the builders",
-          amount: { text: "$21,649.50", value: 21649.5 },
-          share: 21649.5 / 190000,
-          spent: false,
-        },
+        other(["c4", "c5", "c6"], "Other: skip hire, parking permit, tea for the builders", "$21,649.50", 21649.5, 190000),
       ],
       total: { text: "$190,000.00", value: 190000 },
       budget: { text: "$180,000.00", value: 180000 },
@@ -153,13 +183,7 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
         layer("c7", "Hooks", "$10", 10, 48160, false),
         layer("c8", "Screws", "$8", 8, 48160, false),
         layer("c9", "Bags", "$6", 6, 48160, false),
-        {
-          itemIds: ["c10", "c11", "c12"],
-          label: "Other: batteries, string, labels",
-          amount: { text: "$34", value: 34 },
-          share: 34 / 48160,
-          spent: false,
-        },
+        other(["c10", "c11", "c12"], "Other: batteries, string, labels", "$34", 34, 48160),
       ],
       total: { text: "$48,160", value: 48160 },
       budget: { text: "$50,000", value: 50000 },
@@ -198,4 +222,25 @@ export const examples: { name: string; heading: string; data: LayersData }[] = [
       unavailable: [{ itemId: "c1", label: "Deposit", reason: "removed from your ledger" }],
     },
   },
+  {
+    name: "part paid",
+    heading: "Kitchen budget",
+    data: {
+      layers: [
+        plan("c1", "Cabinet maker's quote for the units, the doors and the fitting", 8000, 800, 9300),
+        plan("c2", "Worktop", 800, 800, 9300),
+        plan("c3", "Groceries", 500, 62, 9300),
+      ],
+      total: { text: "$9,300", value: 9300 },
+      budget: { text: "$12,000", value: 12000 },
+      left: { text: "$2,700", value: 2700 },
+      over: false,
+      unavailable: [{ itemId: "p9", label: "Deposit", reason: "removed from your ledger" }],
+    },
+  },
 ];
+
+export const examples: { name: string; heading: string; data: LayersData }[] = RAW.map((e) => ({
+  ...e,
+  data: { ...e.data, ...sums(e.data.layers) },
+}));

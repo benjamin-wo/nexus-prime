@@ -232,7 +232,8 @@ async def undo_removed(
         for snap in snaps:
             if find(have, UUID(snap["id"])) is not None:
                 raise Conflict(NO_LONGER_FITS)
-            item = new_item(space, have, parse_item(snap["data"]), now, id=ItemId(UUID(snap["id"])))
+            data, ident = parse_item(snap["data"]), ItemId(UUID(snap["id"]))
+            item = new_item(space, have, data, now, id=ident, restoring=True)
             born = datetime.fromisoformat(snap["created_at"])
             item = replace(item, created_at=born, position=snap["position"])
             have.append(await work.spaces.add_item(user_id, item, put_back=True))
