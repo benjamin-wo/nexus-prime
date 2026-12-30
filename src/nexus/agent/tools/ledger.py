@@ -97,7 +97,7 @@ async def _log_expense(ctx: ToolContext, a: LogExpenseArgs) -> ToolResult:
             use_usual_card=True,
         ),
     )
-    text = f"Logged: {await show(ctx, tx)}"
+    text = said = f"Logged: {await show(ctx, tx)}"
     if paid_with is None and tx.paid_with_wallet_id is not None:
         text += (
             "\nPaid with the user's usual card; if it wasn't, edit_transaction paid_with "
@@ -106,7 +106,7 @@ async def _log_expense(ctx: ToolContext, a: LogExpenseArgs) -> ToolResult:
     if a.use_split_habit:
         text += await _apply_split_habits(ctx, tx)
     text += await spent_on_open_page(ctx, tx.id)
-    return ToolResult(text, wrote=True, subject=str(tx.id))
+    return ToolResult(text, wrote=True, subject=str(tx.id), said=said)
 
 
 async def _apply_split_habits(ctx: ToolContext, tx: Transaction) -> str:
@@ -328,6 +328,7 @@ async def _edit(ctx: ToolContext, a: EditArgs) -> ToolResult:
         "Mention the question in your reply; don't ask it any other way.",
         wrote=True,
         buttons=rule_buttons(offer),
+        said=text,
     )
 
 

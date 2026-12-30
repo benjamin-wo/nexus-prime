@@ -55,8 +55,16 @@ from nexus.agent.tools import (
     space_page_guidance,
     space_skill_line,
 )
+from nexus.agent.turn import (
+    SAID,
+    done_this_turn,
+    renew,
+    said_of,
+    skills_in_use,
+    strip_ids,
+    turn_batch,
+)
 from nexus.agent.turn import WROTE as WROTE
-from nexus.agent.turn import done_this_turn, renew, skills_in_use, strip_ids, turn_batch
 from nexus.application import departments as department_cases
 from nexus.application import food_entry, mistakes, ops
 from nexus.application import health_safety as safety_cases
@@ -1132,6 +1140,7 @@ class AgentGraph:
             spec = self.deps.tools.get(call["name"])
             buttons: list[list[tuple[str, str]]] | None = None
             own_undo = False
+            said: str | None = None
             menu_added: MenuSection | None = None
             if spec is None or not (spec.exposed or from_kernel):
                 offered = self.offered(state)
@@ -1153,7 +1162,7 @@ class AgentGraph:
                     result = await run_tool(spec, ctx, dict(call["args"]))
                     renew(loaded, call["name"], self.deps.skill_tools, SKILL_TURNS)
                     content, wrote, buttons = result.text, result.wrote, result.buttons
-                    own_undo = result.own_undo
+                    own_undo, said = result.own_undo, result.said
                     skill = str(call["args"].get("name", "")).strip().lower()
                     if call["name"] == "load_skill" and not content.startswith("Error:"):
                         loaded[skill] = SKILL_TURNS
@@ -1193,6 +1202,8 @@ class AgentGraph:
             kwargs: dict[str, Any] = {WROTE: wrote}
             if wrote and own_undo:
                 kwargs[OWN_UNDO] = True
+            if said is not None:
+                kwargs[SAID] = said
             if buttons:
                 kwargs[BUTTONS] = [[list(b) for b in row] for row in buttons]
             if menu_added is not None:
@@ -1228,7 +1239,7 @@ class AgentGraph:
 
     async def kernel_reply_node(self, state: AgentState) -> dict[str, Any]:
         result: ToolMessage = _last(state["messages"], ToolMessage)
-        text = strip_ids(text_of(result.content))
+        text = strip_ids(said_of(result))
         if text.startswith("Error: ") and "already recorded" in text:
             text = "That receipt was already recorded."
         wrote = bool(result.additional_kwargs.get(WROTE))

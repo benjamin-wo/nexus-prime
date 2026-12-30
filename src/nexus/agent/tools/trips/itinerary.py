@@ -257,10 +257,12 @@ def _confirm_slot(fitted: day_slots.Fitted) -> str:
     return f" ({_NO_ROOM})" if fitted.picked else ""
 
 
-def _fitted_line(fitted: day_slots.Fitted) -> str:
+def _fitted_line(fitted: day_slots.Fitted, *, for_model: bool = False) -> str:
     if note := _slot_note(fitted):
         return f" Time picked to fit the day: {note}."
-    return f" Not given a time: {_NO_ROOM} (say so)." if fitted.picked else ""
+    if not fitted.picked:
+        return ""
+    return f" Not given a time: {_NO_ROOM}{' (say so)' if for_model else ''}."
 
 
 async def _add_to_itinerary(ctx: ToolContext, a: ItineraryArgs) -> ToolResult:
@@ -277,11 +279,14 @@ async def _add_to_itinerary(ctx: ToolContext, a: ItineraryArgs) -> ToolResult:
     await _noted(ctx, found, f"added {booking.draft.title}")
     text = (
         f"Added {draft.brief()} to the {found.trip.destination} trip{found.whose}."
-        f"{_matched(place, a.name or '')}{_fitted_line(fitted)}"
+        f"{_matched(place, a.name or '')}"
     )
+    after = ""
     if place is not None and (warning := place.warning(draft.day, draft.at)):
-        text += f" Note: {warning} (Google Maps' regular hours)."
-    return ToolResult(text + _price_left_out(found, a.cost), wrote=True)
+        after = f" Note: {warning} (Google Maps' regular hours)."
+    after += _price_left_out(found, a.cost)
+    said = f"{text}{_fitted_line(fitted)}{after}"
+    return ToolResult(f"{text}{_fitted_line(fitted, for_model=True)}{after}", wrote=True, said=said)
 
 
 class ItineraryItemArgs(TripNameArgs):

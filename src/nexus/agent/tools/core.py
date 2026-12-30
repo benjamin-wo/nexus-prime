@@ -101,6 +101,11 @@ class ToolResult:
     # True when the write has its own Undo among ``buttons``, so the turn needs no shared
     # Undo for it (which would reverse money or trips instead).
     own_undo: bool = False
+    # What the user may be told this call did, where its words are shown to them (a turn that
+    # is cut short, a reply made without the model). None: all of ``text``. ``text`` also tells
+    # the model what to do next, or reads figures out for it; a tool whose text does that, even
+    # in part, says here which part is the user's. The rest is never shown to them.
+    said: str | None = None
     # The id of the one thing the call made (a logged transaction), for the view it opens
     # (see ``agent.view_data.surface``). Never shown to the model or the user.
     subject: str | None = None

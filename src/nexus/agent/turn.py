@@ -17,6 +17,8 @@ from nexus.infra.llm.factory import text_of
 
 # On a tool result: whether the call changed anything.
 WROTE = "nexus_wrote"
+# On a tool result whose text is also for the model: the part that is for the user.
+SAID = "nexus_said"
 
 _ID = re.compile(r"\s*\[id [0-9a-f-]{36}\]")
 
@@ -35,6 +37,12 @@ def turn_batch(messages: Sequence[BaseMessage]) -> UUID:
     return uuid5(NAMESPACE_URL, f"nexus-turn:{human.id}")
 
 
+def said_of(message: ToolMessage) -> str:
+    """The words of a tool's answer that the user may read: those it marked as theirs, else
+    all of it (a tool whose answer holds nothing for the model alone sets nothing)."""
+    return str(message.additional_kwargs.get(SAID) or text_of(message.content))
+
+
 def done_this_turn(messages: Sequence[BaseMessage]) -> str:
     """What the tools wrote since the user's latest message, in their own words, for a
     turn that is cut short."""
@@ -44,7 +52,7 @@ def done_this_turn(messages: Sequence[BaseMessage]) -> str:
             break
         turn.append(message)
     lines = [
-        strip_ids(text_of(m.content)).strip()
+        strip_ids(said_of(m)).strip()
         for m in reversed(turn)
         if isinstance(m, ToolMessage) and m.additional_kwargs.get(WROTE)
     ]
