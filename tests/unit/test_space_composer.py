@@ -249,6 +249,16 @@ async def test_a_failing_provider_is_not_hidden_as_a_fallback() -> None:
 # --- nothing invented ---------------------------------------------------------------------------
 
 
+async def test_the_currency_the_request_writes_reaches_the_draft() -> None:
+    request = "plan the Kyoto trip, budget 500,000 yen, hotel 180,000 yen"
+    hotel = {"id": "c1", "kind": "cost", "title": "Hotel", "amount": 180000, "currency": "JPY"}
+    answer = reply(budget=500000, budget_currency="JPY", items=[hotel], blocks=[block("layers")])
+    d = draft(await compose(scripted(answer), request))
+    assert (d.budget, d.budget_currency, d.items[0].currency) == (Decimal(500000), "JPY", "JPY")
+    plain = draft(await compose(scripted(GOOD)))
+    assert plain.budget_currency is None  # none written: the user's own, as before
+
+
 async def test_an_invented_budget_goes_back_and_is_fixed() -> None:
     first = reply(budget=5000, items=[BOOKS], blocks=[block("fill", "m1")])
     model = scripted(first, GOOD)

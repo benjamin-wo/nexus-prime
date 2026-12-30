@@ -29,6 +29,7 @@ from nexus.domain.spaces import (
     SpaceId,
     UnitKind,
     space_currency,
+    stated_currency,
 )
 
 MAX_CHANGES = 20
@@ -59,6 +60,13 @@ class ItemChange(Args):
     )
     note: str | None = Field(None, description="person: a short note about them")
     amount: str | None = Field(None, description="cost: the planned amount, as text ('1200')")
+    currency: str | None = Field(
+        None,
+        description=(
+            "cost, amount measure: the currency code the user stated ('USD' for '300 USD', "
+            "'EUR' for €); leave out when they gave none or a bare $. Never convert"
+        ),
+    )
     transaction_id: str | None = Field(
         None,
         description=(
@@ -129,8 +137,25 @@ def _linked(text: str) -> dict[str, Any]:
         ) from None
 
 
+def _currency(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> str:
+    """What a new cost or amount is in: the currency the user stated, else the space's own, else
+    theirs. Never the space's own for a number stated in another (the domain then refuses it)."""
+    own = space_currency(view.space, view.items)
+    return stated_currency(c.currency) or own or ctx.user.home_currency
+
+
+def _in_its_currency(c: ItemChange, own: str | None) -> None:
+    """A figure for something already in a currency (an amount measure, a planned cost) is in
+    that one: a figure stated in another is refused, never saved as if it were."""
+    stated = stated_currency(c.currency)
+    if stated and own and stated != own:
+        raise InvalidInput(
+            f"That is in {own}, not {stated}. Nothing is converted: ask for the amount in {own}."
+        )
+
+
 def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> dict[str, Any]:
-    items, space = view.items, view.space
+    items = view.items
     if c.kind is None:
         raise InvalidInput(f"add needs a kind: {', '.join(_WHAT)}.")
     match c.kind:
@@ -147,7 +172,7 @@ def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> di
             if c.unit in ("count", "amount"):
                 raw["adds_up"] = c.adds_up
             if c.unit == "amount":
-                raw["currency"] = space_currency(space, items) or ctx.user.home_currency
+                raw["currency"] = _currency(c, view, ctx)
             if c.unit == "number" and c.unit_label:
                 raw["unit_label"] = c.unit_label
             if c.unit == "number" and ":" in (c.target or ""):
@@ -159,6 +184,7 @@ def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> di
             measure = common.by_ref(items, c.measure, kinds=("measure",))
             if not isinstance(measure.data, MeasureData):
                 raise InvalidInput("a result belongs to a measure.")
+            _in_its_currency(c, measure.data.currency)
             return {
                 "kind": "result",
                 "measure_id": str(measure.id),
@@ -187,7 +213,7 @@ def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> di
                 "kind": "cost",
                 "label": title,
                 "amount": _decimal(c.amount, "the amount"),
-                "currency": space_currency(space, items) or ctx.user.home_currency,
+                "currency": _currency(c, view, ctx),
             }
         case _:
             if not c.text:
@@ -204,6 +230,7 @@ def _changes(c: ItemChange, item: Item, items: list[Item]) -> dict[str, Any]:
             measure = next((i for i in items if i.id == d.measure_id), None)
             if measure is None or not isinstance(measure.data, MeasureData):
                 raise InvalidInput("that result's measure was not found.")
+            _in_its_currency(c, measure.data.currency)
             out["value"] = _figure(measure.data, c.value, None, "the value")
         if c.on:
             out["on"] = c.on
@@ -237,6 +264,7 @@ def _changes(c: ItemChange, item: Item, items: list[Item]) -> dict[str, Any]:
         elif c.amount:
             if d.linked:
                 raise InvalidInput("a linked cost's amount is the ledger's: change it there.")
+            _in_its_currency(c, d.currency)
             out["amount"] = _decimal(c.amount, "the amount")
     elif c.text:
         out["text"] = c.text

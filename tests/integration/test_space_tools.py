@@ -8,6 +8,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date
+from decimal import Decimal
 from typing import Any, cast
 from uuid import uuid4
 
@@ -398,6 +399,51 @@ async def test_a_figure_the_draft_leaves_out_is_named_in_the_preview(
     assert "Not in it: $30" in text and "never claim they were" in text
 
 
+async def test_a_budget_stated_in_another_currency_is_saved_in_it(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)  # Alice's own currency is SGD
+    request = "Plan the Kyoto trip, budget 500,000 yen, hotel 180,000 yen"
+    trip = composed(
+        title="Kyoto trip",
+        items=[{"id": "c1", "kind": "cost", "title": "Hotel", "amount": 180000}],
+        blocks=[{"block": "layers", "version": 1, "items": [], "heading": "Costs"}],
+        budget=500000,
+        budget_currency="JPY",
+    )
+    _, error, buttons = await run(
+        uow, alice, "make_space", {"request": request, "asked": True}, composer=scripted(trip)
+    )
+    assert error is None
+    create = dict((label, d) for row in buttons for label, d in row)["Create"]
+    await agent(uow, scripted(), None).press(alice, create)
+    (row,) = await spaces_of(uow, alice)
+    assert row.space.budget is not None and row.space.budget.currency == "JPY"
+    (hotel,) = [i.data for i in await items_of(uow, alice, row.space.id) if i.data.kind == "cost"]
+    assert isinstance(hotel, CostData) and (hotel.amount, hotel.currency) == (
+        Decimal(180000),
+        "JPY",
+    )
+
+
+async def test_a_cost_in_another_currency_than_the_budget_is_refused_not_relabelled(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    request = "Plan the party, budget 2,000, deposit 300 USD"
+    party = composed(
+        title="Party",
+        items=[{"id": "c1", "kind": "cost", "title": "Deposit", "amount": 300, "currency": "USD"}],
+        blocks=[{"block": "layers", "version": 1, "items": [], "heading": "Costs"}],
+        budget=2000,
+    )
+    text, error, _ = await run(
+        uow, alice, "make_space", {"request": request, "asked": True}, composer=scripted(party)
+    )
+    assert error == "InvalidInput" and "USD" in text and "SGD" in text and "convert" in text
+    assert await spaces_of(uow, alice) == []
+
+
 async def test_request_must_be_the_users_own_words(uow: UowFactory, alice: UserId) -> None:
     await on(uow, alice)
     text, error, _ = await run(
@@ -601,6 +647,89 @@ async def test_a_task_is_ticked_a_reply_set_and_a_cost_and_a_target_changed(
     assert cast(MeasureData, await data(MeasureData)).target == 1350
     await service.press(alice, undo_of(target))
     assert cast(MeasureData, await data(MeasureData)).target == 1380
+
+
+async def costs_of(uow: UowFactory, user: UserId, space: SpaceId) -> list[tuple[str, str | None]]:
+    return [
+        (i.data.label, f"{i.data.currency} {i.data.amount:f}")
+        for i in await items_of(uow, user, space)
+        if isinstance(i.data, CostData)
+    ]
+
+
+async def add_cost(
+    uow: UowFactory, user: UserId, space: SpaceId, **fields: str
+) -> tuple[str, str | None]:
+    change = {"action": "add", "kind": "cost", **fields}
+    text, error, _ = await run(
+        uow, user, "update_space_items", {"space": str(space), "changes": [change]}
+    )
+    return text, error
+
+
+async def test_a_cost_in_another_currency_is_never_saved_under_the_spaces_own(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)  # its costs are in SGD
+    text, error = await add_cost(
+        uow, alice, mine.id, title="Hotel deposit", amount="300", currency="USD"
+    )
+    assert error == "InvalidInput" and "SGD" in text and "USD" in text and "convert" in text
+    assert await costs_of(uow, alice, mine.id) == [("Hall", "SGD 300")]
+    _, error = await add_cost(uow, alice, mine.id, title="Cake", amount="45", currency="sgd")
+    assert error is None  # the space's own, however it is written
+    change = {"action": "change", "item": "Hall", "amount": "350", "currency": "USD"}
+    text, error, _ = await run(
+        uow, alice, "update_space_items", {"space": str(mine.id), "changes": [change]}
+    )
+    assert error == "InvalidInput" and "SGD" in text  # not relabelled when changed either
+    _, error = await add_cost(uow, alice, mine.id, title="Balloons", amount="20", currency="$")
+    assert error is None  # a bare $ is the user's own
+    assert await costs_of(uow, alice, mine.id) == [
+        ("Hall", "SGD 300"), ("Cake", "SGD 45"), ("Balloons", "SGD 20"),
+    ]  # fmt: skip
+
+
+async def test_the_first_cost_of_a_space_may_be_in_another_currency_and_sets_it(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    space = new_space(user_id=alice, title="Trip", look=Look.TRACK, now=NOW)
+    await space_cases.create_space(uow(), alice, space, [], op_id=uuid4(), now=NOW)
+    text, error = await add_cost(uow, alice, space.id, title="Hotel", amount="300", currency="USD")
+    assert error is None, text
+    assert await costs_of(uow, alice, space.id) == [("Hotel", "USD 300")]
+    text, error = await add_cost(uow, alice, space.id, title="Taxi", amount="40")
+    assert error is None and (await costs_of(uow, alice, space.id))[-1] == ("Taxi", "USD 40")
+    text, error = await add_cost(uow, alice, space.id, title="Cake", amount="9", currency="SGD")
+    assert error == "InvalidInput" and "USD" in text and "SGD" in text
+
+
+async def test_a_result_in_another_currency_than_its_measure_is_refused(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+
+    async def change(**fields: str) -> tuple[str, str | None]:
+        text, error, _ = await run(
+            uow, alice, "update_space_items", {"space": str(mine.id), "changes": [fields]}
+        )
+        return text, error
+
+    saving = {"action": "add", "kind": "measure", "title": "Fund", "unit": "amount"}
+    _, error = await change(**saving, adds_up="true", currency="EUR")
+    assert error is None
+    put = {"action": "add", "kind": "result", "measure": "Fund"}
+    text, error = await change(**put, value="50", currency="USD")
+    assert error == "InvalidInput" and "EUR" in text and "USD" in text
+    _, error = await change(**put, value="50", currency="EUR")
+    assert error is None
+    results = [
+        i.data for i in await items_of(uow, alice, mine.id) if isinstance(i.data, ResultData)
+    ]
+    assert [r.value for r in results] == [50]
 
 
 async def test_several_changes_and_removing_a_measure_with_results_ask_first(

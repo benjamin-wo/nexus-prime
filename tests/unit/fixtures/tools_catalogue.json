@@ -6991,6 +6991,18 @@
                       "default": null,
                       "description": "cost: the planned amount, as text ('1200')"
                     },
+                    "currency": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "cost, amount measure: the currency code the user stated ('USD' for '300 USD', 'EUR' for €); leave out when they gave none or a bare $. Never convert"
+                    },
                     "transaction_id": {
                       "anyOf": [
                         {

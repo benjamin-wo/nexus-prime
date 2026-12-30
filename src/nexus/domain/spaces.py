@@ -452,6 +452,17 @@ def space_currency(space: Space, items: Sequence[Item]) -> str | None:
     return None
 
 
+def stated_currency(text: str | None) -> str | None:
+    """The currency code someone stated ("EUR", "usd"); None when they gave none or only a bare
+    "$", which is the user's own. Nothing is converted or guessed from a symbol."""
+    code = (text or "").strip().upper()
+    if code in ("", "$"):
+        return None
+    if len(code) != 3 or not code.isalpha() or not code.isascii():
+        raise InvalidInput(f"{text!r} is not a currency code like EUR or USD.")
+    return code
+
+
 def edit_space(
     space: Space,
     items: Sequence[Item],
@@ -572,7 +583,8 @@ def _check_costs(
         currency = space_currency(space, others)
         if currency is not None and currency != data.currency:
             raise InvalidInput(
-                f"The costs in this space are in {currency}; this one is in {data.currency}."
+                f"The costs in this space are in {currency}; this one is in {data.currency}. "
+                f"Nothing is converted: ask for the amount in {currency}."
             )
     if data.transaction_id is not None and any(
         isinstance(i.data, CostData) and i.data.transaction_id == data.transaction_id

@@ -153,6 +153,7 @@ class DraftItem(BaseModel):
     done: bool = Field(False, description="task only: already done")
     status: str | None = Field(None, description="person only: invited, yes, no or maybe")
     amount: Figure | None = Field(None, description="cost only: the amount the user stated")
+    currency: str | None = Field(None, description="cost: its code if written (€ is EUR); no $")
 
 
 class ModelBlock(BaseModel):
@@ -179,6 +180,7 @@ class ModelReply(BaseModel):
     look: str | None = Field(None, description="track or party")
     goal_date: date | None = Field(None, description="only a date the request gives")
     budget: Figure | None = Field(None, description="only an amount the request gives")
+    budget_currency: str | None = Field(None, description="budget: its code if written; no $")
     tracks_body: bool = False
     items: list[DraftItem] = Field(default_factory=list)
     blocks: list[ModelBlock] = Field(default_factory=list)
@@ -196,6 +198,7 @@ class SpaceDraft:
     tracks_body: bool
     items: tuple[DraftItem, ...]
     layout: Layout
+    budget_currency: str | None = None  # the code the request wrote; None: the user's own
 
 
 @dataclass(frozen=True, slots=True)
@@ -736,8 +739,9 @@ class SpaceComposer:
         draft = None
         if not problems and layout is not None and look is not None:
             draft = SpaceDraft(
-                v.title, look, v.goal_date, v.budget, reply.tracks_body, tuple(v.items), layout
-            )
+                v.title, look, v.goal_date, v.budget, reply.tracks_body, tuple(v.items), layout,
+                reply.budget_currency,
+            )  # fmt: skip
         return draft, problems, not layout_problems, v.invented
 
     def _give_up(
@@ -779,7 +783,7 @@ class SpaceComposer:
             removed.append("the layout")
         draft = SpaceDraft(
             v.title, _look(reply.look) or Look.TRACK, v.goal_date, v.budget, reply.tracks_body,
-            tuple(v.items), layout,
+            tuple(v.items), layout, reply.budget_currency,
         )  # fmt: skip
         fell = bool(layout_problems)
         return Composition(
