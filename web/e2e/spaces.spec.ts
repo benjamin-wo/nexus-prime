@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { fakeApi } from "./fake-api";
+import { fakeApi, openChat } from "./fake-api";
 
 // The page for a space (ADR 0009, plan step 3.4): a training space and a dinner space, drawn from the server's
 // blocks, changed by tap with Undo, on a phone and on a wide screen. The server is the stand-in in fake-spaces.ts.
@@ -318,6 +318,64 @@ test.describe("chat over a space", () => {
     await expect(notes).toContainText("Prime wrote this one down.");
     await expect(notes).toBeInViewport();
     await expect(page.locator("[data-space-block]")).toHaveCount(4);
+  });
+});
+
+test.describe("chat beside a space on a wide screen", () => {
+  test.skip(({ isMobile }) => isMobile, "the phone's chat is a sheet over the page");
+
+  /** The right edge of the space page's area (what the frame is drawn in) and of the chat's panel, if it is open. */
+  const edges = (page: Page) =>
+    page.evaluate(() => ({
+      area: document.querySelector(".main-viewport")!.getBoundingClientRect().right,
+      frame: document.querySelector(".space-frame")?.getBoundingClientRect().right ?? null,
+      drawer: document.querySelector(".overlay-panel.drawer")?.getBoundingClientRect().left ?? null,
+    }));
+
+  test("from 1100px the page makes room, so all of it shows beside the chat, and it returns on close", async ({ page }) => {
+    await fakeApi(page, { spaces: true });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(TRAIN);
+    await expect(page.getByRole("heading", { level: 1, name: "Spring 10K" })).toBeVisible();
+    const before = await edges(page);
+    await openChat(page);
+    const chat = page.getByRole("dialog", { name: "Prime" });
+    await expect(chat).toBeVisible();
+    const open = await edges(page);
+    expect(open.drawer).toBeGreaterThan(800);
+    expect(open.area).toBeLessThanOrEqual(open.drawer!);
+    expect(open.frame!).toBeLessThanOrEqual(open.drawer!);
+    for (const name of ["10 km", "Push-ups", "Sessions", "Everything"]) {
+      const box = await page.getByRole("region", { name }).boundingBox();
+      expect(box!.x + box!.width, name).toBeLessThanOrEqual(open.drawer! + 0.5);
+    }
+    await noSidewaysScroll(page);
+    await shot(page, "chat-desktop");
+    await page.keyboard.press("Escape");
+    await expect(chat).toHaveCount(0);
+    expect(await edges(page)).toEqual(before);
+  });
+
+  test("below 1100px the chat still covers the page, as before", async ({ page }) => {
+    await fakeApi(page, { spaces: true });
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await page.goto(TRAIN);
+    await expect(page.getByRole("heading", { level: 1, name: "Spring 10K" })).toBeVisible();
+    const before = await edges(page);
+    await openChat(page);
+    await expect(page.getByRole("dialog", { name: "Prime" })).toBeVisible();
+    expect((await edges(page)).area).toBe(before.area);
+  });
+
+  test("on a page that is not a space the page keeps its width", async ({ page }) => {
+    await fakeApi(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/settings");
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const before = await edges(page);
+    await openChat(page);
+    await expect(page.getByRole("dialog", { name: "Prime" })).toBeVisible();
+    expect((await edges(page)).area).toBe(before.area);
   });
 });
 

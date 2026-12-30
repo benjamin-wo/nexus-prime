@@ -57,6 +57,12 @@ html.overlay-open .main-viewport { overflow: hidden; }
   }
   html:has(.overlay-panel.drawer-over-page)::before { background: color-mix(in srgb, var(--overlay) 30%, transparent); }
 }
+/* Over a space on a wide screen (1100px up) the page makes room instead of being covered: the shell gives up the
+   drawer's width (420px, fixed in styles.css), so the whole space shows beside the chat, its blocks answering to
+   their own width. It returns to full width when the chat closes. */
+@media (min-width: 1100px) {
+  html:has(.overlay-panel.drawer-over-page) .shell { padding-right: 420px; }
+}
 /* Over a space the starters are three short chips that wrap, not a row that scrolls: all are seen at once. */
 .drawer form .chat-suggest.chat-suggest-wrap { flex-wrap: wrap; overflow-x: visible; }
 
