@@ -9,13 +9,12 @@ and has no side effects of its own, so re-running it on resume is safe.
 """
 
 import logging
-import re
 import time
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
-from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from uuid import UUID, uuid4
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
@@ -55,6 +54,8 @@ from nexus.agent.tools import (
     safe_for_images,
     space_skill_line,
 )
+from nexus.agent.turn import WROTE as WROTE
+from nexus.agent.turn import done_this_turn, strip_ids, turn_batch
 from nexus.application import departments as department_cases
 from nexus.application import food_entry, mistakes, ops
 from nexus.application import health_safety as safety_cases
@@ -190,9 +191,6 @@ STYLE_EMOJI = (
     "limit, 🎉 a win); none in questions or bad news. "
 )
 NEUTRAL_STYLE_EMOJI = "Emoji only as the voice block allows, and none in questions or bad news. "
-_ID = re.compile(r"\s*\[id [0-9a-f-]{36}\]")
-
-WROTE = "nexus_wrote"
 # On a tool result (and its reply) whose write has its own Undo: the shared Undo is not added.
 OWN_UNDO = "nexus_own_undo"
 KERNEL = "nexus_kernel"
@@ -284,11 +282,6 @@ def tool_order(names: Iterable[str]) -> list[str]:
     return [*(n for n in CORE_TOOLS if n in wanted), *sorted(wanted.difference(CORE_TOOLS))]
 
 
-def strip_ids(text: str) -> str:
-    """Drop transaction ids, and the ** bold markers that plain-text chats would show."""
-    return _ID.sub("", text).replace("**", "")
-
-
 def _last(messages: Sequence[BaseMessage], kind: type[BaseMessage]) -> Any:
     for message in reversed(messages):
         if isinstance(message, kind):
@@ -322,33 +315,6 @@ RECENT_ADDRESSES = 10  # of the user's messages, searched for addresses read_pag
 
 def _typed_urls(messages: Sequence[BaseMessage]) -> frozenset[str]:
     return page_refs.addresses_in_all(own_words(messages)[-RECENT_ADDRESSES:])
-
-
-def _turn_batch(messages: Sequence[BaseMessage]) -> UUID:
-    """Stands for the turn: derived from the id of the user's latest message, which the
-    state gives every message and keeps across the agent's steps and a pause to confirm."""
-    human = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
-    if human is None or not human.id:
-        return uuid4()
-    return uuid5(NAMESPACE_URL, f"nexus-turn:{human.id}")
-
-
-def _done_this_turn(messages: Sequence[BaseMessage]) -> str:
-    """What the tools wrote since the user's latest message, in their own words, for a
-    turn that is cut short."""
-    turn: list[BaseMessage] = []
-    for message in reversed(messages):
-        if isinstance(message, HumanMessage):
-            break
-        turn.append(message)
-    lines = [
-        strip_ids(text_of(m.content)).strip()
-        for m in reversed(turn)
-        if isinstance(m, ToolMessage) and m.additional_kwargs.get(WROTE)
-    ]
-    return " ".join(
-        line if line.endswith((".", "!", "?")) else f"{line}." for line in lines if line
-    )
 
 
 def _turn_tools(
@@ -1053,7 +1019,7 @@ class AgentGraph:
             # The user pressed Stop: end the turn here, between steps, the way a turn that
             # ran out of steps ends. A model call already in flight or a tool already
             # running was never interrupted; this only declines to start another step.
-            done = _done_this_turn(state["messages"])
+            done = done_this_turn(state["messages"])
             if done:
                 return _reply(
                     f"Stopped, as you asked. Already done: {done} Tell me if anything else "
@@ -1062,7 +1028,7 @@ class AgentGraph:
                 )
             return _reply("Stopped, as you asked. Nothing was changed.")
         if steps > MAX_STEPS:
-            done = _done_this_turn(state["messages"])
+            done = done_this_turn(state["messages"])
             mistakes.step_limit(
                 wrote=bool(done),
                 tools=_turn_tools(state["messages"], self.deps.tools, everything=True),
@@ -1103,7 +1069,7 @@ class AgentGraph:
                 prompt = [*prompt, SystemMessage(content=EMPTY_REPLY_NUDGE)]
         else:
             mistakes.empty_reply(recovered=False)
-            done = _done_this_turn(state["messages"])
+            done = done_this_turn(state["messages"])
             if done:
                 return _reply(
                     f"Done: {done} I didn't get a final answer to go with it. Tell me if "
@@ -1121,7 +1087,7 @@ class AgentGraph:
     async def confirm_node(
         self, state: AgentState, config: RunnableConfig
     ) -> Command[Literal["tools", "__end__"]]:
-        ctx = replace(await self._context(config, state), batch=_turn_batch(state["messages"]))
+        ctx = replace(await self._context(config, state), batch=turn_batch(state["messages"]))
         request: AIMessage = _last(state["messages"], AIMessage)
         from_kernel = bool(request.additional_kwargs.get(KERNEL))
         summaries: list[str] = []
@@ -1152,7 +1118,7 @@ class AgentGraph:
     ) -> Command[Literal["agent", "kernel_reply"]]:
         # One batch id for the whole turn (it's rebuilt for every node), so Undo reverses
         # what one message changed together.
-        ctx = replace(await self._context(config, state), batch=_turn_batch(state["messages"]))
+        ctx = replace(await self._context(config, state), batch=turn_batch(state["messages"]))
         request: AIMessage = _last(state["messages"], AIMessage)
         from_kernel = bool(request.additional_kwargs.get(KERNEL))
         results: list[ToolMessage] = []

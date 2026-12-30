@@ -29,7 +29,6 @@ from nexus.agent.graph import (
     REF,
     SENT_AT,
     own_words,
-    strip_ids,
     thread_id,
 )
 from nexus.agent.holdings_reader import HoldingsReader, screenshot_positions
@@ -51,6 +50,7 @@ from nexus.agent.progress import StepSink, ViewSink
 from nexus.agent.receipts import ReceiptDraft, ReceiptReader, ReceiptTextReader, caption_date
 from nexus.agent.tools import HEALTH_OFF, UowFactory, space_press
 from nexus.agent.trip_reader import TripReader, drafts
+from nexus.agent.turn import strip_ids
 from nexus.agent.views import ViewRef
 from nexus.application import bills as bill_cases
 from nexus.application import bookings as booking_cases

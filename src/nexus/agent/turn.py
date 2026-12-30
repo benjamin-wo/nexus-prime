@@ -1,0 +1,50 @@
+"""What one turn of the agent is and did: its id, and what its tools wrote, in words the user
+may read.
+
+A turn is everything after the user's latest message, up to the reply.
+"""
+
+import re
+from collections.abc import Sequence
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+
+from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
+
+from nexus.infra.llm.factory import text_of
+
+# On a tool result: whether the call changed anything.
+WROTE = "nexus_wrote"
+
+_ID = re.compile(r"\s*\[id [0-9a-f-]{36}\]")
+
+
+def strip_ids(text: str) -> str:
+    """Drop transaction ids, and the ** bold markers that plain-text chats would show."""
+    return _ID.sub("", text).replace("**", "")
+
+
+def turn_batch(messages: Sequence[BaseMessage]) -> UUID:
+    """Stands for the turn: derived from the id of the user's latest message, which the
+    state gives every message and keeps across the agent's steps and a pause to confirm."""
+    human = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+    if human is None or not human.id:
+        return uuid4()
+    return uuid5(NAMESPACE_URL, f"nexus-turn:{human.id}")
+
+
+def done_this_turn(messages: Sequence[BaseMessage]) -> str:
+    """What the tools wrote since the user's latest message, in their own words, for a
+    turn that is cut short."""
+    turn: list[BaseMessage] = []
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            break
+        turn.append(message)
+    lines = [
+        strip_ids(text_of(m.content)).strip()
+        for m in reversed(turn)
+        if isinstance(m, ToolMessage) and m.additional_kwargs.get(WROTE)
+    ]
+    return " ".join(
+        line if line.endswith((".", "!", "?")) else f"{line}." for line in lines if line
+    )
