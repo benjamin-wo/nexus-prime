@@ -19,6 +19,7 @@ import {
   parseNumber,
   parseTime,
   plainNumber,
+  isTime,
   readResult,
   resultField,
   STATUS_WORDS,
@@ -102,8 +103,8 @@ function draftOf(item: SpaceItemJson, base: Draft, items: SpaceItemJson[]): Draf
       };
     case "result": {
       const of = items.find((i) => i.id === d.measure_id);
-      const unit = of && of.data.kind === "measure" ? of.data.unit : null;
-      return { ...base, measureId: d.measure_id, value: unit === "distance_time" ? formatTime(d.value) : plainNumber(d.value), on: d.on };
+      const time = of !== undefined && of.data.kind === "measure" && isTime(of.data);
+      return { ...base, measureId: d.measure_id, value: time ? formatTime(d.value) : plainNumber(d.value), on: d.on };
     }
     case "task":
       return { ...base, title: d.title, due: d.due ?? "", done: d.done };
@@ -160,7 +161,11 @@ function build(kind: ItemKind, d: Draft, measure: Measure | null, editing: Space
         data.unit_label = d.unitLabel.trim() || null;
         data.better = d.better || null;
         if (d.target.trim()) {
-          target = parseNumber(d.target, { negative: true });
+          if (isTime({ unit: "number", unit_label: d.unitLabel.trim() })) {
+            const seconds = parseTime(d.target);
+            if (seconds === null) return { error: "Type the target time like 14:50, minutes then seconds." };
+            target = String(seconds);
+          } else target = parseNumber(d.target, { negative: true });
           if (target === null) return { error: "The target is a number, like 70." };
         }
       }

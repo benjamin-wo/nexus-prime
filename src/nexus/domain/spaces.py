@@ -30,6 +30,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    PlainSerializer,
     StrictBool,
     StrictInt,
     StringConstraints,
@@ -140,10 +141,16 @@ def _no_float(value: object) -> object:
     return value
 
 
+def _digits(value: Decimal) -> str:
+    """50, never 5E+1, which is how a normalised Decimal writes itself."""
+    return format(value, "f")
+
+
 # At most NUMERIC(19,4); finite.
 Number = Annotated[
     Decimal,
     BeforeValidator(_no_float),
+    PlainSerializer(_digits, return_type=str, when_used="json"),
     Field(max_digits=19, decimal_places=4, allow_inf_nan=False, lt=10**12, gt=-(10**12)),
 ]
 Currency = Annotated[str, StringConstraints(pattern=_CURRENCY.pattern)]
@@ -154,6 +161,10 @@ class _Data(BaseModel):
 
 
 # --- the item shapes --------------------------------------------------------------------------
+
+
+# A plain number in one of these units is a time: shown and typed as 15:20, never 920 seconds.
+_SECONDS = frozenset({"s", "sec", "secs", "second", "seconds"})
 
 
 class MeasureData(_Data):
@@ -172,6 +183,14 @@ class MeasureData(_Data):
     # aside: a running total) or does each stand alone (push-ups in one go: the best counts)?
     adds_up: StrictBool | None = None
     unit_label: UnitLabel | None = None  # number only, such as "kg"
+
+    @property
+    def is_time(self) -> bool:
+        """Whether its figures are seconds, to be read as a clock: a time over a distance, or a
+        number counted in seconds (a run whose distance nobody gave, a plank)."""
+        return self.unit is UnitKind.DISTANCE_TIME or (
+            self.unit is UnitKind.NUMBER and (self.unit_label or "").casefold() in _SECONDS
+        )
 
     @model_validator(mode="before")
     @classmethod

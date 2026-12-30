@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SpaceItemJson } from "../../api/spaces";
 import type { RenderedBlock } from "../../spaces/types";
 import { canDraw } from "./blocks";
-import { fallbackBlock, formatKm, formatTime, kindsToOffer, parseCount, parseKm, parseNumber, parseTime, plainNumber, readResult, valueText, type Measure } from "./items";
+import { fallbackBlock, formatKm, formatTime, goalLine, kindsToOffer, parseCount, parseKm, parseNumber, parseTime, plainNumber, readResult, resultField, valueText, type Measure } from "./items";
 
 const run: Measure = { kind: "measure", label: "10 km time", unit: "distance_time", better: "lower", target: "3300.0000", distance_m: 10000, currency: null, adds_up: null, unit_label: null };
 const item = (id: string, data: SpaceItemJson["data"]): SpaceItemJson => ({ id, kind: data.kind, data });
@@ -23,7 +23,32 @@ describe("times", () => {
   });
 });
 
+describe("a time with no distance", () => {
+  const plank: Measure = { ...run, label: "Run", unit: "number", better: null, distance_m: null, target: null, unit_label: "seconds" };
+
+  it("is read and typed as a clock, not as seconds", () => {
+    expect(valueText(plank, "970")).toBe("16:10");
+    expect(resultField(plank).label).toBe("Time");
+    expect(readResult(plank, "15:58")).toEqual({ value: "958" });
+    expect(readResult(plank, "958")).toHaveProperty("error");
+    expect(valueText({ ...plank, unit_label: "kg" }, "70")).toBe("70 kg");
+  });
+});
+
+describe("the goal line", () => {
+  it("is the date, with its year when that is not this one, and nothing when there is none", () => {
+    expect(goalLine("2027-03-09", "2026-12-30")).toBe("9 March 2027");
+    expect(goalLine("2027-03-09", "2027-01-02")).toBe("9 March");
+    expect(goalLine(null, "2027-01-02")).toBeNull();
+  });
+});
+
 describe("counts, numbers and distances", () => {
+  it("writes a figure in digits however it was saved", () => {
+    expect(plainNumber("5E+1")).toBe("50");
+    expect(plainNumber("50.0000")).toBe("50");
+  });
+
   it("takes whole counts, and numbers with up to four decimals", () => {
     expect(parseCount("36")).toBe("36");
     expect(parseCount("3.5")).toBeNull();
@@ -101,6 +126,7 @@ describe("the plain list a block is swapped for", () => {
       ["r2", "10 km time", "58:20"],
       ["r1", "10 km time", "1:00:00"],
     ]);
+    expect(list.data.rows[0].detail).toBe("Target 55:00");
     const tasks = fallbackBlock({ ...block, block: "flags", itemIds: ["t"] } as unknown as RenderedBlock, items);
     expect(tasks.data.rows).toEqual([expect.objectContaining({ title: "Long run", done: true, detail: "30 Dec" })]);
   });

@@ -154,6 +154,8 @@ def _money_fig(money: Money) -> Figure:
 
 
 def _measure_text(m: MeasureData, value: Decimal) -> str:
+    if m.is_time and value >= 0:
+        return format_seconds(value)
     match m.unit:
         case UnitKind.DISTANCE_TIME:
             return format_seconds(value)
@@ -279,11 +281,12 @@ def _race(shown: Sequence[Item], ctx: RenderContext) -> RaceData:
 
 
 def _unit_text(m: MeasureData) -> str:
+    """The unit to name beside the measure ("Weight, in kg"); "" when the figures say it."""
+    if m.is_time:
+        return ""
     match m.unit:
-        case UnitKind.DISTANCE_TIME:
-            return "time"
-        case UnitKind.COUNT:
-            return "count"
+        case UnitKind.DISTANCE_TIME | UnitKind.COUNT:
+            return ""
         case UnitKind.AMOUNT:
             return m.currency or ""
         case UnitKind.NUMBER:
@@ -295,8 +298,6 @@ def _change_text(m: MeasureData, first: Decimal, last: Decimal) -> str:
         return "no change"
     word = "up" if last > first else "down"
     gap = abs(last - first)
-    if m.unit is UnitKind.DISTANCE_TIME:
-        return f"{word} {format_seconds(gap)}"
     return f"{word} {_measure_text(m, gap)}"
 
 

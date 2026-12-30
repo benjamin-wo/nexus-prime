@@ -31,7 +31,8 @@ describe("Trend examples", () => {
   it.each(examples.map((e) => e.name))("draws %s from the figures as given", (name) => {
     const e = find(name);
     const { container } = show(name);
-    expect(container.textContent).toContain(e.data.measure);
+    // The frame draws the heading; when that is the measure's name the block does not say it again.
+    if (e.heading.toLowerCase() !== e.data.measure.toLowerCase()) expect(container.textContent).toContain(e.data.measure);
     if (e.data.target) expect(container.textContent).toContain(e.data.target.text);
     const n = e.data.points.length;
     if (n > 0) {
@@ -65,6 +66,21 @@ describe("Trend states", () => {
     expect(words(container)).toBe("Log another result to see which way it is heading.");
     expect(container.querySelector(".trend-gap")).not.toBeNull();
     expect(container.querySelector(".trend-line")).toBeNull();
+  });
+
+  it("leaves the chart out for one result with no target: a lone dot says nothing", () => {
+    const one = examples.find((e) => e.name === "one")!;
+    const { container } = render(<Trend look="track" heading={one.heading} data={{ ...one.data, target: null }} />);
+    expect(container.querySelector(".trend-figure")?.textContent).toBe("28:40");
+    expect(container.querySelector(".trend-svg")).toBeNull();
+  });
+
+  it("does not repeat a heading that is the measure's own name", () => {
+    const one = examples.find((e) => e.name === "one")!;
+    const { container } = render(<Trend look="track" heading="5 KM time" data={{ ...one.data, unit: "" }} onAction={() => undefined} />);
+    expect(container.querySelector(".trend-measure")?.textContent).toBe("One result so far");
+    expect(screen.getAllByText("One result so far")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Log 5 km time" })).toBeInTheDocument();
   });
 
   it("writes first and latest, and heads toward a lower target when a time falls", () => {

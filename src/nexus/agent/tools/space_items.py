@@ -81,7 +81,9 @@ class ItemChange(Args):
     adds_up: bool | None = Field(
         None, description="add measure, count or amount: do results add up to a running total"
     )
-    unit_label: str | None = Field(None, description="add measure, number: 'kg'")
+    unit_label: str | None = Field(
+        None, description="add measure, number: 'kg'; 'seconds' for a time"
+    )
 
 
 class ItemsArgs(Args):
@@ -113,7 +115,8 @@ def _seconds(text: str) -> Decimal:
 
 
 def _figure(measure: MeasureData | None, text: str | None, unit: str | None, what: str) -> Decimal:
-    clock = (measure.unit.value if measure else unit) == UnitKind.DISTANCE_TIME.value
+    typed = ":" in (text or "") and unit == UnitKind.NUMBER.value  # a new time, no distance
+    clock = measure.is_time if measure else unit == UnitKind.DISTANCE_TIME.value or typed
     return _seconds(text or "") if clock else _decimal(text, what)
 
 
@@ -147,6 +150,8 @@ def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> di
                 raw["currency"] = space_currency(space, items) or ctx.user.home_currency
             if c.unit == "number" and c.unit_label:
                 raw["unit_label"] = c.unit_label
+            if c.unit == "number" and ":" in (c.target or ""):
+                raw["unit_label"] = "seconds"  # what the target was just read as
             return raw
         case "result":
             if not c.measure or c.value is None:

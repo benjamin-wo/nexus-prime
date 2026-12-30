@@ -716,6 +716,26 @@ async def test_a_cost_no_block_shows_asks_for_a_block(uow: UowFactory, alice: Us
     assert error is None and "Drinks" in text and "120.00" in text
 
 
+async def test_a_time_with_no_distance_is_added_and_logged_as_a_clock(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice, "Swimming")
+    run_time = {"action": "add", "kind": "measure", "title": "Swim", "unit": "number"}
+    for change in (
+        run_time | {"target": "12:00"},
+        {"action": "add", "kind": "result", "measure": "Swim", "value": "12:30"},
+    ):
+        text, error, _ = await run(
+            uow, alice, "update_space_items", {"changes": [change]}, page=open_page(mine)
+        )
+        assert error is None and "seconds" not in text
+    measure, result = (i.data for i in (await items_of(uow, alice, mine.id))[-2:])
+    assert isinstance(measure, MeasureData) and isinstance(result, ResultData)
+    assert measure.unit_label == "seconds" and measure.target == 720 and result.value == 750
+    assert "12:30" in text
+
+
 async def test_paying_for_a_planned_cost_takes_its_place_and_undo_plans_it_again(
     uow: UowFactory, alice: UserId
 ) -> None:

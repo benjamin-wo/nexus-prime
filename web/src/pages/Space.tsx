@@ -13,7 +13,7 @@ import type { BlockAction } from "../spaces/types";
 import { DrawBlock, Measured } from "./space/blocks";
 import type { SpaceRequest } from "./space/fields";
 import { ItemSheet, type ItemTarget, spaceCurrency } from "./space/ItemSheet";
-import { fallbackBlock, labelOf } from "./space/items";
+import { fallbackBlock, goalLine, labelOf } from "./space/items";
 import { PageSheet } from "./space/PageSheet";
 
 import "./settings.css";
@@ -258,7 +258,7 @@ export function SpacePage({ me }: { me: Me }) {
       <SpaceFrame
         look={space.look}
         title={space.title}
-        goal={space.goal_text}
+        goal={goalLine(space.goal_date, space.today)}
         goalDate={space.goal_date}
         today={space.today}
         blocks={blocks}

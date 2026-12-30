@@ -33,6 +33,7 @@ from nexus.domain.spaces import (
     edit_item,
     edit_space,
     ids_removed_with,
+    item_to_json,
     new_item,
     new_space,
     parse_item,
@@ -591,3 +592,19 @@ def test_replace_keeps_items_immutable() -> None:
     with pytest.raises(AttributeError):
         items[0].position = 5  # type: ignore[misc]
     assert replace(items[0], position=5).position == 5
+
+
+def test_a_figure_is_saved_as_plain_digits() -> None:
+    measure = parse_item(
+        {"kind": "measure", "label": "Points", "unit": "count", "adds_up": False, "target": "5E+1"}
+    )
+    assert item_to_json(measure)["target"] == "50"  # never 5E+1
+
+
+@pytest.mark.parametrize(
+    ("unit", "time"), [("seconds", True), ("Sec", True), ("kg", False), (None, False)]
+)
+def test_a_number_in_seconds_is_a_time(unit: str | None, time: bool) -> None:
+    raw = {"kind": "measure", "label": "Plank", "unit": "number", "unit_label": unit}
+    measure = parse_item(raw)
+    assert isinstance(measure, MeasureData) and measure.is_time is time

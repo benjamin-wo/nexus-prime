@@ -521,3 +521,50 @@ async def test_a_name_longer_than_a_person_can_have_is_refused_early() -> None:
     model = scripted(bad, bad, bad)
     comp = await compose(model, long)
     assert draft(comp).items == () and "the most is 60" in sent(model, 1)
+
+
+FITNESS = """a space for my fitness test on 9 March
+I am at 46 points, 28 push up, 16:10 run. Target is 75 points, if not a pass is ok"""
+
+
+def fitness(unit: str, value: Any, note: str) -> AIMessage:
+    return reply(
+        title="Fitness test",
+        items=[
+            {"id": "m1", "kind": "measure", "title": "Run", "shape": "other", "unit": unit},
+            {"id": "r1", "kind": "result", "title": "Run", "measure": "m1", "value": value},
+            {"id": "n1", "kind": "note", "title": note},
+        ],
+        blocks=[block("trend", "m1"), block("notes")],
+    )
+
+
+@pytest.mark.parametrize(("unit", "value"), [("", 970), ("min", 16.1667), ("seconds", 970)])
+async def test_a_time_with_no_distance_is_kept_in_seconds(unit: str, value: float) -> None:
+    comp = await compose(scripted(fitness(unit, value, "If not a pass is ok")), FITNESS)
+    measure, result, _ = draft(comp).items
+    assert comp.calls == 1 and (measure.unit, result.value) == ("seconds", Decimal(970))
+
+
+async def test_a_note_is_its_words_not_the_title_the_model_gave_it() -> None:
+    answer = fitness("seconds", 970, "If not")
+    note = answer.tool_calls[0]["args"]["items"][2]
+    note["text"] = "if not a pass is ok"
+    comp = await compose(scripted(answer), FITNESS)
+    assert comp.calls == 1 and draft(comp).items[2].title == "if not a pass is ok"
+
+
+async def test_a_number_that_is_no_time_keeps_its_unit() -> None:
+    comp = await compose(scripted(fitness("reps", 28, "If not a pass is ok")), FITNESS)
+    measure, result, _ = draft(comp).items
+    assert (measure.unit, result.value) == ("reps", Decimal(28))
+
+
+async def test_a_note_that_is_only_a_label_goes_back_and_never_stays() -> None:
+    bad, good = (fitness("seconds", 970, n) for n in ("Target", "If not a pass is ok"))
+    model = scripted(bad, good)
+    comp = await compose(model, FITNESS)
+    assert comp.calls == 2 and "only a label" in sent(model, 1)
+    assert draft(comp).items[2].title == "If not a pass is ok"
+    stuck = draft(await compose(scripted(bad, bad, bad), FITNESS))
+    assert [i.kind for i in stuck.items] == [ItemKind.MEASURE, ItemKind.RESULT]

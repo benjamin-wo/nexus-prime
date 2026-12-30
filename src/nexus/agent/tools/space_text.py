@@ -68,6 +68,8 @@ def label(item: Item) -> str:
 
 
 def value_text(measure: MeasureData, value: Decimal) -> str:
+    if measure.is_time and value >= 0:
+        return format_seconds(value)
     match measure.unit:
         case UnitKind.DISTANCE_TIME:
             return format_seconds(value)
@@ -86,7 +88,9 @@ def _measure(m: MeasureData) -> str:
         UnitKind.COUNT: "a count that " + ("adds up" if m.adds_up else "stands alone"),
         UnitKind.AMOUNT: f"an amount in {m.currency} that "
         + ("adds up" if m.adds_up else "stands alone"),
-        UnitKind.NUMBER: f"a number{' in ' + m.unit_label if m.unit_label else ''}",
+        UnitKind.NUMBER: "a time"
+        if m.is_time
+        else f"a number{' in ' + m.unit_label if m.unit_label else ''}",
     }[m.unit]
     target = f", target {value_text(m, m.target)}" if m.target is not None else ", no target"
     return f"measure {q(m.label)}: {how}{target}"

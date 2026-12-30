@@ -111,9 +111,12 @@ function Arrow({ direction }: { direction: TrendData["direction"] }) {
 /** How far along the line a mark is (0 to 1), for its turn to appear when the line first draws. */
 const at = (p: Pt) => ({ "--p": Math.round((p.x / W) * 100) / 100 }) as CSSProperties;
 
-export function Trend({ data, onAction }: BlockProps<"trend">) {
+export function Trend({ heading, data, onAction }: BlockProps<"trend">) {
   const { points, target } = data;
   const n = points.length;
+  // Under a heading that is already the measure's name, the line beside Log says how many results there are instead.
+  const named = heading.trim().toLowerCase() === data.measure.trim().toLowerCase();
+  const count = n === 0 ? "No results yet" : n === 1 ? "One result so far" : `${n} results`;
   const first = points[0];
   const latest = points[n - 1];
   const { pts, targetY } = n > 0 ? layout(data) : { pts: [] as Pt[], targetY: target ? H / 2 : null };
@@ -206,8 +209,8 @@ export function Trend({ data, onAction }: BlockProps<"trend">) {
     <div className="trend" ref={rootRef} data-enter={enter}>
       <div className="trend-head">
         <p className="trend-measure">
-          {data.measure}
-          {data.unit ? `, in ${data.unit}` : ""}
+          {named ? count : data.measure}
+          {!named && data.unit ? `, in ${data.unit}` : ""}
         </p>
         {onAction && (
           <button
@@ -221,17 +224,17 @@ export function Trend({ data, onAction }: BlockProps<"trend">) {
         )}
       </div>
 
-      {n === 0 && (
+      {n === 0 && !named && (
         <div className="trend-ends">
           <div className="trend-end">
-            <span className="trend-label">No results yet</span>
+            <span className="trend-label">{count}</span>
           </div>
         </div>
       )}
       {n === 1 && (
         <div className="trend-ends">
           <div className="trend-end">
-            <span className="trend-label">One result so far</span>
+            {!named && <span className="trend-label">{count}</span>}
             <span className="trend-figure" data-long={first.value.text.length > 9 || undefined}>
               <RollingText text={first.value.text} />
             </span>
@@ -259,20 +262,23 @@ export function Trend({ data, onAction }: BlockProps<"trend">) {
         </div>
       )}
 
-      <svg className="trend-svg" ref={svg} viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false">
-        {[0.25, 0.5, 0.75].map((f) => (
-          <line key={f} className="trend-grid" x1={0} x2={W} y1={H * f} y2={H * f} />
-        ))}
-        {targetY !== null && <line className="trend-target" x1={0} x2={W} y1={targetY} y2={targetY} />}
-        {n === 0 && <path className="trend-hope" d={`M${PAD_X} ${H - 28}C110 ${H - 30} 170 40 ${W - PAD_X} 44`} />}
-        {showGap && targetY !== null && <line className="trend-gap" x1={lastPt.x} x2={lastPt.x} y1={lastPt.y} y2={targetY} />}
-        {n >= 2 && <path className="trend-line" d={line} pathLength={1} />}
-        {n >= 2 &&
-          n <= MAX_DOTS &&
-          pts.slice(1, -1).map((p, i) => <circle key={i} className="trend-dot" data-i={i + 1} style={at(p)} cx={p.x} cy={p.y} r={4} />)}
-        {n >= 2 && <circle className="trend-first" data-i={0} style={at(pts[0])} cx={pts[0].x} cy={pts[0].y} r={6.5} />}
-        {n >= 1 && <circle className="trend-latest" data-i="last" style={at(lastPt)} cx={lastPt.x} cy={lastPt.y} r={8} />}
-      </svg>
+      {/* One result and no target is a dot on an empty chart: the figure above already says it. */}
+      {(n !== 1 || target) && (
+        <svg className="trend-svg" ref={svg} viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false">
+          {[0.25, 0.5, 0.75].map((f) => (
+            <line key={f} className="trend-grid" x1={0} x2={W} y1={H * f} y2={H * f} />
+          ))}
+          {targetY !== null && <line className="trend-target" x1={0} x2={W} y1={targetY} y2={targetY} />}
+          {n === 0 && <path className="trend-hope" d={`M${PAD_X} ${H - 28}C110 ${H - 30} 170 40 ${W - PAD_X} 44`} />}
+          {showGap && targetY !== null && <line className="trend-gap" x1={lastPt.x} x2={lastPt.x} y1={lastPt.y} y2={targetY} />}
+          {n >= 2 && <path className="trend-line" d={line} pathLength={1} />}
+          {n >= 2 &&
+            n <= MAX_DOTS &&
+            pts.slice(1, -1).map((p, i) => <circle key={i} className="trend-dot" data-i={i + 1} style={at(p)} cx={p.x} cy={p.y} r={4} />)}
+          {n >= 2 && <circle className="trend-first" data-i={0} style={at(pts[0])} cx={pts[0].x} cy={pts[0].y} r={6.5} />}
+          {n >= 1 && <circle className="trend-latest" data-i="last" style={at(lastPt)} cx={lastPt.x} cy={lastPt.y} r={8} />}
+        </svg>
+      )}
 
       <ul className="trend-key">
         {n >= 2 && (

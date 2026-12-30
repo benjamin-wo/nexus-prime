@@ -450,6 +450,16 @@ class RequestFacts:
     def has_number(self, value: Decimal | int | float | str) -> bool:
         return norm(value) in self.numbers
 
+    def clock_seconds(self, value: Decimal) -> Decimal | None:
+        """``value`` in seconds when it is a time the request writes as a clock (``16:10`` given
+        as 970 seconds or 16.1667 minutes), or ``None``."""
+        for t in _TIME.finditer(self.text):
+            a, b, c = int(t[1]), int(t[2]), t[3]
+            seconds = Decimal(a * 3600 + b * 60 + int(c)) if c else Decimal(a * 60 + b)
+            if norm(value) in (norm(seconds), norm(seconds / 60)):
+                return seconds
+        return None
+
     def has_date(self, value: date) -> bool:
         return value in self.dates
 
