@@ -55,7 +55,11 @@ class ItemChange(Args):
     )
     on: date | None = Field(None, description="result: the day, ISO; leave out for today")
     title: str | None = Field(
-        None, description="measure, task or cost: its title (a new one, when changing)"
+        None,
+        description=(
+            "measure, task or cost: its words, always in title (not name, item or text); "
+            "a new one, when changing"
+        ),
     )
     name: str | None = Field(None, description="person: their name")
     text: str | None = Field(None, description="note: the note")
@@ -147,6 +151,47 @@ def _figure(measure: MeasureData | None, text: str | None, unit: str | None, wha
     return _seconds(text or "") if clock else _decimal(text, what)
 
 
+# Where a model puts an item's own words when it does not use the field that is meant for them:
+# when adding, and when changing (where ``item`` names the item, and ``note`` or ``text`` may be a
+# person's note, so they are never taken as a new name).
+_OTHER_WORDS = {
+    "measure": ("name", "item", "text", "measure", "value"),
+    "task": ("name", "item", "text", "value", "note"),
+    "cost": ("name", "item", "text", "note"),
+    "person": ("title", "item", "text", "value"),
+    "note": ("title", "name", "item", "value", "note"),
+}
+_OTHER_WORDS_WHEN_CHANGING = {
+    "measure": ("name", "text"),
+    "task": ("name", "text"),
+    "cost": ("name", "text"),
+    "person": ("title",),
+    "note": ("title", "name"),
+}
+_OWN = {"measure": "title", "task": "title", "cost": "title", "person": "name", "note": "text"}
+
+
+def _words(c: ItemChange, kind: str, *, adding: bool = True) -> str | None:
+    """An item's own words (a title, a name, a note's text): from the field meant for them, else
+    from the one other field that holds words. Two others that differ are refused, never guessed
+    between; a figure in ``value`` is no words."""
+    own = _OWN[kind]
+    if said := (getattr(c, own) or "").strip():
+        return said
+    given: dict[str, str] = {}
+    for field in (_OTHER_WORDS if adding else _OTHER_WORDS_WHEN_CHANGING)[kind]:
+        text = (getattr(c, field) or "").strip()
+        if text and (field != "value" or any(map(str.isalpha, text))):
+            given[field] = text
+    if len({t.casefold() for t in given.values()}) > 1:
+        sent = ", ".join(f"{f} {q(t, 30)}" for f, t in given.items())
+        raise InvalidInput(
+            f"I can't tell which of these is the {kind}'s words ({sent}). "
+            f"Send them in `{own}` and not in the others."
+        )
+    return next(iter(given.values()), None)
+
+
 def _linked(text: str) -> dict[str, Any]:
     try:
         return {"linked": True, "transaction_id": UUID(text.strip())}
@@ -200,9 +245,18 @@ def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> di
         raise InvalidInput(f"add needs a kind: {', '.join(_WHAT)}.")
     match c.kind:
         case "measure":
-            if not c.title or not c.unit:
-                raise InvalidInput("a new measure needs a title and a unit.")
-            raw: dict[str, Any] = {"kind": "measure", "label": c.title, "unit": c.unit}
+            title = _words(c, "measure")
+            if not title:
+                raise InvalidInput(
+                    "a new measure needs its name in `title` (like 'Mock test') and a `unit`."
+                )
+            if not c.unit:
+                raise InvalidInput(
+                    "a new measure needs a `unit`: distance_time (a time over a distance, with "
+                    "distance_km), count (whole things, with adds_up), amount (money) or number "
+                    "(anything else, such as hours or a score, with unit_label like 'hours')."
+                )
+            raw: dict[str, Any] = {"kind": "measure", "label": title, "unit": c.unit}
             if c.target:
                 raw["target"] = _figure(None, c.target, c.unit, "the target")
             if c.unit == "distance_time":
@@ -219,9 +273,12 @@ def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> di
                 raw["unit_label"] = "seconds"  # what the target was just read as
             return raw
         case "result":
-            if not c.measure or c.value is None:
-                raise InvalidInput("a result needs its measure and a value.")
-            measure = common.by_ref(items, c.measure, kinds=("measure",))
+            ref = c.measure or c.item or c.title or c.name
+            if not ref or c.value is None:
+                raise InvalidInput(
+                    "a result needs its `measure` (the measure's id or exact title) and a `value`."
+                )
+            measure = common.by_ref(items, ref, kinds=("measure",))
             if not isinstance(measure.data, MeasureData):
                 raise InvalidInput("a result belongs to a measure.")
             _in_its_currency(c, measure.data.currency)
@@ -232,27 +289,25 @@ def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> di
                 "on": c.on or ctx.today(),
             }
         case "task":
-            if not c.title:
-                raise InvalidInput("a task needs a title.")
-            return {"kind": "task", "title": c.title, "due": c.due, "done": bool(c.done)}
+            if not (title := _words(c, "task")):
+                raise InvalidInput("a task needs its words in `title` (what to do).")
+            return {"kind": "task", "title": title, "due": c.due, "done": bool(c.done)}
         case "person":
-            if not c.name:
-                raise InvalidInput("a person needs a name.")
-            raw = {"kind": "person", "name": c.name, "status": c.status or PersonStatus.WAITING}
+            if not (name := _words(c, "person")):
+                raise InvalidInput("a person needs their `name`.")
+            raw = {"kind": "person", "name": name, "status": c.status or PersonStatus.WAITING}
             return raw | ({"note": c.note} if c.note else {})
         case "cost":
             plan = _plan_of(c, items)
-            # Models often put what was bought under another field: any of them names the cost.
-            title = c.title or c.name or c.item or c.text or c.note or (plan and label(plan))
-            if not title:
-                raise InvalidInput("a cost needs what it is for, in title.")
+            if not (title := _words(c, "cost") or (label(plan) if plan else "")):
+                raise InvalidInput("a cost needs what it is for, in `title`.")
             if c.transaction_id:
                 raw = {"kind": "cost", "label": title} | _linked(c.transaction_id)
                 return raw | ({"pays": str(plan.id)} if plan else {})
             if c.pays or c.settled is not None:
                 raise InvalidInput(PAYS_NEEDS_LINK)
             if not c.amount:
-                raise InvalidInput("a cost needs an amount, or a transaction_id to link.")
+                raise InvalidInput("a cost needs an `amount`, or a `transaction_id` to link.")
             return {
                 "kind": "cost",
                 "label": title,
@@ -260,9 +315,9 @@ def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> di
                 "currency": _currency(c, view, ctx),
             }
         case _:
-            if not c.text:
-                raise InvalidInput("a note needs its text.")
-            return {"kind": "note", "text": c.text}
+            if not (text := _words(c, "note")):
+                raise InvalidInput("a note needs its `text`.")
+            return {"kind": "note", "text": text}
 
 
 def _changes(c: ItemChange, item: Item, items: list[Item]) -> dict[str, Any]:
@@ -279,8 +334,8 @@ def _changes(c: ItemChange, item: Item, items: list[Item]) -> dict[str, Any]:
         if c.on:
             out["on"] = c.on
     elif isinstance(d, MeasureData):
-        if c.title:
-            out["label"] = c.title
+        if title := _words(c, "measure", adding=False):
+            out["label"] = title
         if c.target:
             out["target"] = _figure(d, c.target, None, "the target")
         if c.clear_target:
@@ -288,8 +343,8 @@ def _changes(c: ItemChange, item: Item, items: list[Item]) -> dict[str, Any]:
         if c.unit_label is not None:
             out["unit_label"] = c.unit_label
     elif d.kind == "task":
-        if c.title:
-            out["title"] = c.title
+        if title := _words(c, "task", adding=False):
+            out["title"] = title
         if c.due:
             out["due"] = c.due
         if c.clear_due:
@@ -297,12 +352,16 @@ def _changes(c: ItemChange, item: Item, items: list[Item]) -> dict[str, Any]:
         if c.done is not None:
             out["done"] = c.done
     elif d.kind == "person":
-        for key, said in (("name", c.name), ("status", c.status), ("note", c.note)):
+        for key, said in (
+            ("name", _words(c, "person", adding=False)),
+            ("status", c.status),
+            ("note", c.note),
+        ):
             if said:
                 out[key] = said
     elif isinstance(d, CostData):
-        if c.title:
-            out["label"] = c.title
+        if title := _words(c, "cost", adding=False):
+            out["label"] = title
         if c.transaction_id:
             if not d.linked:
                 raise InvalidInput(PAY_INSTEAD)
@@ -316,8 +375,8 @@ def _changes(c: ItemChange, item: Item, items: list[Item]) -> dict[str, Any]:
             if d.linked:
                 raise InvalidInput("only a planned cost is paid in full: a payment is not.")
             out["settled"] = c.settled
-    elif c.text:
-        out["text"] = c.text
+    elif text := _words(c, "note", adding=False):
+        out["text"] = text
     if not out:
         raise InvalidInput(f"nothing to change on the {d.kind}: say which fields.")
     return out
@@ -387,7 +446,10 @@ def _measure_of(data: Any, items: list[Item]) -> Item | None:
 def _describe(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> str:
     items, today = list(view.items), ctx.today()
     if c.action == "add":
-        what = c.title or c.name or c.text or c.value or ""
+        try:
+            what = (_words(c, c.kind) if c.kind in _OWN else None) or c.value or ""
+        except InvalidInput:
+            what = ""  # the call will say which words it could not tell apart
         text = f"add a {c.kind or 'item'} {q(what, 40)}".replace(' ""', "")
         try:
             raw = _raw_add(c, view, ctx)
@@ -503,13 +565,14 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
     touched: set[str] = set()
     added: list[str] = []
     after = view
-    problem: str | None = None
+    problems: list[str] = []
     for n, c in enumerate(a.changes, start=1):
         try:
             made = await _apply(ctx, space.id, c)
         except NexusError as exc:
-            problem = f"Change {n} was refused and nothing after it was tried: {exc}"
-            break
+            # The others are independent: each is still tried, and the ones refused are named.
+            problems.append(f"Change {n} was refused and was not saved: {exc}")
+            continue
         for step, (change, what) in enumerate(made):
             after = change.view
             touched |= {str(i) for i in change.changed}
@@ -520,11 +583,15 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
                 continue
             done.append(what)
             tokens.append(change.undo.token)
-    if not tokens and problem:
-        raise InvalidInput(problem)
+    if not tokens and problems:
+        raise InvalidInput("\n".join(problems))
     lines = [f"In {q(space.title, 40)}: " + "; ".join(done) + "." if done else "Nothing changed."]
-    if problem:
-        lines.append(problem)
+    if problems:
+        lines += problems
+        lines.append(
+            "Say plainly which of the user's changes were not saved and why. Send each of those "
+            "again with the fix, or ask the user, and don't say it is saved until it is."
+        )
     if touched:
         lines.append("Where it stands now (finished figures: quote them as they are):")
         on_page = {i for b in after.blocks for i in b["itemIds"]}
