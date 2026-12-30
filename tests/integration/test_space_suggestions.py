@@ -492,6 +492,19 @@ def bread_draft() -> Any:
     )
 
 
+def full_bread_draft() -> Any:
+    """A draft with enough in it that nothing needs asking: three things to do."""
+    return composed(
+        title="Learn to bake bread",
+        items=[
+            {"id": "t1", "kind": "task", "title": "Buy flour"},
+            {"id": "t2", "kind": "task", "title": "Buy yeast"},
+            {"id": "t3", "kind": "task", "title": "Bake bread"},
+        ],
+        blocks=[{"block": "list", "version": 1, "items": ["t1", "t2", "t3"], "heading": "To do"}],
+    )
+
+
 def offer_bread() -> Any:
     return verdict("offer", goal="learn to bake bread")
 
@@ -500,7 +513,7 @@ async def test_a_lasting_goal_is_offered_and_nothing_is_made_until_create(
     uow: UowFactory, alice: UserId
 ) -> None:
     await on(uow, alice)
-    rig = Rig(uow, suggester=scripted(offer_bread()), composer=scripted(bread_draft()))
+    rig = Rig(uow, suggester=scripted(offer_bread()), composer=scripted(full_bread_draft()))
     replies = await rig.say(alice, BREAD)
     assert replies[1].text == "Want a space for this?"
     assert labels(replies[1]) == ["Yes", "Not now", "Don't suggest this"]
@@ -513,6 +526,78 @@ async def test_a_lasting_goal_is_offered_and_nothing_is_made_until_create(
     assert len(await spaces_of(uow, alice)) == 1
     again = await rig.tap(alice, tapped(replies[1], "Yes"))  # the offer was used
     assert "expired" in again.text
+
+
+async def test_accepting_an_offer_that_holds_little_asks_the_same_starter_questions(
+    uow: UowFactory, alice: UserId
+) -> None:
+    """Yes on an offer whose draft would open nearly empty goes the way "make me a space" does:
+    Prime asks a few short questions first, and the user's own first words stay in the request."""
+    await on(uow, alice)
+    answer = f"{BREAD}\nSaturdays, a loaf a week"
+    rig = Rig(
+        uow,
+        suggester=scripted(offer_bread()),
+        composer=scripted(bread_draft(), bread_draft(), bread_draft()),
+        extra=[
+            say("Nice one."),
+            LOAD,
+            call("make_space", request=BREAD),
+            say("When do you want to start, and how often?"),
+            call("make_space", request=answer, asked=True),
+            say("Here is the preview."),
+        ],
+        turns=0,
+    )
+    offer = (await rig.say(alice, BREAD))[1]
+    asking = await rig.tap(alice, tapped(offer, "Yes"))
+    assert asking.text == "When do you want to start, and how often?"
+    assert labels(asking) == []  # nothing to create yet
+    told = " ".join(str(m.content) for m in rig.chat.seen[-1])
+    assert "Ask the user first" in told and "or say skip" in told  # what make_space itself says
+    assert BREAD in " ".join(str(m.content) for m in rig.chat.seen[1][-1:])  # their words, as typed
+    assert await spaces_of(uow, alice) == []
+    preview = (await rig.say(alice, "Saturdays, a loaf a week"))[0]
+    assert labels(preview) == ["Create", "Not now"]
+    assert "already been asked" in str(rig.composer.seen[-1][-1].content)
+    assert await spaces_of(uow, alice) == []  # still nothing until Create
+
+
+async def test_the_questions_after_an_accepted_offer_can_be_skipped(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    rig = Rig(
+        uow,
+        suggester=scripted(offer_bread()),
+        composer=scripted(bread_draft(), bread_draft(), bread_draft()),
+        extra=[
+            say("Nice one."),
+            LOAD,
+            call("make_space", request=BREAD),
+            say("When do you want to start, and how often? Or say skip."),
+            call("make_space", request=BREAD, asked=True),
+            say("Here is the preview."),
+        ],
+        turns=0,
+    )
+    offer = (await rig.say(alice, BREAD))[1]
+    await rig.tap(alice, tapped(offer, "Yes"))
+    preview = (await rig.say(alice, "skip"))[0]
+    assert labels(preview) == ["Create", "Not now"]  # made as it is: nothing more is asked
+    assert "Preview only" in " ".join(str(m.content) for m in rig.chat.seen[-1])
+    assert await spaces_of(uow, alice) == []
+
+
+async def test_an_offer_with_enough_in_it_gets_its_preview_without_questions(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    rig = Rig(uow, suggester=scripted(offer_bread()), composer=scripted(full_bread_draft()))
+    offer = (await rig.say(alice, BREAD))[1]
+    preview = await rig.tap(alice, tapped(offer, "Yes"))
+    assert labels(preview) == ["Create", "Not now"] and "Tasks" not in preview.text
+    assert len(rig.chat.seen) == 1  # the turn's own call only: the agent was not asked again
 
 
 async def test_not_now_quiets_that_offer_for_fourteen_days(uow: UowFactory, alice: UserId) -> None:
