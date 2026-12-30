@@ -6,6 +6,8 @@
 #   status   containers, memory, disk, last backup
 #   telegram is Telegram delivering messages to Nexus, and how did the app fare today?
 #   restart  restart the app container
+#   spaces-on   turn Spaces on for the owner's account only (safe to run again)
+#   spaces-off  turn Spaces off for everyone; nothing saved in a space is deleted
 # Its output lands in public GitHub Actions logs, so it never prints app logs,
 # settings or anyone's data: only counts, names and statuses.
 set -euo pipefail
@@ -28,6 +30,14 @@ health() {
   done
   echo "NOT answering at https://$SITE/healthz after 2 minutes"; return 1
 }
+
+# Set one switch in .env, leaving every other line as it is, and restart the app with it.
+switch() {
+  if grep -q "^$1=" .env; then sed -i "s/^$1=.*/$1=$2/" .env; else printf '\n%s=%s\n' "$1" "$2" >> .env; fi
+  docker compose up -d app 2>&1 | grep -E 'Started|Running|Error' || true
+}
+
+sql() { docker compose exec -T db psql -U postgres -d kaya -v ON_ERROR_STOP=1 -qAtc "$1"; }
 
 case "${SSH_ORIGINAL_COMMAND:-}" in
   deploy)
@@ -104,5 +114,18 @@ PY
     echo "error types in the last 24 hours:"
     grep -oE '\b[A-Z][A-Za-z0-9_]*(Error|Exception|Timeout)\b' <<<"$logs" | sort | uniq -c | sort -rn | head -8 || true ;;
   restart) docker compose restart app >/dev/null && health ;;
-  *) echo "unknown action; use deploy, health, status, telegram or restart"; exit 2 ;;
+  spaces-on)
+    owners=$(sql "SELECT count(*) FROM users WHERE role = 'owner'")
+    if [ "$owners" != 1 ]; then echo "expected 1 owner account, found $owners; nothing changed"; exit 1; fi
+    sql "INSERT INTO user_features (user_id, feature, enabled, set_by, set_at)
+         SELECT id, 'spaces', true, 'owner', now() FROM users WHERE role = 'owner'
+         ON CONFLICT (user_id, feature) DO UPDATE SET enabled = true, set_by = 'owner', set_at = now()"
+    switch SPACES_ENABLED true
+    echo "accounts with spaces on: $(sql "SELECT count(*) FROM user_features WHERE feature = 'spaces' AND enabled")"
+    health ;;
+  spaces-off)
+    switch SPACES_ENABLED false
+    echo "spaces are off for everyone"
+    health ;;
+  *) echo "unknown action; use deploy, health, status, telegram, restart, spaces-on or spaces-off"; exit 2 ;;
 esac
