@@ -216,6 +216,35 @@ def _amount(value: Decimal, currency: str | None) -> str:
     return f"{currency} {text}" if currency else text
 
 
+# A space made from fewer facts than this (an item, a date, a budget) opens nearly empty.
+ENOUGH_FACTS = 3
+MAX_NAMED = 8  # items of one kind the preview names
+_NAMED = (
+    (ItemKind.PERSON, "People"),
+    (ItemKind.TASK, "To do"),
+    (ItemKind.COST, "Costs"),
+    (ItemKind.NOTE, "Notes"),
+)
+
+
+def is_bare(draft: SpaceDraft) -> bool:
+    """Whether the draft holds too little to be worth opening: its user is asked for more first."""
+    facts = len(draft.items) + (draft.goal_date is not None) + (draft.budget is not None)
+    return facts < ENOUGH_FACTS
+
+
+def name_contents(draft: SpaceDraft) -> str:
+    """What the space would start with, a line for each kind of item, so the user can see that
+    what they said is in it; "" when there is nothing to name. Titles are the draft's own."""
+    lines = []
+    for kind, heading in _NAMED:
+        titles = [i.title for i in draft.items if i.kind is kind]
+        if titles:
+            more = " and more" if len(titles) > MAX_NAMED else ""
+            lines.append(f"{heading}: " + ", ".join(titles[:MAX_NAMED]) + more)
+    return "\n".join(lines)
+
+
 def summarize_draft(draft: SpaceDraft, *, today: date, currency: str | None = None) -> str:
     """One plain line for a confirm card, such as ``Fitness test · 28 Jan · budget SGD 2,500 ·
     tracks 5k time, push-ups · shows: Race to the target, Push-ups to go``.

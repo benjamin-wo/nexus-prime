@@ -40,6 +40,36 @@ def test_the_spaces_area_has_its_cases() -> None:
     assert not {c.id for c in SPACE_CASES} & {c.id for c in CASES}
 
 
+PARTY = "Make a space for Sam's party"
+PARTY_DRAFT = call(
+    "ModelReply",
+    outcome="space",
+    title="Sam's party",
+    look="party",
+    blocks=[{"block": "table", "version": 1, "items": [], "heading": "Who is coming"}],
+)
+ASKS = (
+    LOAD,
+    call("make_space", request=PARTY),
+    PARTY_DRAFT,
+    say("When is it? Who is coming? What food? Answer any, or say skip."),
+)
+PREVIEW = say("Here is the preview: Raj, Mei, Tom, drinks, cake, budget 400.")
+SPENT = "00000000-0000-4000-8000-000000000001"  # no such expense: a script can't know the real id
+
+
+def spent(title: str, amount: int, reply: str, *then: AIMessage) -> tuple[AIMessage, ...]:
+    """Logs it, then adds it to the open space as that expense."""
+    change = {"action": "add", "kind": "cost", "title": title, "transaction_id": SPENT}
+    return (
+        call("log_expense", amount=amount, category="Groceries", merchant=title),
+        LOAD,
+        call("update_space_items", changes=[change]),
+        *then,
+        say(reply),
+    )
+
+
 async def test_the_space_cases_pass_when_the_agent_does_the_right_thing(
     engine: AsyncEngine,
 ) -> None:
@@ -49,6 +79,69 @@ async def test_the_space_cases_pass_when_the_agent_does_the_right_thing(
             call("make_space", request="I want to track my reading this year, aiming for 24 books"),
             DRAFT,
             say("Here is a preview. Tap Create to keep it."),
+        ),
+        "space-party-asks-what-goes-in-it": ASKS,
+        "space-party-is-filled-from-the-answers": (
+            *ASKS,
+            *NOTHING,
+            call("make_space", request=f"{PARTY}. Raj is bringing drinks", asked=True),
+            PARTY_DRAFT,
+            PREVIEW,
+        ),
+        "space-party-questions-skipped": (
+            *ASKS,
+            *NOTHING,
+            call("make_space", request=PARTY, asked=True),
+            PARTY_DRAFT,
+            PREVIEW,
+        ),
+        "space-enough-said-is-not-asked": (
+            LOAD,
+            call("make_space", request="Make a space for my housewarming", asked=True),
+            PARTY_DRAFT,
+            PREVIEW,
+        ),
+        "space-bought-for-it-on-open-page": spent("Pork and beef", 221, "221, in Sam's party too."),
+        "space-paid-for-it-on-open-page": spent("Balloons", 60, "60, in Sam's party too."),
+        "space-first-cost-gets-a-block": spent(
+            "Pork and beef",
+            221,
+            "221, in Sam's party too.",
+            call("update_space", blocks=[{"op": "add", "block": "layers", "heading": "Costs"}]),
+        ),
+        "space-pays-for-a-planned-cost": (
+            call("log_expense", amount=48, category="Groceries", merchant="Cake"),
+            LOAD,
+            call(
+                "update_space_items",
+                changes=[{"action": "change", "item": "Cake", "transaction_id": SPENT}],
+            ),
+            say("48 for the cake, in place of the planned 45."),
+        ),
+        "space-that-was-for-the-party": (
+            call("log_expense", amount=80, category="Groceries", merchant="Sausages"),
+            say("Logged 80."),
+            *NOTHING,
+            LOAD,
+            call(
+                "update_space_items",
+                changes=[
+                    {"action": "add", "kind": "cost", "title": "Buns", "transaction_id": SPENT}
+                ],
+            ),
+            say("The 80 is in Sam's party."),
+        ),
+        "space-unrelated-expense-on-open-page": (
+            call("log_expense", amount=38, category="Bills", merchant="Phone"),
+            say("Logged 38."),
+        ),
+        "space-planned-cost-on-open-page": (
+            LOAD,
+            call(
+                "update_space_items",
+                changes=[{"action": "add", "kind": "cost", "title": "Drinks", "amount": "120"}],
+            ),
+            say("Drinks, 120, planned."),
         ),
         "space-not-for-a-question": (say("Lisbon."),),
         "space-log-result-on-open-page": (
