@@ -6789,12 +6789,12 @@
     },
     {
       "name": "make_space",
-      "description": "Make a space: a page of the user's own for something they are working on (training for a race, a party, a renovation, learning something), when they ask for one or clearly want somewhere to keep track of a goal. Send the user's own words as they wrote them. It shows a preview card with Create and Not now; nothing is made until they tap Create. If they already have a similar space it says so: offer that one first. If it says this is not a space, or asks one question, answer in plain text.",
+      "description": "Make a space: a page of the user's own for something they are working on (training for a race, a party, a renovation, learning something), when they ask for one or clearly want somewhere to keep track of a goal. Send the user's own words as they wrote them. When they gave little to go on it asks you to ask them a few short questions first. Then it shows a preview card with Create and Not now; nothing is made until they tap Create. If they already have a similar space it says so: offer that one first. If it says this is not a space, or asks one question, answer in plain text.",
       "schema": {
         "type": "function",
         "function": {
           "name": "make_space",
-          "description": "Make a space: a page of the user's own for something they are working on (training for a race, a party, a renovation, learning something), when they ask for one or clearly want somewhere to keep track of a goal. Send the user's own words as they wrote them. It shows a preview card with Create and Not now; nothing is made until they tap Create. If they already have a similar space it says so: offer that one first. If it says this is not a space, or asks one question, answer in plain text.",
+          "description": "Make a space: a page of the user's own for something they are working on (training for a race, a party, a renovation, learning something), when they ask for one or clearly want somewhere to keep track of a goal. Send the user's own words as they wrote them. When they gave little to go on it asks you to ask them a few short questions first. Then it shows a preview card with Create and Not now; nothing is made until they tap Create. If they already have a similar space it says so: offer that one first. If it says this is not a space, or asks one question, answer in plain text.",
           "parameters": {
             "properties": {
               "request": {
@@ -6805,6 +6805,11 @@
               "another": {
                 "default": false,
                 "description": "True only after you told the user about a similar space they already have and they still want a separate new one",
+                "type": "boolean"
+              },
+              "asked": {
+                "default": false,
+                "description": "True only once the user has answered your questions about what goes in it, or said to skip them or to make it empty. request then holds their first words and every answer, all as they wrote them",
                 "type": "boolean"
               }
             },
@@ -6820,12 +6825,12 @@
     },
     {
       "name": "update_space_items",
-      "description": "Change what a space holds: log a result, tick a task, set someone's reply, add a cost or a note, change a target, remove an item. Name the space by id or title, or leave it out for the one open in the app. Clear single changes apply at once, with Undo; removing a measure that has results, or several changes in one call, asks the user first. Only for what the space tracks: an ordinary expense is logged as an expense, and linked to a space's cost only when the user asks.",
+      "description": "Change what a space holds: log a result, tick a task, set someone's reply, add a cost or a note, change a target, remove an item. Name the space by id or title, or leave it out for the one open in the app. Clear single changes apply at once, with Undo; removing a measure that has results, or several changes in one call, asks the user first. Only for what the space tracks. Money already spent on it is logged as an expense first, then added here as a cost with its transaction_id.",
       "schema": {
         "type": "function",
         "function": {
           "name": "update_space_items",
-          "description": "Change what a space holds: log a result, tick a task, set someone's reply, add a cost or a note, change a target, remove an item. Name the space by id or title, or leave it out for the one open in the app. Clear single changes apply at once, with Undo; removing a measure that has results, or several changes in one call, asks the user first. Only for what the space tracks: an ordinary expense is logged as an expense, and linked to a space's cost only when the user asks.",
+          "description": "Change what a space holds: log a result, tick a task, set someone's reply, add a cost or a note, change a target, remove an item. Name the space by id or title, or leave it out for the one open in the app. Clear single changes apply at once, with Undo; removing a measure that has results, or several changes in one call, asks the user first. Only for what the space tracks. Money already spent on it is logged as an expense first, then added here as a cost with its transaction_id.",
           "parameters": {
             "properties": {
               "space": {
@@ -6996,7 +7001,7 @@
                         }
                       ],
                       "default": null,
-                      "description": "cost: link to a ledger transaction (an id from find_transactions) instead of an amount; only when the user asked to count that expense in the space"
+                      "description": "cost: link to a ledger transaction (the id log_expense or find_transactions gave) instead of an amount, for money spent on what the space is about"
                     },
                     "due": {
                       "anyOf": [
