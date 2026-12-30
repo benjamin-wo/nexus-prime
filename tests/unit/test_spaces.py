@@ -39,6 +39,7 @@ from nexus.domain.spaces import (
     parse_item,
     plain_layout,
     space_currency,
+    stated_currency,
     unarchive,
     with_layout,
 )
@@ -608,3 +609,24 @@ def test_a_number_in_seconds_is_a_time(unit: str | None, time: bool) -> None:
     raw = {"kind": "measure", "label": "Plank", "unit": "number", "unit_label": unit}
     measure = parse_item(raw)
     assert isinstance(measure, MeasureData) and measure.is_time is time
+
+
+@pytest.mark.parametrize(
+    ("text", "code"),
+    [
+        ("usd", "USD"),
+        ("S$", "SGD"),
+        ("us$", "USD"),
+        ("€", "EUR"),
+        ("£", "GBP"),
+        ("$", None),
+        (None, None),
+    ],
+)
+def test_a_stated_currency_is_its_code_or_none(text: str | None, code: str | None) -> None:
+    assert stated_currency(text) == code
+
+
+def test_a_sign_that_could_be_two_currencies_is_not_guessed() -> None:
+    with pytest.raises(InvalidInput):
+        stated_currency("¥")

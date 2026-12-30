@@ -452,10 +452,15 @@ def space_currency(space: Space, items: Sequence[Item]) -> str | None:
     return None
 
 
+_SIGNS = {"S$": "SGD", "US$": "USD", "€": "EUR", "£": "GBP"}  # only those that mean one thing
+
+
 def stated_currency(text: str | None) -> str | None:
-    """The currency code someone stated ("EUR", "usd"); None when they gave none or only a bare
-    "$", which is the user's own. Nothing is converted or guessed from a symbol."""
+    """The currency someone stated ("EUR", "usd", "S$"), as its code; None when they gave none or
+    only a bare "$", which is the user's own. Nothing is converted, and a sign that could mean
+    two currencies is not guessed."""
     code = (text or "").strip().upper()
+    code = _SIGNS.get(code, code)
     if code in ("", "$"):
         return None
     if len(code) != 3 or not code.isalpha() or not code.isascii():
