@@ -67,3 +67,14 @@ def _loads(text: Any) -> Any:
         return json.loads(_FENCE.sub("", text.strip()))
     except ValueError:
         return None
+
+
+def unreadable(exc: Exception) -> list[str]:
+    """What was wrong with an answer ``parse_reply`` refused, as sentences for the model."""
+    if isinstance(exc, ValidationError):
+        found = [
+            f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}"
+            for e in exc.errors(include_url=False)
+        ]
+        return ["The answer did not match the format. " + "; ".join(found[:3])]
+    return ["The answer could not be read as the requested format."]

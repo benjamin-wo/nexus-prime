@@ -38,7 +38,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, WithJsonSchema
 
 from nexus.agent.space_trace import RequestFacts
-from nexus.agent.structured import parse_reply, structured
+from nexus.agent.structured import parse_reply, structured, unreadable
 from nexus.domain.blocks import (
     CATALOGUE,
     MAX_HEADING,
@@ -659,16 +659,6 @@ def left_out(draft: SpaceDraft, request: str, today: date) -> list[str]:
     return facts.left_out([*figures, *([draft.budget] if draft.budget else [])], texts)
 
 
-def _unreadable(exc: Exception) -> list[str]:
-    if isinstance(exc, ValidationError):
-        found = [
-            f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}"
-            for e in exc.errors(include_url=False)
-        ]
-        return ["The answer did not match the format. " + "; ".join(found[:3])]
-    return ["The answer could not be read as the requested format."]
-
-
 class SpaceComposer:
     """Asks the model for a draft and checks it. ``model`` is any chat model that takes tools,
     such as ``build_chat_models(settings).primary``."""
@@ -699,7 +689,7 @@ class SpaceComposer:
             try:
                 reply = parse_reply(await self._model.ainvoke(messages), ModelReply)
             except (ValueError, ValidationError) as exc:
-                problems = _unreadable(exc)
+                problems = unreadable(exc)
                 log.warning("space composer: unreadable answer on try %d", attempt + 1)
             if reply is not None:
                 done, problems, layout_ok, bad = self._review(reply, facts, text)

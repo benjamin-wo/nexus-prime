@@ -376,12 +376,20 @@ test.describe("states", () => {
     page.on("console", async (msg) => {
       if (msg.type() === "warning" && msg.text().startsWith("space block overflow")) warnings.push(await Promise.all(msg.args().map((a) => a.jsonValue())));
     });
+    // Make the push-ups block too wide for its container, from the start: a page that has already measured its blocks
+    // does not measure them again for a style alone.
+    await page.addInitScript(() => {
+      document.addEventListener("DOMContentLoaded", () => {
+        const wide = document.createElement("style");
+        wide.textContent = ".space-block-body .fill { min-width: 900px !important; }";
+        document.head.append(wide);
+      });
+    });
     await page.goto(TRAIN);
     await expect(page.getByRole("region", { name: "Push-ups" })).toBeVisible();
-    // Make the push-ups block too wide for its container.
-    await page.addStyleTag({ content: ".space-block-body .fill { min-width: 900px !important; }" });
     await expect(page.getByRole("region", { name: "Push-ups" }).locator(".blk-list")).toBeVisible({ timeout: 10_000 });
     await expect(page.getByRole("region", { name: "Push-ups" })).toContainText("Push-ups");
+    await expect.poll(() => warnings.length).toBeGreaterThan(0); // its words are read from the browser a moment later
     expect(warnings).toHaveLength(1);
     expect(JSON.stringify(warnings)).toContain('"block":"fill"');
     expect(JSON.stringify(warnings)).not.toContain("Push-ups");

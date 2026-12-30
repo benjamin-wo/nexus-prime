@@ -628,6 +628,8 @@ Between the runs: `trend` stopped needing a first result (it could never be pick
 
 Run 3 is after counts gained `adds_up` (a running total, or the best single result); all 21 runs of cases that need it read it right.
 
+30 December 2026 (69 cases), after a note got its own `text` field, a time with no distance is always kept in seconds, and the prompt asks for `adds_up` every time: two full rounds met every gate (layout 100% and 98%, acceptable 100% and 98%, falls back 100% and 94%, traps 100%, invented 0), and `adds_up` was read right in 14 of 14. A third round stopped at 68 of 69 cases on a reply that never came, so it has no report. `fitness-test` is new: a run time with no distance, and a second choice that belongs in a note.
+
 Still weak, and not a gate: a stated fact is sometimes left out of the draft (6 of 182 runs in run 3), most often the amount in `club-dues`. Sending the draft back once with the missing figures named was tried and dropped: 177 of 182 against 176, for 14 more calls. The preview names what was left out instead (`left_out`).
 
 ## Space suggestions: does Prime suggest the right thing? (plan Phase 4, ADR 0009)
