@@ -46,10 +46,10 @@ from nexus.domain.spaces import (
     with_layout,
 )
 
-CANT_UNDO = (
-    "That can't be undone now: {what} changed since. Change it back by hand if you want it back."
-)
-NO_LONGER_FITS = "That can't be undone now: what it would put back no longer fits the space."
+CANT_UNDO_START = "That can't be undone now:"
+CANT_UNDO = f"{CANT_UNDO_START} {{what}} changed since. Change it back by hand if you want it back."
+NO_LONGER_FITS = f"{CANT_UNDO_START} what it would put back no longer fits the space."
+NOTHING_UNDONE = "Nothing was undone."  # said after a group that could not be undone
 FIELD_WORD = {
     "title": "title",
     "look": "look",

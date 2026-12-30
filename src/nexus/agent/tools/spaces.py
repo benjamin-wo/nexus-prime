@@ -501,11 +501,8 @@ async def _create(
 async def _undo(uow: UowFactory, actor: UserId, key: str, now: datetime) -> tuple[str, Buttons]:
     group = common.SHELF.tokens(actor, key)
     tokens = list(reversed(group.tokens)) if group else [key]
-    gone = False
-    for token in tokens:
-        view = await space_cases.undo(uow(), actor, token, now=now)
-        gone = gone or view is None
-    return ("Took the space away." if gone else "Undone."), []
+    view = await space_cases.undo_group(uow(), actor, tokens, now=now)
+    return ("Took the space away." if view is None else "Undone."), []
 
 
 # --- the catalogue --------------------------------------------------------------------------------

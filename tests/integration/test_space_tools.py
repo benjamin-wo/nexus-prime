@@ -1276,3 +1276,83 @@ async def test_a_list_too_long_for_a_space_says_what_was_left_out(
         said=request,
     )
     assert "People (40)" in text and all(n in text for n in names[40:43])
+
+
+# --- Undo of several changes made in one go ------------------------------------------------------
+
+
+def three_tasks(mine: Seeded) -> dict[str, Any]:
+    changes = [{"action": "add", "kind": "task", "title": t} for t in ("One", "Two", "Three")]
+    return {"space": str(mine.id), "changes": changes}
+
+
+async def tasks_of(uow: UowFactory, alice: UserId, mine: Seeded) -> list[str]:
+    held = await items_of(uow, alice, mine.id)
+    return [i.data.title for i in held if isinstance(i.data, TaskData)]
+
+
+async def test_undoing_several_changes_takes_them_all_away_in_one_go(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    _, error, buttons = await run(uow, alice, "update_space_items", three_tasks(mine))
+    assert error is None and await tasks_of(uow, alice, mine) == [
+        "Book the venue",
+        "One",
+        "Two",
+        "Three",
+    ]
+    said, text, _ = await space_press(uow, alice, undo_of(buttons), NOW, ORIGIN)
+    assert (said, text) == ("Undo", "Undone.")
+    assert await tasks_of(uow, alice, mine) == ["Book the venue"]
+    _, again, _ = await space_press(uow, alice, undo_of(buttons), NOW, ORIGIN)
+    assert "already used" in again  # and it says so, in a sentence
+
+
+async def test_undoing_several_changes_when_one_changed_since_undoes_none_of_them(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    _, _, buttons = await run(uow, alice, "update_space_items", three_tasks(mine))
+    held = await items_of(uow, alice, mine.id)
+    first = next(i for i in held if isinstance(i.data, TaskData) and i.data.title == "One")
+    edit = {
+        "space": str(mine.id),
+        "changes": [{"action": "change", "item": str(first.id)[:8], "title": "Uno"}],
+    }
+    await run(uow, alice, "update_space_items", edit)
+    _, text, _ = await space_press(uow, alice, undo_of(buttons), NOW, ORIGIN)
+    assert await tasks_of(uow, alice, mine) == ["Book the venue", "Uno", "Two", "Three"]
+    assert text.startswith("That can't be undone now: the task changed since.")
+    assert "Nothing was undone" in text
+    # Put the edit back by hand, and the same button works: nothing was used up.
+    back = {
+        "space": str(mine.id),
+        "changes": [{"action": "change", "item": str(first.id)[:8], "title": "One"}],
+    }
+    await run(uow, alice, "update_space_items", back)
+    _, text, _ = await space_press(uow, alice, undo_of(buttons), NOW, ORIGIN)
+    assert text == "Undone." and await tasks_of(uow, alice, mine) == ["Book the venue"]
+
+
+async def test_undoing_several_adds_that_each_added_a_block_restores_the_page(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    table = {"block": "table", "version": 1, "items": [], "heading": "Guests"}
+    space = await party_without_costs(uow, alice, [table])
+    changes = [
+        {"action": "add", "kind": "cost", "title": "Drinks", "amount": "120"},
+        {"action": "add", "kind": "cost", "title": "Cake", "amount": "40"},
+        {"action": "add", "kind": "task", "title": "Send the invites"},
+    ]
+    args = {"space": str(space.id), "changes": changes}
+    _, error, buttons = await run(uow, alice, "update_space_items", args)
+    view = await space_cases.get_space(uow(), alice, space.id, now=NOW)
+    assert error is None and [b["block"] for b in view.blocks] == ["table", "layers", "list"]
+    _, text, _ = await space_press(uow, alice, undo_of(buttons), NOW, ORIGIN)
+    view = await space_cases.get_space(uow(), alice, space.id, now=NOW)
+    assert text == "Undone." and [b["block"] for b in view.blocks] == ["table"]
+    assert len(view.items) == 3
