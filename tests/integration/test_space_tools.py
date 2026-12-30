@@ -20,12 +20,14 @@ from nexus.agent.graph import ABOUT_THE_USER, AgentDeps, AgentGraph
 from nexus.agent.service import AgentService, Button, Reply
 from nexus.agent.skills import SkillLibrary
 from nexus.agent.tools import ToolContext, build_tools, run_tool, safe_for_images, space_press
+from nexus.agent.tools.spaces import OWN_WINDOW, _own_words
 from nexus.application import gym as gym_cases
 from nexus.application import page_context
 from nexus.application import spaces as space_cases
 from nexus.application.features import SPACES, set_feature
 from nexus.application.users import get_user
 from nexus.domain.blocks import Look, validate_layout
+from nexus.domain.errors import InvalidInput
 from nexus.domain.ledger import UserId
 from nexus.domain.spaces import (
     CostData,
@@ -117,7 +119,15 @@ async def run(
     composer: ScriptedModel | None = None,
     said: str = "",
 ) -> tuple[str, str | None, list[list[tuple[str, str]]]]:
-    ctx = ToolContext(await get_user(uow(), user), uow, NOW, origin=ORIGIN, page=page, message=said)
+    ctx = ToolContext(
+        await get_user(uow(), user),
+        uow,
+        NOW,
+        origin=ORIGIN,
+        page=page,
+        message=said,
+        said=(said,) if said else (),
+    )
     result = await run_tool(tool(uow, name, composer), ctx, args or {})
     return result.text, result.error, result.buttons or []
 
@@ -1121,3 +1131,61 @@ async def test_a_press_from_someone_without_the_feature_does_nothing(
         uow, alice, "space:new:nope", NOW, ORIGIN
     )  # a key that was never held
     assert "expired" in again[1]
+
+
+# --- the user's own words, over the whole conversation about what goes in -----------------------
+
+FIRST_WORDS = "Party on 14 Feb, budget 500"
+ONE_BY_ONE = ["8pm", "Sam and Mei", "pizza"]
+ALL_OF_IT = f"{FIRST_WORDS}. {' '.join(ONE_BY_ONE)}"
+
+
+async def answer_one_by_one(uow: UowFactory, alice: UserId, request: str) -> tuple[str, Reply]:
+    """The user states a space, then answers Prime's questions in separate messages; Prime
+    then sends make_space ``request``. Returns what the tool said and the last reply."""
+    await on(uow, alice)
+    party = composed(
+        title="Party",
+        items=[
+            {"id": "p1", "kind": "person", "title": "Sam"},
+            {"id": "p2", "kind": "person", "title": "Mei"},
+        ],
+        blocks=[{"block": "table", "version": 1, "items": [], "heading": "Guests"}],
+    )
+    model = scripted(
+        say("Who is coming, what time, what food?"),
+        say("Anything else?"),
+        say("And the food?"),
+        LOAD,
+        call("make_space", request=request, asked=True),
+        say("Here is the preview."),
+    )
+    service = agent(uow, model, scripted(party))
+    texts = [FIRST_WORDS, *ONE_BY_ONE]
+    for n, text in enumerate(texts, start=1):
+        replies = await service.handle_text(alice, text, f"m{n}")
+    return str(model.seen[-1][-1].content), only(replies)  # the tool's answer, as Prime read it
+
+
+async def test_answers_sent_one_message_at_a_time_still_make_the_space(
+    uow: UowFactory, alice: UserId
+) -> None:
+    seen, reply = await answer_one_by_one(uow, alice, ALL_OF_IT)
+    assert "request must be" not in seen and "Preview only" in seen
+    assert [b.label for row in reply.buttons for b in row] == ["Create", "Not now"]
+
+
+async def test_a_figure_the_user_never_typed_is_still_refused_after_many_messages(
+    uow: UowFactory, alice: UserId
+) -> None:
+    seen, reply = await answer_one_by_one(uow, alice, ALL_OF_IT + ", 900 for the hall")
+    assert "request must be the user's own words" in seen and "Preview only" not in seen
+    assert not reply.buttons
+
+
+def test_only_the_latest_own_messages_can_vouch_for_a_figure() -> None:
+    chat = ["Party on 14 Feb", *(f"message {n}" for n in range(OWN_WINDOW - 1))]
+    _own_words("Party on 14 Feb", chat)  # the 10th message back still counts
+    with pytest.raises(InvalidInput, match="own words"):
+        _own_words("Party on 14 Feb", [*chat, "chat"])  # the 11th back does not
+    _own_words("A party, no figures", [])  # no figure: nothing to check

@@ -66,6 +66,10 @@ class ToolContext:
     # What the user said lately (their last few messages), for a tool that must not act on
     # an urgent health sign (chest pain, fainting). Empty outside a chat turn.
     message: str = ""
+    # Everything the user themselves typed or said in this chat, oldest first (never text read
+    # from an image, a PDF or a forwarded voice note), for a tool that checks a request is their
+    # own words and picks how far back to look. Empty outside a chat turn.
+    said: tuple[str, ...] = ()
     # The page the web app had open when the user sent this message, checked as them (see
     # ``application.page_context``); None from Telegram, an older web app or a page that
     # isn't theirs. Not something they said: never read as their words.

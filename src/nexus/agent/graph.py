@@ -193,8 +193,7 @@ NEUTRAL_STYLE_EMOJI = "Emoji only as the voice block allows, and none in questio
 _ID = re.compile(r"\s*\[id [0-9a-f-]{36}\]")
 
 WROTE = "nexus_wrote"
-# On a tool result (and the reply made from it) whose write has its own Undo button: the
-# shared Undo, which reverses money and trips, is not added for it.
+# On a tool result (and its reply) whose write has its own Undo: the shared Undo is not added.
 OWN_UNDO = "nexus_own_undo"
 KERNEL = "nexus_kernel"
 RECEIPT = "nexus_receipt"
@@ -478,6 +477,7 @@ class AgentGraph:
             zones=self.deps.zones,
             origin=self.deps.origin,
             message=_recent_said(state["messages"]) if state else "",
+            said=tuple(own_words(state["messages"])) if state else (),
             page=open_page.of(state["messages"]) if state else None,
         )
 

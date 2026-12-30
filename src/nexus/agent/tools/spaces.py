@@ -14,6 +14,7 @@ user's data and is quoted (``space_text``). A button press is ``press``.
 """
 
 import re
+from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
@@ -93,9 +94,18 @@ ASK_FIRST = (
 EXPIRED = "That preview has expired, so nothing was made. Ask me again and I'll make a new one."
 
 
-def _own_words(request: str, said: str) -> None:
+# How many of the user's own latest messages a request is checked against. Answers to the starter
+# questions come one message each ("14 Feb, budget 500", "8pm", "Sam and Mei", "pizza"), which
+# puts the first figures further back than the three messages the health checks look at. ASK_FIRST
+# asks two to four things, so ten covers the first words, the answers and some chat between; a
+# figure typed long ago cannot vouch for one the model has made up.
+OWN_WINDOW = 10
+
+
+def _own_words(request: str, typed: Sequence[str]) -> None:
     """The request must be the user's own words: a figure that is not in what they said lately
     is the model's, and is refused. (No chat turn, nothing said: nothing to check.)"""
+    said = "\n".join(t for t in typed[-OWN_WINDOW:] if t)
     if said and any(f.rstrip(".,:") not in said for f in _FIGURES.findall(request)):
         raise InvalidInput(
             "request must be the user's own words: a figure in it is not in what they said. "
@@ -148,7 +158,7 @@ class SpaceTools:
         request = a.request.strip()
         if not request:
             raise InvalidInput("what does the user want to make a space for?")
-        _own_words(request, ctx.message)
+        _own_words(request, ctx.said)
         today, currency = ctx.today(), ctx.user.home_currency
         found = (
             await self.composer.compose(request, today=today, currency=currency, asked=a.asked)
