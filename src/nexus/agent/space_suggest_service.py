@@ -40,7 +40,7 @@ from nexus.agent import forwarded
 from nexus.agent.graph import REF
 from nexus.agent.service import AgentService, Button, Reply, in_voice
 from nexus.agent.space_composer import NotASpace, Question, SpaceComposer, left_out
-from nexus.agent.space_draft import DraftRefused, draft_to_space, summarize_draft
+from nexus.agent.space_draft import DraftRefused, draft_to_space, is_bare, summarize_draft
 from nexus.agent.space_suggestions import (
     SHOW_SUGGESTIONS,
     Asking,
@@ -423,6 +423,8 @@ class Suggesting:
         card = summarize_draft(found, today=today, currency=user.home_currency)
         if missing := left_out(found, held.request, today):
             card += f"\nNot in it: {', '.join(missing)}. Tell me if it should be."
+        if is_bare(found):
+            card += "\nIt starts nearly empty: once it is made, open it and tell me what to add."
         rows = [[Button("Create", f"space:new:{key}"), Button("Not now", f"space:no:{key}")]]
         return Reply(f"{card}\nNothing is made until you tap Create.", rows)
 

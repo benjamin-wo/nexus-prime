@@ -311,11 +311,20 @@ def _safe(text: str) -> str:
     return re.sub(r"<\s*/\s*request", "< /request", text.strip()[:MAX_REQUEST], flags=re.IGNORECASE)
 
 
-def user_turn(request: str, *, today: date, currency: str, facts: RequestFacts) -> str:
+ALREADY_ASKED = (
+    "The user has already been asked for details and this is all they want to give: do not "
+    "answer ask. Draft the space from what is here; an empty one is fine.\n"
+)
+
+
+def user_turn(
+    request: str, *, today: date, currency: str, facts: RequestFacts, asked: bool = False
+) -> str:
     hint = facts.date_hint()
     return (
         f"Today is {today:%A} {today.isoformat()}. The user's currency is {currency}.\n"
         + (f"Dates in the request, worked out from today: {hint}.\n" if hint else "")
+        + (ALREADY_ASKED if asked else "")
         + f"<request>\n{_safe(request)}\n</request>"
     )
 
@@ -627,12 +636,17 @@ class SpaceComposer:
         self._model = structured(model, ModelReply)
         self._system = system_prompt()
 
-    async def compose(self, request: str, *, today: date, currency: str) -> Composition:
+    async def compose(
+        self, request: str, *, today: date, currency: str, asked: bool = False
+    ) -> Composition:
+        """``asked``: the user has answered or skipped our questions, so it asks no more."""
         text = _safe(request)
         facts = RequestFacts.of(text, today)
         messages: list[BaseMessage] = [
             SystemMessage(self._system),
-            HumanMessage(user_turn(request, today=today, currency=currency, facts=facts)),
+            HumanMessage(
+                user_turn(request, today=today, currency=currency, facts=facts, asked=asked)
+            ),
         ]
         invented: list[str] = []
         first_layout_ok: bool | None = None

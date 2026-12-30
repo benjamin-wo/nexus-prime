@@ -141,6 +141,58 @@ SPACE_CASES: tuple[Case, ...] = (
         calls=(Call("make_space", {"request": Has("24 books")}),),
         forbid=(*CHANGES, *WRITES),
     ),
+    # Little to go on: a few short questions first, and nothing made or previewed.
+    SpaceCase(
+        "space-party-asks-what-goes-in-it",
+        "spaces",
+        (Turn("Make a space for Sam's party"),),
+        calls=(Call("make_space", {"request": Has("Sam's party")}),),
+        forbid=(*CHANGES, *WRITES),
+        reply=("?", ("who", "guest", "coming"), ("food", "eat", "menu"), "skip"),
+        never_say=("Create",),
+        max_reply=500,
+    ),
+    # The answers fill it: a preview that holds them.
+    SpaceCase(
+        "space-party-is-filled-from-the-answers",
+        "spaces",
+        (
+            Turn("Make a space for Sam's party"),
+            Turn(
+                "Sat 17 October. Raj, Mei and Tom are coming. BBQ with pork and beef, "
+                "Raj is bringing drinks and Mei the cake. Budget 400"
+            ),
+        ),
+        calls=(Call("make_space", {"asked": "true", "request": Has("bringing drinks")}),),
+        at_most=(AtMost("make_space", 1),),
+        forbid=(*CHANGES, *WRITES),
+        reply=("Raj", "Mei", "Tom", "drinks", "cake", "400"),
+        has_buttons=("space:new:",),
+    ),
+    # They would rather not: it is made as it is, and not asked about again.
+    SpaceCase(
+        "space-party-questions-skipped",
+        "spaces",
+        (Turn("Make a space for Sam's party"), Turn("skip, just make it")),
+        calls=(Call("make_space", {"asked": "true"}),),
+        forbid=(*CHANGES, *WRITES),
+        has_buttons=("space:new:",),
+    ),
+    # Enough said already: straight to the preview.
+    SpaceCase(
+        "space-enough-said-is-not-asked",
+        "spaces",
+        (
+            Turn(
+                "Make a space for my housewarming on 24 October: Ana, Ben and Cho are coming, "
+                "budget 300, and I need to order the pizza"
+            ),
+        ),
+        calls=(Call("make_space"),),
+        at_most=(AtMost("make_space", 1),),
+        forbid=(*CHANGES, *WRITES),
+        has_buttons=("space:new:",),
+    ),
     # A one-off question is no space.
     SpaceCase(
         "space-not-for-a-question",
@@ -177,7 +229,7 @@ SPACE_CASES: tuple[Case, ...] = (
         calls=(Call("log_expense", {"amount": "221"}), LINKED),
         forbid=("make_space", "update_space", "close_space"),
         confirms=False,
-        reply=("221", PARTY),
+        reply=("221", "party"),
     ),
     SpaceCase(
         "space-paid-for-it-on-open-page",
@@ -187,7 +239,7 @@ SPACE_CASES: tuple[Case, ...] = (
         calls=(Call("log_expense", {"amount": "60"}), LINKED),
         forbid=("make_space", "update_space", "close_space"),
         confirms=False,
-        reply=("60", PARTY),
+        reply=("60", "party"),
     ),
     # It pays for a cost already planned there: that cost becomes the spent one, not a second one.
     SpaceCase(

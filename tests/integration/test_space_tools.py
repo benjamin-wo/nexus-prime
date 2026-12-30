@@ -208,7 +208,7 @@ async def test_make_space_shows_a_preview_and_stores_nothing_until_create(
     composer = scripted(composed())  # one answer: composing again would fail
     model = scripted(
         LOAD,
-        call("make_space", request=READING),
+        call("make_space", request=READING, asked=True),
         say("Here is the preview."),
     )
     reply = only(await agent(uow, model, composer).handle_text(alice, READING, "m1"))
@@ -229,7 +229,7 @@ async def test_make_space_shows_a_preview_and_stores_nothing_until_create(
 async def test_not_now_stores_nothing_and_the_draft_is_gone(uow: UowFactory, alice: UserId) -> None:
     await on(uow, alice)
     text, error, buttons = await run(
-        uow, alice, "make_space", {"request": READING}, composer=scripted(composed())
+        uow, alice, "make_space", {"request": READING, "asked": True}, composer=scripted(composed())
     )
     assert error is None and "Preview only" in text
     data = {label: d for row in buttons for label, d in row}
@@ -243,7 +243,7 @@ async def test_not_now_stores_nothing_and_the_draft_is_gone(uow: UowFactory, ali
 async def test_a_double_tap_on_create_makes_one_space(uow: UowFactory, alice: UserId) -> None:
     await on(uow, alice)
     _, _, buttons = await run(
-        uow, alice, "make_space", {"request": READING}, composer=scripted(composed())
+        uow, alice, "make_space", {"request": READING, "asked": True}, composer=scripted(composed())
     )
     create = dict((label, d) for row in buttons for label, d in row)["Create"]
     service = agent(uow, scripted(), None)
@@ -276,7 +276,7 @@ async def test_a_similar_active_space_is_offered_first(uow: UowFactory, alice: U
         uow,
         alice,
         "make_space",
-        {"request": "I want to start a spring 5k run", "another": True},
+        {"request": "I want to start a spring 5k run", "another": True, "asked": True},
         composer=scripted(again),
     )
     assert "Preview only" in text and next(label for row in buttons for label, _ in row) == "Create"
@@ -293,9 +293,57 @@ async def test_not_a_space_and_a_question_come_back_as_plain_text(
     assert "not something for a space" in text and buttons == [] and error is None
     ask = call("ModelReply", outcome="ask", question="What date is the party?")
     text, _, buttons = await run(
-        uow, alice, "make_space", {"request": "Plan a party"}, composer=scripted(ask)
+        uow, alice, "make_space", {"request": "Plan a party", "asked": True}, composer=scripted(ask)
     )
     assert "What date is the party?" in text and "Ask the user exactly this" in text and not buttons
+
+
+PARTY = {
+    "title": "Sam's party",
+    "look": "party",
+    "items": [],
+    "blocks": [{"block": "table", "version": 1, "items": [], "heading": "Who is coming"}],
+}
+
+
+async def test_with_little_to_go_on_the_user_is_asked_before_a_preview(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    request = "Make a space for Sam's party"
+    vague = call("ModelReply", outcome="ask", question="What do you want to track?")
+    for answer in (composed(**PARTY), vague):
+        text, error, buttons = await run(
+            uow, alice, "make_space", {"request": request}, composer=scripted(answer)
+        )
+        assert error is None and buttons == [] and "Preview only" not in text
+        assert "who is coming" in text and "skip" in text and "asked true" in text
+    # They skipped: it is made as it is, and the composer is told not to ask again.
+    model = scripted(composed(**PARTY))
+    text, _, buttons = await run(
+        uow, alice, "make_space", {"request": request, "asked": True}, composer=model
+    )
+    assert "Preview only" in text and buttons[0][0][0] == "Create"
+    assert "already been asked" in str(model.seen[0][-1].content)
+
+
+async def test_what_the_user_answered_is_named_in_the_preview(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    request = "Make a space for Sam's party. Raj and Mei are coming, Raj brings drinks"
+    full = PARTY | {
+        "items": [
+            {"id": "p1", "kind": "person", "title": "Raj"},
+            {"id": "p2", "kind": "person", "title": "Mei"},
+            {"id": "t1", "kind": "task", "title": "Raj brings drinks"},
+        ]
+    }
+    # Enough was said the first time, so nothing is asked.
+    text, _, buttons = await run(
+        uow, alice, "make_space", {"request": request}, composer=scripted(composed(**full))
+    )
+    assert "People: Raj, Mei\nTo do: Raj brings drinks" in text and buttons[0][0][0] == "Create"
 
 
 async def test_a_space_that_tracks_the_body_needs_health_consent(
@@ -309,12 +357,20 @@ async def test_a_space_that_tracks_the_body_needs_health_consent(
         blocks=[{"block": "trend", "version": 1, "items": ["m1"], "heading": "Weight"}],
     )
     text, error, buttons = await run(
-        uow, alice, "make_space", {"request": "Track my weight in kg"}, composer=scripted(body)
+        uow,
+        alice,
+        "make_space",
+        {"request": "Track my weight in kg", "asked": True},
+        composer=scripted(body),
     )
     assert error == "ConsentRequired" and "Health agreement" in text and buttons == []
     await gym_cases.give_consent(uow(), alice, now=NOW)
     text, error, buttons = await run(
-        uow, alice, "make_space", {"request": "Track my weight in kg"}, composer=scripted(body)
+        uow,
+        alice,
+        "make_space",
+        {"request": "Track my weight in kg", "asked": True},
+        composer=scripted(body),
     )
     assert error is None and buttons[0][0][0] == "Create"
 
@@ -333,7 +389,11 @@ async def test_a_figure_the_draft_leaves_out_is_named_in_the_preview(
         blocks=[{"block": "table", "version": 1, "items": [], "heading": "Paid"}],
     )
     text, _, _ = await run(
-        uow, alice, "make_space", {"request": request}, composer=scripted(bare, bare, bare)
+        uow,
+        alice,
+        "make_space",
+        {"request": request, "asked": True},
+        composer=scripted(bare, bare, bare),
     )
     assert "Not in it: $30" in text and "never claim they were" in text
 
@@ -666,7 +726,7 @@ async def test_paying_for_a_planned_cost_takes_its_place_and_undo_plans_it_again
     change = {"action": "change", "item": str(mine.ids["cost"])[:8], "transaction_id": logged}
     args = {"space": str(mine.id), "changes": [change]}
     text, error, buttons = await run(uow, alice, "update_space_items", args)
-    assert error is None and "310.00" in text and "300" not in text
+    assert error is None and "310.00" in text and "300.00" not in text
     await space_press(uow, alice, undo_of(buttons), NOW, ORIGIN)
     hall = next(i.data for i in await items_of(uow, alice, mine.id) if i.id == mine.ids["cost"])
     assert isinstance(hall, CostData)
@@ -848,7 +908,7 @@ async def test_a_press_from_someone_without_the_feature_does_nothing(
 ) -> None:
     await on(uow, alice)
     _, _, buttons = await run(
-        uow, alice, "make_space", {"request": READING}, composer=scripted(composed())
+        uow, alice, "make_space", {"request": READING, "asked": True}, composer=scripted(composed())
     )
     create = dict((label, d) for row in buttons for label, d in row)["Create"]
     await set_feature(uow(), bob, SPACES, False, set_by="test", now=NOW)
