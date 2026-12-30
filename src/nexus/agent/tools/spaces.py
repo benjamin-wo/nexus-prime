@@ -483,8 +483,8 @@ def specs(model: BaseChatModel | None) -> tuple[ToolSpec, ...]:
             "cost or a note, change a target, remove an item. Name the space by id or title, or "
             "leave it out for the one open in the app. Clear single changes apply at once, with "
             "Undo; removing a measure that has results, or several changes in one call, asks the "
-            "user first. Only for what the space tracks: an ordinary expense is logged as an "
-            "expense, and linked to a space's cost only when the user asks.",
+            "user first. Only for what the space tracks. Money already spent on it is "
+            "logged as an expense first, then added here as a cost with its transaction_id.",
             space_items.ItemsArgs,
             tools.items,
             confirm=tools.items_card,

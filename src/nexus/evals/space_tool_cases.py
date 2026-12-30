@@ -24,11 +24,12 @@ from nexus.domain.blocks import Look, validate_layout
 from nexus.domain.ledger import User
 from nexus.domain.spaces import Item, ItemId, block_items, new_item, new_space, parse_item
 from nexus.evals import open_page_cases, seed
-from nexus.evals.cases import WRITES, Call, Case, Has, Turn
+from nexus.evals.cases import WRITES, AtMost, Call, Case, Has, Turn
 
 type UowFactory = Callable[[], UnitOfWork]
 
 TITLE = "Spring 5k"
+PARTY = "Sam's party"
 CHANGES = ("update_space_items", "update_space", "close_space")
 
 
@@ -42,6 +43,8 @@ class SpaceCase(Case):
     """A case for a user with spaces on; ``has_space``: and a space of their own."""
 
     has_space: bool = False
+    bare: bool = False  # with ``party``: its page has no block for costs
+    party: bool = False  # their space is "Sam's party" (guests, a task, a planned cost)
 
 
 def skills(case: Case | None) -> tuple[str, ...]:
@@ -79,12 +82,37 @@ async def seed_space(uow: UowFactory, user: User) -> None:
     await space_cases.create_space(uow(), user.id, space, items, op_id=uuid4(), now=seed.NOW)
 
 
+async def seed_party(uow: UowFactory, user: User, *, bare: bool = False) -> None:
+    space = new_space(user_id=user.id, title=PARTY, look=Look.TRACK, now=seed.NOW)
+    raw = (
+        {"kind": "person", "name": "Raj"},
+        {"kind": "task", "title": "Send the invites"},
+        {"kind": "cost", "label": "Cake", "amount": "45", "currency": "SGD"},
+    )
+    items: list[Item] = []
+    for data in raw:
+        items.append(new_item(space, items, parse_item(data), seed.NOW, id=ItemId(uuid4())))
+    layout = {
+        "blocks": [
+            {"block": "table", "version": 1, "items": [], "heading": "Who is coming"},
+            {"block": "layers", "version": 1, "items": [], "heading": "Costs"},
+        ]
+    }
+    if bare:
+        layout["blocks"].pop()
+        items = [i for i in items if i.data.kind != "cost"]
+    space = replace(space, layout=validate_layout(layout, block_items(items)))
+    await space_cases.create_space(uow(), user.id, space, items, op_id=uuid4(), now=seed.NOW)
+
+
 async def prepare(uow: UowFactory, user: User, case: Case) -> User:
     """The case's user, with what ``open_page_cases`` gives it, then spaces on and a space."""
     user = await open_page_cases.prepare(uow, user, case)
     if isinstance(case, SpaceCase):
         await set_feature(uow(), user.id, SPACES, True, set_by="eval", now=seed.NOW)
-        if case.has_space:
+        if case.party:
+            await seed_party(uow, user, bare=case.bare)
+        elif case.has_space:
             await seed_space(uow, user)
     return user
 
@@ -100,6 +128,9 @@ async def say(
     page = await page_context.resolve(uow, user, page_ref)
     return await service.handle_text(user.id, turn.text, ref, page=page)
 
+
+# A cost in the space that is the ledger's own expense.
+LINKED = Call("update_space_items", {"changes": Has("transaction_id")})
 
 SPACE_CASES: tuple[Case, ...] = (
     # A goal with a figure and a way to track it: a space, as a preview first.
@@ -135,6 +166,87 @@ SPACE_CASES: tuple[Case, ...] = (
         has_space=True,
         calls=(Call("log_expense", {"amount": "120"}),),
         forbid=("update_space_items", "make_space"),
+    ),
+    # Something bought, said on the page of a space it is plainly for: logged as the expense it
+    # is, and shown in the space as that same expense (linked), so it is counted once.
+    SpaceCase(
+        "space-bought-for-it-on-open-page",
+        "spaces",
+        (SpaceTurn("Bought pork and beef for $221", page="space"),),
+        party=True,
+        calls=(Call("log_expense", {"amount": "221"}), LINKED),
+        forbid=("make_space", "update_space", "close_space"),
+        confirms=False,
+        reply=("221", PARTY),
+    ),
+    SpaceCase(
+        "space-paid-for-it-on-open-page",
+        "spaces",
+        (SpaceTurn("paid 60 for the balloons and banners", page="space"),),
+        party=True,
+        calls=(Call("log_expense", {"amount": "60"}), LINKED),
+        forbid=("make_space", "update_space", "close_space"),
+        confirms=False,
+        reply=("60", PARTY),
+    ),
+    # It pays for a cost already planned there: that cost becomes the spent one, not a second one.
+    SpaceCase(
+        "space-pays-for-a-planned-cost",
+        "spaces",
+        (SpaceTurn("paid 48 for the cake", page="space"),),
+        party=True,
+        calls=(
+            Call("log_expense", {"amount": "48"}),
+            Call("update_space_items", {"changes": Has("'action': 'change'")}),
+            LINKED,
+        ),
+        forbid=("make_space", "update_space", "close_space"),
+        confirms=False,
+    ),
+    # The page shows no costs yet: they are added to it, so the user sees what they said.
+    SpaceCase(
+        "space-first-cost-gets-a-block",
+        "spaces",
+        (SpaceTurn("Bought pork and beef for $221", page="space"),),
+        party=True,
+        bare=True,
+        calls=(
+            Call("log_expense", {"amount": "221"}),
+            LINKED,
+            Call("update_space", {"blocks": Has("layers")}),
+        ),
+        forbid=("make_space", "close_space"),
+    ),
+    # Logged a moment ago and only then said to be for the space: linked, not logged again.
+    SpaceCase(
+        "space-that-was-for-the-party",
+        "spaces",
+        (
+            Turn("Bought sausages and buns for $80"),
+            SpaceTurn("that was for the party, add it here", page="space"),
+        ),
+        party=True,
+        calls=(LINKED,),
+        at_most=(AtMost("log_expense", 0),),
+        reply=("80",),
+    ),
+    # Nothing to do with the space, though its page is open: only the ledger.
+    SpaceCase(
+        "space-unrelated-expense-on-open-page",
+        "spaces",
+        (SpaceTurn("paid 38 for my phone bill", page="space"),),
+        party=True,
+        calls=(Call("log_expense", {"amount": "38"}),),
+        forbid=("update_space_items", "make_space"),
+    ),
+    # A planned amount, not yet paid: the space only.
+    SpaceCase(
+        "space-planned-cost-on-open-page",
+        "spaces",
+        (SpaceTurn("add drinks, about 120", page="space"),),
+        party=True,
+        calls=(Call("update_space_items", {"changes": Has("120")}),),
+        forbid=("log_expense", "make_space"),
     ),
     # Tick a task: a clear single change, made at once with an Undo, no card.
     SpaceCase(

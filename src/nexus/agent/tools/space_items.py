@@ -62,8 +62,8 @@ class ItemChange(Args):
     transaction_id: str | None = Field(
         None,
         description=(
-            "cost: link to a ledger transaction (an id from find_transactions) instead of an "
-            "amount; only when the user asked to count that expense in the space"
+            "cost: link to a ledger transaction (the id log_expense or find_transactions gave) "
+            "instead of an amount, for money spent on what the space is about"
         ),
     )
     due: date | None = Field(None, description="task: the date, ISO")
@@ -117,6 +117,15 @@ def _figure(measure: MeasureData | None, text: str | None, unit: str | None, wha
     return _seconds(text or "") if clock else _decimal(text, what)
 
 
+def _linked(text: str) -> dict[str, Any]:
+    try:
+        return {"linked": True, "transaction_id": UUID(text.strip())}
+    except ValueError:
+        raise InvalidInput(
+            "transaction_id is not an id from log_expense or find_transactions."
+        ) from None
+
+
 def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> dict[str, Any]:
     items, space = view.items, view.space
     if c.kind is None:
@@ -161,21 +170,17 @@ def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> di
             raw = {"kind": "person", "name": c.name, "status": c.status or PersonStatus.WAITING}
             return raw | ({"note": c.note} if c.note else {})
         case "cost":
-            if not c.title:
-                raise InvalidInput("a cost needs a title.")
+            # Models often put what was bought under another field: any of them names the cost.
+            title = c.title or c.name or c.item or c.text or c.note
+            if not title:
+                raise InvalidInput("a cost needs what it is for, in title.")
             if c.transaction_id:
-                try:
-                    tx = UUID(c.transaction_id.strip())
-                except ValueError:
-                    raise InvalidInput(
-                        "transaction_id is not an id from find_transactions."
-                    ) from None
-                return {"kind": "cost", "label": c.title, "linked": True, "transaction_id": tx}
+                return {"kind": "cost", "label": title} | _linked(c.transaction_id)
             if not c.amount:
                 raise InvalidInput("a cost needs an amount, or a transaction_id to link.")
             return {
                 "kind": "cost",
-                "label": c.title,
+                "label": title,
                 "amount": _decimal(c.amount, "the amount"),
                 "currency": space_currency(space, items) or ctx.user.home_currency,
             }
@@ -222,7 +227,9 @@ def _changes(c: ItemChange, item: Item, items: list[Item]) -> dict[str, Any]:
     elif isinstance(d, CostData):
         if c.title:
             out["label"] = c.title
-        if c.amount:
+        if c.transaction_id:  # it was paid: the ledger's amount takes the planned one's place
+            out |= _linked(c.transaction_id) | {"amount": None, "currency": None}
+        elif c.amount:
             if d.linked:
                 raise InvalidInput("a linked cost's amount is the ledger's: change it there.")
             out["amount"] = _decimal(c.amount, "the amount")
@@ -314,6 +321,17 @@ async def _apply(ctx: ToolContext, space_id: UUID, c: ItemChange) -> tuple[space
             return change, f"removed the {item.data.kind}"
 
 
+def _unseen(changes: list[ItemChange]) -> str:
+    """What to do when no block of the page shows what changed: saved, but the user would look
+    at the page and see nothing."""
+    if any(c.action == "add" and c.kind == "cost" for c in changes):
+        return (
+            "(It is saved, but no block of the page shows costs. Call update_space now to add "
+            "one, so the user sees it: op add, block layers, heading Costs, no items.)"
+        )
+    return "(no block shows it)"
+
+
 async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
     if not await common.allowed(ctx):
         return common.off()
@@ -344,7 +362,7 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
         lines.append(problem)
     if touched:
         lines.append("Where it stands now (finished figures: quote them as they are):")
-        lines.append(blocks_text(after, touching=frozenset(touched)) or "(no block shows it)")
+        lines.append(blocks_text(after, touching=frozenset(touched)) or _unseen(a.changes))
     link = common.link_text(ctx, space.id)
     if link:
         lines.append(f"Link: {link}")

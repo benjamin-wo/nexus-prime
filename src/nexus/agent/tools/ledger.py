@@ -24,6 +24,7 @@ from nexus.agent.tools.helpers import (
     show,
     show_all,
 )
+from nexus.agent.tools.space_common import spent_on_open_page
 from nexus.application import category_rules as rule_cases
 from nexus.application import duplicates as duplicate_cases
 from nexus.application import income as income_cases
@@ -104,6 +105,7 @@ async def _log_expense(ctx: ToolContext, a: LogExpenseArgs) -> ToolResult:
         )
     if a.use_split_habit:
         text += await _apply_split_habits(ctx, tx)
+    text += await spent_on_open_page(ctx, tx.id)
     return ToolResult(text, wrote=True, subject=str(tx.id))
 
 

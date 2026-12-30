@@ -27,6 +27,7 @@ from nexus.application.users import get_user
 from nexus.domain.blocks import Look, validate_layout
 from nexus.domain.ledger import UserId
 from nexus.domain.spaces import (
+    CostData,
     Item,
     ItemId,
     MeasureData,
@@ -594,7 +595,85 @@ async def test_a_clear_single_change_needs_no_card(uow: UowFactory, alice: UserI
     assert not [i for i in await items_of(uow, alice, mine.id) if isinstance(i.data, TaskData)]
 
 
-async def test_a_ledger_expense_is_linked_only_when_asked(uow: UowFactory, alice: UserId) -> None:
+def open_page(space: Seeded) -> page_context.Page:
+    return page_context.Page(page_context.Kind.SPACE, "“Spring 5k”", str(space.id))
+
+
+async def test_an_expense_said_on_a_spaces_page_says_how_to_add_it_there(
+    uow: UowFactory, alice: UserId
+) -> None:
+    spent = {"amount": "221", "merchant": "pork and beef"}
+    mine = await seed(uow, alice)
+    before, _, _ = await run(uow, alice, "log_expense", spent, page=open_page(mine))
+    assert "space" not in before  # spaces are off for them
+    await on(uow, alice)
+    elsewhere, _, _ = await run(uow, alice, "log_expense", spent)
+    assert "space" not in elsewhere
+    text, error, _ = await run(uow, alice, "log_expense", spent, page=open_page(mine))
+    assert error is None and text.startswith("Logged: ")
+    logged = text.split("[id ")[1].split("]")[0]
+    assert "“Spring 5k”" in text or '"Spring 5k"' in text
+    assert f"transaction_id {logged}" in text and str(mine.ids["cost"])[:6] in text
+    await space_cases.archive_space(uow(), alice, mine.id, op_id=uuid4(), now=NOW)
+    archived, error, _ = await run(uow, alice, "log_expense", spent, page=open_page(mine))
+    assert error is None and "space" not in archived
+
+
+@pytest.mark.parametrize("field", ["title", "name", "item", "text"])
+async def test_a_spent_cost_is_added_whichever_field_names_it(
+    uow: UowFactory, alice: UserId, field: str
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    spent = {"amount": "221", "merchant": "pork and beef"}
+    text, _, _ = await run(uow, alice, "log_expense", spent, page=open_page(mine))
+    logged = text.split("[id ")[1].split("]")[0]
+    change = {"action": "add", "kind": "cost", field: "Pork and beef", "transaction_id": logged}
+    text, error, buttons = await run(
+        uow, alice, "update_space_items", {"changes": [change]}, page=open_page(mine)
+    )
+    assert error is None and "521.00" in text  # with the hall's planned 300
+    added = (await items_of(uow, alice, mine.id))[-1].data
+    assert isinstance(added, CostData)
+    assert (added.label, str(added.transaction_id), added.amount) == ("Pork and beef", logged, None)
+    assert undo_of(buttons)
+
+
+async def test_a_cost_no_block_shows_asks_for_a_block(uow: UowFactory, alice: UserId) -> None:
+    await on(uow, alice)
+    space = new_space(user_id=alice, title="Party", look=Look.TRACK, now=NOW)
+    raj = new_item(space, [], parse_item({"kind": "person", "name": "Raj"}), NOW)
+    table = {"block": "table", "version": 1, "items": [], "heading": "Guests"}
+    space = replace(space, layout=validate_layout({"blocks": [table]}, block_items([raj])))
+    await space_cases.create_space(uow(), alice, space, [raj], op_id=uuid4(), now=NOW)
+    change = {"action": "add", "kind": "cost", "title": "Drinks", "amount": "120"}
+    args = {"space": str(space.id), "changes": [change]}
+    text, error, _ = await run(uow, alice, "update_space_items", args)
+    assert error is None and "no block of the page shows costs" in text
+    block = {"op": "add", "block": "layers", "heading": "Costs"}
+    args = {"space": str(space.id), "blocks": [block]}
+    text, error, _ = await run(uow, alice, "update_space", args)
+    assert error is None and "Drinks" in text and "120.00" in text
+
+
+async def test_paying_for_a_planned_cost_takes_its_place_and_undo_plans_it_again(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    text, _, _ = await run(uow, alice, "log_expense", {"amount": "310", "merchant": "Hall"})
+    logged = text.split("[id ")[1].split("]")[0]
+    change = {"action": "change", "item": str(mine.ids["cost"])[:8], "transaction_id": logged}
+    args = {"space": str(mine.id), "changes": [change]}
+    text, error, buttons = await run(uow, alice, "update_space_items", args)
+    assert error is None and "310.00" in text and "300" not in text
+    await space_press(uow, alice, undo_of(buttons), NOW, ORIGIN)
+    hall = next(i.data for i in await items_of(uow, alice, mine.id) if i.id == mine.ids["cost"])
+    assert isinstance(hall, CostData)
+    assert (hall.linked, hall.transaction_id, str(hall.amount)) == (False, None, "300")
+
+
+async def test_a_link_that_is_no_id_is_refused(uow: UowFactory, alice: UserId) -> None:
     await on(uow, alice)
     mine = await seed(uow, alice)
     text, error, _ = await run(
