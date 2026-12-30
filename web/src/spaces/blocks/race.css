@@ -54,7 +54,8 @@
 .race[data-enter="pending"] :is(.race-runner, .race-trail) { visibility: hidden; }
 
 .race-runner { stroke-width: 3; }
-.race-you { fill: var(--look-mark-1); stroke: var(--look-band); stroke-width: 2.5; }
+/* the transform box lets the victory lap swell the runner about its own middle (Race.tsx) */
+.race-you { fill: var(--look-mark-1); stroke: var(--look-band); stroke-width: 2.5; transform-box: fill-box; transform-origin: center; }
 .race-ghost { fill: var(--look-band); stroke: var(--look-ink); }
 
 /* ---- the infield: one large figure ------------------------------------------------------------------------ */

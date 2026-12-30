@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
-import { Burst } from "../motion/Burst";
+import { Burst, RUN_MS } from "../motion/Burst";
 import { RollingText } from "../motion/RollingText";
 import { useEnter, useNewlyReached } from "../motion/hooks";
 import { bezier, canAnimate, ms, reduced, token } from "../motion/tokens";
@@ -23,7 +23,8 @@ import "./race.css";
  * it was to where it is, and the dotted trail is drawn or drawn back to match; the first time the block is on the
  * screen they run out from the finish line the same way. The runner moves by transform and the trail by the offset of
  * a stroke that masks it. The gap in the infield is a RollingText. A target newly reached, with the page open,
- * bursts once from the figure. Reduced motion: all of it at once.
+ * bursts once from the figure, and once the runner is on the line it runs one more lap, a little larger. Reduced
+ * motion: all of it at once.
  */
 
 // --- the track -----------------------------------------------------------------------------------------------
@@ -223,6 +224,7 @@ export function Race({ data, onAction }: BlockProps<"race">) {
 
   function play() {
     if (playing || best === null || best.value <= 0 || target.value <= 0 || prefersReducedMotion()) return;
+    victory.current?.cancel();
     const end = Math.min(best.value, target.value);
     let t0: number | null = null;
     let shownLap = 1;
@@ -246,6 +248,29 @@ export function Race({ data, onAction }: BlockProps<"race">) {
     };
     frame.current = requestAnimationFrame(step);
   }
+
+  // The target newly reached: once the runner has glided to the line, one victory lap (in its mark colour, which is
+  // gold on the hero band of the track look), swelling a little at the far side, back to where it rests.
+  const lapped = useRef(burst);
+  const victory = useRef<Animation>(undefined);
+  useLayoutEffect(() => {
+    if (burst === lapped.current) return;
+    lapped.current = burst;
+    const host = rootRef.current;
+    const el = you.current;
+    if (!host || !el || reduced() || !canAnimate(el)) return;
+    const gliding = runs.current.you?.anim;
+    const wait = gliding?.playState === "running" ? ms(host, "--mo-dur-figure") - (Number(gliding.currentTime) || 0) : 0;
+    const ease = bezier(token(host, "--mo-ease-in-out")) ?? ((t: number) => t);
+    const [tx, ty] = pointAt(youShort, YOU_LANE);
+    const frames: Keyframe[] = [];
+    for (let i = 0; i <= STEPS; i++) {
+      const [x, y] = pointAt(youShort + LAP_METRES * (1 - ease(i / STEPS)), YOU_LANE);
+      const swell = 1 + 0.4 * Math.sin((Math.PI * i) / STEPS);
+      frames.push({ offset: i / STEPS, transform: `translate3d(${(x - tx).toFixed(2)}px, ${(y - ty).toFixed(2)}px, 0) scale(${swell.toFixed(3)})` });
+    }
+    victory.current = el.animate(frames, { duration: RUN_MS, delay: Math.max(0, wait), easing: "linear" });
+  }, [burst]);
 
   const rest = infieldFor(standing, data);
   const big = playing ? (laps > 1 ? `Lap ${lap}` : "Go") : rest.big;
