@@ -160,9 +160,10 @@ class SpaceTools:
             raise InvalidInput("what does the user want to make a space for?")
         _own_words(request, ctx.said)
         today, currency = ctx.today(), ctx.user.home_currency
-        found = (
-            await self.composer.compose(request, today=today, currency=currency, asked=a.asked)
-        ).result
+        composed = await self.composer.compose(
+            request, today=today, currency=currency, asked=a.asked
+        )
+        found = composed.result
         if isinstance(found, NotASpace):
             return ToolResult(
                 "This is not something for a space. Answer the user's message yourself, in plain "
@@ -191,8 +192,13 @@ class SpaceTools:
             return ToolResult(ASK_FIRST)
         key = common.SHELF.hold(ctx.user.id, common.Pending(made.space, made.items, ctx.now))
         card = summarize_draft(found, today=today, currency=currency)
-        if contents := name_contents(found):
+        if contents := name_contents(found, composed.cut):
             card += f"\n{contents}"
+        if composed.cut:
+            card += (
+                "\n(Say plainly that those were not saved, and offer to add them once the space "
+                "is made; never claim they were.)"
+            )
         if missing := left_out(found, request, today):
             card += (
                 f"\nNot in it: {', '.join(missing)}. Tell me if it should be. "

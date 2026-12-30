@@ -12,14 +12,16 @@ that says which item and which rule, in sentences, without repeating what the us
 the title, goal date, budget, the measures' titles and the blocks' headings.
 """
 
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
-from nexus.agent.space_composer import DraftItem, Shape, SpaceDraft
+from nexus.agent.space_composer import MAX_ITEMS, DraftItem, Shape, SpaceDraft
+from nexus.agent.space_cut import Cut
 from nexus.domain.blocks import ItemKind, Layout, LayoutError, validate_layout
 from nexus.domain.errors import Conflict, InvalidInput
 from nexus.domain.ledger import UserId
@@ -255,15 +257,42 @@ def is_bare(draft: SpaceDraft) -> bool:
     return facts < ENOUGH_FACTS
 
 
-def name_contents(draft: SpaceDraft) -> str:
-    """What the space would start with, a line for each kind of item, so the user can see that
-    what they said is in it; "" when there is nothing to name. Titles are the draft's own."""
+_KINDS = {
+    ItemKind.PERSON: "people",
+    ItemKind.TASK: "to do items",
+    ItemKind.COST: "costs",
+    ItemKind.NOTE: "notes",
+    ItemKind.MEASURE: "measures",
+    ItemKind.RESULT: "results",
+}
+_NAMEABLE = re.compile(r"^[^<>\n\r]{1,40}$")  # a title cut before it was checked, safe to show
+
+
+def _left_out(cut: Sequence[Cut]) -> str:
+    """What did not fit, by name when it is a few and clean, else by kind and count."""
+    named = len(cut) <= MAX_NAMED and all(
+        _NAMEABLE.match(title) and "://" not in title for _, title in cut
+    )
+    parts = []
+    for kind, label in _KINDS.items():
+        titles = [t for k, t in cut if k is kind]
+        if titles:
+            parts.append(f"{label} " + ", ".join(titles) if named else f"{label} ({len(titles)})")
+    return f"Not included (a new space starts with at most {MAX_ITEMS} items): " + "; ".join(parts)
+
+
+def name_contents(draft: SpaceDraft, cut: Sequence[Cut] = ()) -> str:
+    """What the space would start with, a line for each kind of item and how many there are, so
+    the user can see that what they said is in it, then what ``cut`` left out; "" when there is
+    nothing to name. Titles are the draft's own."""
     lines = []
     for kind, heading in _NAMED:
         titles = [i.title for i in draft.items if i.kind is kind]
         if titles:
-            more = " and more" if len(titles) > MAX_NAMED else ""
-            lines.append(f"{heading}: " + ", ".join(titles[:MAX_NAMED]) + more)
+            more = f" and {len(titles) - MAX_NAMED} more" if len(titles) > MAX_NAMED else ""
+            lines.append(f"{heading} ({len(titles)}): " + ", ".join(titles[:MAX_NAMED]) + more)
+    if cut:
+        lines.append(_left_out(cut))
     return "\n".join(lines)
 
 

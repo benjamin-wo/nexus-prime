@@ -14,6 +14,7 @@ from nexus.agent.space_draft import (
     DraftRefused,
     adds_up_of,
     draft_to_space,
+    name_contents,
     summarize_draft,
 )
 from nexus.domain.blocks import ItemKind, Layout, LayoutBlock, Look
@@ -452,3 +453,19 @@ def test_the_summary_names_a_few_measures_and_no_figure_that_is_not_in_the_draft
         if plain.budget is not None:
             allowed |= {*re.findall(r"\d+", f"{plain.budget:,.2f}")}
         assert set(re.findall(r"\d+", line)) <= allowed, (case.id, line)
+
+
+def test_the_preview_counts_each_kind_and_says_what_was_left_out() -> None:
+    people = tuple(item(f"p{n}", ItemKind.PERSON, f"Guest {'abcdefghij'[n]}") for n in range(10))
+    d = draft(people, ("table", ()))
+    assert name_contents(d).startswith("People (10): Guest a, Guest b")
+    assert name_contents(d).endswith("Guest h and 2 more")
+    few = [(ItemKind.PERSON, "Zed"), (ItemKind.TASK, "Book a band")]
+    assert name_contents(d, few).splitlines()[-1] == (
+        "Not included (a new space starts with at most 40 items): "
+        "people Zed; to do items Book a band"
+    )
+    many = [(ItemKind.PERSON, f"Guest {n}") for n in range(9)] + [(ItemKind.COST, "Hall")]
+    assert name_contents(d, many).splitlines()[-1].endswith(": people (9); costs (1)")
+    odd = [(ItemKind.NOTE, "see <b>this</b>"), (ItemKind.NOTE, "https://x.example/a")]
+    assert name_contents(d, odd).splitlines()[-1].endswith(": notes (2)")  # unchecked: not shown

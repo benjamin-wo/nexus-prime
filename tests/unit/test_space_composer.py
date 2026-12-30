@@ -578,3 +578,38 @@ async def test_a_note_that_is_only_a_label_goes_back_and_never_stays() -> None:
     assert draft(comp).items[2].title == "If not a pass is ok"
     stuck = draft(await compose(scripted(bad, bad, bad), FITNESS))
     assert [i.kind for i in stuck.items] == [ItemKind.MEASURE, ItemKind.RESULT]
+
+
+# --- a list too long for a space is not cut quietly ---------------------------------------------
+
+
+def guest_reply(count: int) -> tuple[str, AIMessage]:
+    names = [f"Zan{chr(97 + n // 26)}{chr(97 + n % 26)}" for n in range(count)]
+    items = [{"id": f"p{n}", "kind": "person", "title": name} for n, name in enumerate(names)]
+    return "Party. Guests: " + ", ".join(names), reply(items=items, blocks=[block("table")])
+
+
+async def test_items_beyond_what_a_space_starts_with_are_named_as_cut() -> None:
+    request, fifty = guest_reply(50)
+    comp = await compose(scripted(fifty, fifty, fifty), request)  # kept at 50 every time
+    assert len(draft(comp).items) == sc.MAX_ITEMS and comp.calls == 3
+    assert [t for _, t in comp.cut] == [i["title"] for i in fifty_items(fifty)[sc.MAX_ITEMS :]]
+    assert all(kind is ItemKind.PERSON for kind, _ in comp.cut)
+
+
+async def test_items_the_model_dropped_when_told_the_most_are_still_named() -> None:
+    request, fifty = guest_reply(50)
+    _, forty = guest_reply(sc.MAX_ITEMS)
+    comp = await compose(scripted(fifty, forty), request)
+    assert comp.calls == 2 and len(draft(comp).items) == sc.MAX_ITEMS
+    assert [t for _, t in comp.cut] == [i["title"] for i in fifty_items(fifty)[sc.MAX_ITEMS :]]
+
+
+async def test_a_list_that_fits_cuts_nothing() -> None:
+    request, forty = guest_reply(sc.MAX_ITEMS)
+    assert (await compose(scripted(forty), request)).cut == ()
+    assert (await compose(scripted(GOOD))).cut == ()
+
+
+def fifty_items(message: AIMessage) -> list[dict[str, Any]]:
+    return list(message.tool_calls[0]["args"]["items"])

@@ -363,7 +363,10 @@ async def test_what_the_user_answered_is_named_in_the_preview(
     text, _, buttons = await run(
         uow, alice, "make_space", {"request": request}, composer=scripted(composed(**full))
     )
-    assert "People: Raj, Mei\nTo do: Raj brings drinks" in text and buttons[0][0][0] == "Create"
+    assert (
+        "People (2): Raj, Mei\nTo do (1): Raj brings drinks" in text
+        and buttons[0][0][0] == "Create"
+    )
 
 
 async def test_a_space_that_tracks_the_body_needs_health_consent(
@@ -1189,3 +1192,51 @@ def test_only_the_latest_own_messages_can_vouch_for_a_figure() -> None:
     with pytest.raises(InvalidInput, match="own words"):
         _own_words("Party on 14 Feb", [*chat, "chat"])  # the 11th back does not
     _own_words("A party, no figures", [])  # no figure: nothing to check
+
+
+# --- a long list is never cut without saying so -------------------------------------------------
+
+
+def guests(n: int) -> list[str]:
+    return [f"Zan{chr(97 + i // 26)}{chr(97 + i % 26)}" for i in range(n)]
+
+
+def people_answer(names: Sequence[str]) -> AIMessage:
+    return composed(
+        title="Party",
+        items=[{"id": f"p{n}", "kind": "person", "title": name} for n, name in enumerate(names)],
+        blocks=[{"block": "table", "version": 1, "items": [], "heading": "Guests"}],
+    )
+
+
+async def test_a_list_too_long_for_a_space_says_what_was_left_out(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    names = guests(50)
+    request = "Party on 14 Feb, guests: " + ", ".join(names)
+    long = people_answer(names)  # the model keeps all of them, every time
+    text, error, buttons = await run(
+        uow,
+        alice,
+        "make_space",
+        {"request": request, "asked": True},
+        composer=scripted(long, long, long),
+        said=request,
+    )
+    assert error is None and "Preview only" in text and buttons
+    assert "People (40)" in text  # how many it holds
+    assert "people (10)" in text and "not saved" in text  # and how many it does not
+    assert "offer to add" in text  # Prime is told to offer the rest
+    assert "and 32 more" in text and names[40] not in text  # ten is too many to name
+    # Fewer left out are named.
+    short = people_answer(names[:43])
+    text, _, _ = await run(
+        uow,
+        alice,
+        "make_space",
+        {"request": request, "asked": True},
+        composer=scripted(short, short, short),
+        said=request,
+    )
+    assert "People (40)" in text and all(n in text for n in names[40:43])

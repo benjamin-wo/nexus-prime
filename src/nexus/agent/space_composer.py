@@ -37,6 +37,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, WithJsonSchema
 
+from nexus.agent.space_cut import Cut, Longest
 from nexus.agent.space_trace import RequestFacts
 from nexus.agent.structured import parse_reply, structured, unreadable
 from nexus.domain.blocks import (
@@ -221,6 +222,7 @@ class Composition:
     invented: tuple[str, ...]  # what the model proposed that the request does not give
     removed: tuple[str, ...]  # what code took out of the final draft for that or another fault
     problems: tuple[str, ...]  # the last refusal, empty when the answer was accepted
+    cut: tuple[Cut, ...] = ()  # items the model gave that did not fit in MAX_ITEMS, left out
 
     @property
     def retries(self) -> int:
@@ -687,6 +689,7 @@ class SpaceComposer:
         first_try_ok = False
         problems: list[str] = []
         reply: ModelReply | None = None
+        longest = Longest(MAX_ITEMS)
         for attempt in range(MAX_RETRIES + 1):
             reply = None
             try:
@@ -695,6 +698,7 @@ class SpaceComposer:
                 problems = unreadable(exc)
                 log.warning("space composer: unreadable answer on try %d", attempt + 1)
             if reply is not None:
+                longest.see(reply.items)
                 done, problems, layout_ok, bad = self._review(reply, facts, text)
                 invented += bad
                 if attempt == 0:
@@ -702,7 +706,7 @@ class SpaceComposer:
                 if done is not None:
                     return Composition(
                         done, attempt + 1, first_layout_ok, first_try_ok, False,
-                        tuple(dict.fromkeys(invented)), (), (),
+                        tuple(dict.fromkeys(invented)), (), (), longest.left_out(done),
                     )  # fmt: skip
                 messages += [AIMessage(reply.model_dump_json()), HumanMessage(_feedback(problems))]
             else:
@@ -710,7 +714,7 @@ class SpaceComposer:
                     first_layout_ok = False
                 messages.append(HumanMessage(_feedback(problems)))
         return self._give_up(
-            reply, facts, text, problems, tuple(dict.fromkeys(invented)), first_layout_ok
+            reply, facts, text, problems, tuple(dict.fromkeys(invented)), first_layout_ok, longest
         )
 
     def _review(
@@ -752,6 +756,7 @@ class SpaceComposer:
         problems: list[str],
         invented: tuple[str, ...],
         first_layout_ok: bool | None,
+        longest: Longest,
     ) -> Composition:
         """After the last retry: the model's draft with what failed taken out, and a list and
         notes when its layout still fails. Nothing the checks refused is kept."""
@@ -787,8 +792,9 @@ class SpaceComposer:
         )  # fmt: skip
         fell = bool(layout_problems)
         return Composition(
-            draft, calls, first_layout_ok, False, fell, invented, tuple(removed), tuple(problems)
-        )
+            draft, calls, first_layout_ok, False, fell, invented, tuple(removed), tuple(problems),
+            longest.left_out(draft),
+        )  # fmt: skip
 
 
 def configured_composer(settings: Any) -> SpaceComposer:
