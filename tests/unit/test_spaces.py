@@ -449,6 +449,55 @@ def test_whether_results_add_up_cannot_change_once_results_exist() -> None:
         edit_item(sp, items, items[0].id, flipped, LATER)
 
 
+def test_a_count_that_stands_alone_becomes_a_plain_number_with_its_results_kept() -> None:
+    sp = space()
+    count = {"kind": "measure", "label": "Hours slept", "unit": "count", "target": "7"}
+    items = add(sp, [], {**count, "adds_up": False})
+    mid = str(items[0].id)
+    items = add(sp, items, {"kind": "result", "measure_id": mid, "value": "6", "on": "2026-12-01"})
+    plain = parse_item(
+        {"kind": "measure", "label": "Hours slept", "unit": "number", "unit_label": "hours",
+         "better": "higher", "target": "7"}
+    )  # fmt: skip
+    edited = edit_item(sp, items, items[0].id, plain, LATER)
+    assert isinstance(edited.data, MeasureData) and edited.data.target == 7
+    items = [edited, items[1]]
+    half = {"kind": "result", "measure_id": mid, "value": "5.5", "on": "2026-12-02"}
+    assert len(add(sp, items, half)) == 3  # a fraction is fine now, the old result stays
+    whole = parse_item({"kind": "measure", "label": "Hours slept", "unit": "number"})
+    assert edit_item(sp, items, items[0].id, whole, LATER)  # and a plain number stays one
+
+
+def test_a_count_that_adds_up_cannot_become_a_plain_number() -> None:
+    sp = space()
+    items = add(sp, [], {"kind": "measure", "label": "Books", "unit": "count", "adds_up": True})
+    mid = str(items[0].id)
+    plain = parse_item({"kind": "measure", "label": "Books", "unit": "number"})
+    with pytest.raises(InvalidInput, match="add up"):
+        edit_item(sp, items, items[0].id, plain, LATER)  # even with no results: the total is lost
+    items = add(sp, items, {"kind": "result", "measure_id": mid, "value": "2", "on": "2026-12-01"})
+    with pytest.raises(InvalidInput, match="add up"):
+        edit_item(sp, items, items[0].id, plain, LATER)
+
+
+def test_a_plain_number_goes_back_to_a_count_only_if_every_result_is_whole() -> None:
+    sp = space()
+    items = add(sp, [], {"kind": "measure", "label": "Hours", "unit": "number"})
+    mid = str(items[0].id)
+    count = parse_item({"kind": "measure", "label": "Hours", "unit": "count", "adds_up": False})
+    items = add(sp, items, {"kind": "result", "measure_id": mid, "value": "7", "on": "2026-12-01"})
+    assert edit_item(sp, items, items[0].id, count, LATER)  # what Undo of the change does
+    items = add(
+        sp, items, {"kind": "result", "measure_id": mid, "value": "5.5", "on": "2026-12-02"}
+    )
+    with pytest.raises(InvalidInput, match="whole"):
+        edit_item(sp, items, items[0].id, count, LATER)
+    dist = parse_item({"kind": "measure", "label": "Hours", "unit": "distance_time",
+                       "distance_m": 5000})  # fmt: skip
+    with pytest.raises(InvalidInput, match="results"):
+        edit_item(sp, items, items[0].id, dist, LATER)  # no other unit change with results
+
+
 def test_an_item_keeps_its_kind_when_edited() -> None:
     sp = space()
     items = add(sp, [], {"kind": "task", "title": "Book"})

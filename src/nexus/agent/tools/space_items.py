@@ -18,7 +18,7 @@ from pydantic import Field
 
 from nexus.agent.tools import space_common as common
 from nexus.agent.tools.core import Args, ToolContext, ToolResult
-from nexus.agent.tools.space_text import blocks_text, label, q, value_text
+from nexus.agent.tools.space_text import blocks_text, label, q, short, value_text
 from nexus.application import spaces as space_cases
 from nexus.domain.errors import InvalidInput, NexusError
 from nexus.domain.money import Money
@@ -106,14 +106,18 @@ class ItemChange(Args):
     clear_target: bool = Field(False, description="measure: remove its goal")
     unit: Literal["distance_time", "count", "amount", "number"] | None = Field(
         None,
-        description="add measure: a time over a distance, a whole-number count, money, or a number",
+        description=(
+            "add measure: a time over a distance, a whole-number count (never hours or a score), "
+            "money, or a number. change measure: only count to number, so it can hold fractions"
+        ),
     )
     distance_km: str | None = Field(None, description="add measure, distance_time: km")
     adds_up: bool | None = Field(
         None, description="add measure, count or amount: do results add up to a running total"
     )
     unit_label: str | None = Field(
-        None, description="add measure, number: 'kg'; 'seconds' for a time"
+        None,
+        description="add measure, or a count made a number: 'kg', 'hours'; 'seconds' for a time",
     )
 
 
@@ -190,6 +194,34 @@ def _words(c: ItemChange, kind: str, *, adding: bool = True) -> str | None:
             f"Send them in `{own}` and not in the others."
         )
     return next(iter(given.values()), None)
+
+
+def _result_value(d: MeasureData, ref: str, text: str | None, what: str) -> Decimal:
+    """The figure for a result of the measure ``d`` (``ref`` is its short id). A fraction for a
+    count (5.5 hours) is refused with what to send instead, never rounded and never worked round
+    by removing the measure."""
+    value = _figure(d, text, None, what)
+    if d.unit is UnitKind.COUNT and value != value.to_integral():
+        name, shown = q(d.label, 40), f"{value.normalize():f}"
+        if d.adds_up:
+            how = (
+                f"{name} counts whole things that add up, so {shown} does not fit. Ask the user "
+                "for a whole number, or add a new `number` measure for the fractions."
+            )
+        else:
+            how = (
+                f"{name} is a count of whole things and {shown} is not whole. If it can have a "
+                "fraction (hours, a score), change the measure to a plain number first: "
+                f"change item {ref} with `unit` number and a `unit_label` like "
+                "'hours' (its results and target stay, and Undo works), then add the result "
+                "again; both can be in one call. If it is whole things, ask the user for a "
+                "whole number."
+            )
+        raise InvalidInput(
+            f"A count is a whole number: {how} Never remove the measure to start again: its "
+            "results go with it."
+        )
+    return value
 
 
 def _linked(text: str) -> dict[str, Any]:
@@ -285,7 +317,7 @@ def _raw_add(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> di
             return {
                 "kind": "result",
                 "measure_id": str(measure.id),
-                "value": _figure(measure.data, c.value, None, "the value"),
+                "value": _result_value(measure.data, short(measure), c.value, "the value"),
                 "on": c.on or ctx.today(),
             }
         case "task":
@@ -330,7 +362,7 @@ def _changes(c: ItemChange, item: Item, items: list[Item]) -> dict[str, Any]:
             if measure is None or not isinstance(measure.data, MeasureData):
                 raise InvalidInput("that result's measure was not found.")
             _in_its_currency(c, measure.data.currency)
-            out["value"] = _figure(measure.data, c.value, None, "the value")
+            out["value"] = _result_value(measure.data, short(measure), c.value, "the value")
         if c.on:
             out["on"] = c.on
     elif isinstance(d, MeasureData):
@@ -340,7 +372,20 @@ def _changes(c: ItemChange, item: Item, items: list[Item]) -> dict[str, Any]:
             out["target"] = _figure(d, c.target, None, "the target")
         if c.clear_target:
             out["target"] = None
-        if c.unit_label is not None:
+        if c.unit and c.unit != d.unit.value:
+            if not (d.unit is UnitKind.COUNT and c.unit == "number"):
+                raise InvalidInput(
+                    "a measure's unit can't be changed, except a count to a plain number (`unit` "
+                    "number, with a `unit_label` like 'hours'). Otherwise add a new measure and "
+                    "leave this one: never remove it, its results go with it."
+                )
+            out |= {"unit": "number", "adds_up": None, "unit_label": c.unit_label}
+        elif c.unit_label is not None:
+            if d.unit is not UnitKind.NUMBER:
+                raise InvalidInput(
+                    f"a {d.unit.value} has no unit label. To make it a plain number that can "
+                    "hold fractions (hours, a score), send `unit` number with the `unit_label`."
+                )
             out["unit_label"] = c.unit_label
     elif d.kind == "task":
         if title := _words(c, "task", adding=False):
@@ -469,7 +514,8 @@ def _describe(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> s
     )
     if c.action == "remove":
         n = _results_of(items, target) if isinstance(target.data, MeasureData) else 0
-        return f"remove the {name}" + (f" and its {n} result{'s' if n != 1 else ''}" if n else "")
+        gone = f" and delete its {n} result{'s' if n != 1 else ''} with it" if n else ""
+        return f"remove the {name}{gone}"
     text = f"change the {name}"
     try:
         out = _changes(c, target, items)

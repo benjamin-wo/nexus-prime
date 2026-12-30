@@ -731,6 +731,24 @@ def new_item(
     return Item(ItemId(id or uuid4()), space.id, position, data, now, now)
 
 
+def _same_course(old: MeasureData, new: MeasureData) -> bool:
+    """Whether a measure with results may be edited into ``new``: the same unit, course, currency
+    and adds_up, or a count that stands alone and a plain number (hours, a score) in either
+    direction, which keep every result."""
+    if {old.unit, new.unit} == {UnitKind.COUNT, UnitKind.NUMBER}:
+        count = old if old.unit is UnitKind.COUNT else new
+        return count.adds_up is False and (old.distance_m, old.currency) == (
+            new.distance_m,
+            new.currency,
+        )
+    return (old.unit, old.distance_m, old.currency, old.adds_up) == (
+        new.unit,
+        new.distance_m,
+        new.currency,
+        new.adds_up,
+    )
+
+
 def edit_item(
     space: Space, items: Sequence[Item], item_id: UUID, data: ItemData, now: datetime
 ) -> Item:
@@ -743,20 +761,23 @@ def edit_item(
         raise InvalidInput("An item cannot change its kind; add a new one.")
     old = item.data
     if isinstance(old, MeasureData) and isinstance(data, MeasureData):
-        has_results = any(
-            isinstance(i.data, ResultData) and i.data.measure_id == item.id for i in items
-        )
-        same = (old.unit, old.distance_m, old.currency, old.adds_up) == (
-            data.unit,
-            data.distance_m,
-            data.currency,
-            data.adds_up,
-        )
-        if has_results and not same:
+        mine = [
+            i.data for i in items if isinstance(i.data, ResultData) and i.data.measure_id == item.id
+        ]
+        if old.unit is UnitKind.COUNT and data.unit is UnitKind.NUMBER and old.adds_up:
+            raise InvalidInput(
+                "A count whose results add up can't become a plain number: the running total "
+                "would be lost. Keep it whole, or add a new measure for the fractions."
+            )
+        if mine and not _same_course(old, data):
             raise InvalidInput(
                 "This measure has results recorded in its unit, so the unit, course, currency "
-                "and whether results add up stay. Add a new measure instead."
+                "and whether results add up stay. Add a new measure instead (a count that "
+                "stands alone may become a plain number)."
             )
+        if old.unit is not data.unit:
+            for result in mine:
+                _check_result(data, result)  # a plain number may go back to a count if all whole
     if isinstance(data, CostData) and data.linked and data.transaction_id is None:
         raise InvalidInput("A linked cost needs the transaction to link.")
     _check_data(space, items, data, replacing=item.id)

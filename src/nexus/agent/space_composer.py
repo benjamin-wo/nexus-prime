@@ -38,6 +38,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, WithJsonSchema
 
 from nexus.agent.space_cut import Cut, Longest
+from nexus.agent.space_fractions import has_fractions
 from nexus.agent.space_trace import RequestFacts
 from nexus.agent.structured import parse_reply, structured, unreadable
 from nexus.domain.blocks import (
@@ -125,8 +126,9 @@ class DraftItem(BaseModel):
     shape: Shape | None = Field(
         None,
         description=(
-            "measure only: time_over_distance, count_up (a whole number counted up to a target), "
-            "amount (money) or other (any other number, with its unit)"
+            "measure only: time_over_distance, count_up (a whole number of things counted up to a "
+            "target, never hours, minutes, a score or a weight), amount (money) or other (any "
+            "other number, with its unit: hours slept, a mock test score, a weight)"
         ),
     )
     adds_up: bool | None = Field(
@@ -301,6 +303,8 @@ YYYY-MM-DD only when the request gives a date; the line "Dates in the request" g
 resolved dates, use exactly those.
 - Titles: sentence case, only names of people, places and brands capitalised, no figures the \
 user did not write. A person's title is their name as written.
+- Hours, minutes, a score or a weight can have a fraction (5.5 hours): that is other, never \
+count_up, which is only for whole things (books, push-ups, tickets).
 - A count or an amount measure always says whether its results add up. Ask what the next result \
 would be. More to add to the ones before (tickets sold): adds_up is true. The whole figure \
 measured afresh (a test score, the most sit-ups in one go, the amount in a jar right now): it \
@@ -446,12 +450,8 @@ def _vet_item(item: DraftItem, facts: RequestFacts, v: Vetted) -> DraftItem | No
                 v.problems.append(
                     f"{label} is a time over a distance but has no distance. Say other"
                 )
-            if (
-                item.shape is Shape.COUNT_UP
-                and item.target is not None
-                and item.target != item.target.to_integral()
-            ):
-                soft["shape"] = Shape.OTHER
+            if item.shape is Shape.COUNT_UP and has_fractions(item.title, item.unit, item.target):
+                soft["shape"] = Shape.OTHER  # hours, a score, a goal with a fraction: no count
         case ItemKind.RESULT:
             if item.value is None:
                 hard("has no value")

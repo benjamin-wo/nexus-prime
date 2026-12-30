@@ -613,3 +613,42 @@ async def test_a_list_that_fits_cuts_nothing() -> None:
 
 def fifty_items(message: AIMessage) -> list[dict[str, Any]]:
     return list(message.tool_calls[0]["args"]["items"])
+
+
+# --- hours and scores are numbers with fractions, not counts of whole things ----------------------
+
+SLEEP = "log my sleep, hours each night, aiming for 7 hrs"
+
+
+@pytest.mark.parametrize(
+    ("title", "unit"),
+    [
+        ("Hours slept", "hours"),
+        ("Sleep", "hrs"),
+        ("Time asleep", "hours"),
+        ("Mock test score", None),
+    ],
+)
+async def test_a_count_of_hours_or_a_score_is_a_plain_number_not_a_whole_count(
+    title: str, unit: str | None
+) -> None:
+    item = {"id": "m1", "kind": "measure", "title": title, "shape": "count_up", "unit": unit,
+            "adds_up": False, "target": 7}  # fmt: skip
+    model = scripted(reply(title="Sleep", items=[item], blocks=[block("trend", "m1")]))
+    comp = await compose(model, SLEEP)
+    (measure,) = draft(comp).items
+    assert comp.calls == 1 and measure.shape is sc.Shape.OTHER and measure.target == Decimal(7)
+
+
+async def test_a_count_of_whole_things_stays_a_count() -> None:
+    item = {"id": "m1", "kind": "measure", "title": "Push-ups", "shape": "count_up",
+            "unit": "reps", "adds_up": False, "target": 50}  # fmt: skip
+    model = scripted(reply(items=[item], blocks=[block("fill", "m1")]))
+    (measure,) = draft(await compose(model, "do 50 push-ups in one go")).items
+    assert measure.shape is sc.Shape.COUNT_UP
+
+
+def test_the_prompt_says_hours_and_scores_are_not_whole_counts() -> None:
+    low = system_prompt().lower()
+    assert "5.5 hours" in low and "never count_up" in low
+    assert "hours" in (sc.DraftItem.model_fields["shape"].description or "")

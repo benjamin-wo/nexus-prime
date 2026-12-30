@@ -7102,7 +7102,7 @@
                         }
                       ],
                       "default": null,
-                      "description": "add measure: a time over a distance, a whole-number count, money, or a number"
+                      "description": "add measure: a time over a distance, a whole-number count (never hours or a score), money, or a number. change measure: only count to number, so it can hold fractions"
                     },
                     "distance_km": {
                       "anyOf": [
@@ -7138,7 +7138,7 @@
                         }
                       ],
                       "default": null,
-                      "description": "add measure, number: 'kg'; 'seconds' for a time"
+                      "description": "add measure, or a count made a number: 'kg', 'hours'; 'seconds' for a time"
                     }
                   },
                   "required": [
