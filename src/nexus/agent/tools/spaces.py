@@ -464,21 +464,30 @@ async def press(
     ``space:undo:``). Returns what the tap says in the chat, the reply text and its buttons. A
     tap that cannot be honoured (expired, used, changed since) says why in a sentence and
     changes nothing."""
+    said, text, rows, _ = await pressed(uow, actor, data, now, origin)
+    return said, text, rows
+
+
+async def pressed(
+    uow: UowFactory, actor: UserId, data: str, now: datetime, origin: str | None
+) -> tuple[str, str, Buttons, str | None]:
+    """``press``, and for the model's conversation what the tap did, in a line that holds the
+    new space's id: None when it did nothing (so there is nothing for the model to know)."""
     _, action, key = [*data.split(":"), "", ""][:3]
     said = {"new": "Create", "no": "Not now", "undo": "Undo"}.get(action, "Undo")
     if not await feature_on(uow(), True, actor, SPACES):
-        return said, "That is not available.", []
+        return said, "That is not available.", [], None
     if action == "no":
         common.SHELF.drop(actor, key)
-        return said, "OK, nothing was made.", []
+        return said, "OK, nothing was made.", [], "OK, nothing was made."
     try:
         if action == "new":
             return said, *await _create(uow, actor, key, now, origin)
         if action == "undo":
             return said, *await _undo(uow, actor, key, now)
     except NexusError as exc:
-        return said, str(exc).rstrip(".") + ".", []
-    return said, "I don't know that button.", []
+        return said, str(exc).rstrip(".") + ".", [], None
+    return said, "I don't know that button.", [], None
 
 
 def _links(origin: str | None, space_id: UUID, token: str | None = None) -> Buttons:
@@ -489,10 +498,10 @@ def _links(origin: str | None, space_id: UUID, token: str | None = None) -> Butt
 
 async def _create(
     uow: UowFactory, actor: UserId, key: str, now: datetime, origin: str | None
-) -> tuple[str, Buttons]:
+) -> tuple[str, Buttons, str | None]:
     pending = common.SHELF.draft(actor, key, now)
     if pending is None:
-        return EXPIRED, []
+        return EXPIRED, [], None
     # The same request id for the same preview: a second tap answers with the space already made.
     op_id = uuid5(NAMESPACE_URL, f"nexus-space-draft:{actor}:{key}")
     change = await space_cases.create_space(
@@ -500,16 +509,18 @@ async def _create(
     )
     space = change.view.space
     link = f" {origin.rstrip('/')}/spaces/{space.id}" if origin else ""
-    return f"Made “{space.title}”.{link}", _links(
-        origin, space.id, change.undo.token if change.undo else None
-    )
+    rows = _links(origin, space.id, change.undo.token if change.undo else None)
+    return f"Made “{space.title}”.{link}", rows, f"Made “{space.title}”. [id {space.id}]"
 
 
-async def _undo(uow: UowFactory, actor: UserId, key: str, now: datetime) -> tuple[str, Buttons]:
+async def _undo(
+    uow: UowFactory, actor: UserId, key: str, now: datetime
+) -> tuple[str, Buttons, str | None]:
     group = common.SHELF.tokens(actor, key)
     tokens = list(reversed(group.tokens)) if group else [key]
     view = await space_cases.undo_group(uow(), actor, tokens, now=now)
-    return ("Took the space away." if view is None else "Undone."), []
+    text = "Took the space away." if view is None else "Undone."
+    return text, [], text
 
 
 # --- the catalogue --------------------------------------------------------------------------------

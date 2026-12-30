@@ -17,14 +17,13 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
-from nexus.agent import kernel, meal_photo, open_page, progress
+from nexus.agent import kernel, meal_photo, open_page, progress, tap_notes
 from nexus.agent.card_privacy import _hidden, _hidden_caption, _hidden_look
 from nexus.agent.entry_undo import entry_logged, needs_shared_undo
 from nexus.agent.graph import (
     BUTTONS,
     IMAGE,
     MEAL,
-    MENU_ADDED,
     RECEIPT,
     REF,
     SENT_AT,
@@ -45,10 +44,11 @@ from nexus.agent.image_look import (
 )
 from nexus.agent.links import app_link
 from nexus.agent.meal_reader import MealReader
+from nexus.agent.menu_notes import menu_added, with_notes
 from nexus.agent.ops_timing import SLOW_TURN_SECONDS, TurnTimer, record_turn
 from nexus.agent.progress import StepSink, ViewSink
 from nexus.agent.receipts import ReceiptDraft, ReceiptReader, ReceiptTextReader, caption_date
-from nexus.agent.tools import HEALTH_OFF, UowFactory, space_press
+from nexus.agent.tools import HEALTH_OFF, UowFactory, space_pressed
 from nexus.agent.trip_reader import TripReader, drafts
 from nexus.agent.turn import strip_ids
 from nexus.agent.views import ViewRef
@@ -89,7 +89,7 @@ from nexus.domain.chat import CHAT_KEEP, ChatLine, Speaker, channel_of, clip
 from nexus.domain.coach import workout_title
 from nexus.domain.departments import RunStatus
 from nexus.domain.errors import Conflict, DuplicateSource, InvalidInput, NexusError, NotFound
-from nexus.domain.ledger import Direction, MenuSection, Transaction, UserId
+from nexus.domain.ledger import Direction, Transaction, UserId
 from nexus.domain.money import Money
 from nexus.domain.phrases import Phrase, phrase
 from nexus.domain.places import quoted
@@ -207,34 +207,9 @@ def _noted(replies: list[Reply], hid: bool) -> list[Reply]:
     return [*replies[:-1], replace(last, text=f"{last.text}\n\n{CARD_NOTE}")]
 
 
-# Added to the reply, once, when chat used Invest or Travel for a user who had neither decided
-# nor seen it in the menu: it is shown from now on.
-MENU_NOTES = {
-    MenuSection.INVEST: "I've added Invest to your menu.",
-    MenuSection.TRAVEL: "I've added Travel to your menu.",
-    MenuSection.HEALTH: "I've added Health to your menu.",
-}
-
-
 def _with_views(replies: list[Reply], shown: tuple[ViewRef, ...]) -> list[Reply]:
     """``replies`` with the turn's views on the last one."""
     return [*replies[:-1], replace(replies[-1], views=shown)] if shown else replies
-
-
-def _menu_added(new: list[BaseMessage]) -> list[str]:
-    """The note for each menu section this turn's tools turned on, in the order they were."""
-    sections: list[MenuSection] = []
-    for m in new:
-        if isinstance(m, ToolMessage) and (value := m.additional_kwargs.get(MENU_ADDED)):
-            section = MenuSection(value)
-            if section not in sections:
-                sections.append(section)
-    return [MENU_NOTES[s] for s in sections]
-
-
-def _with_notes(text: str, notes: list[str]) -> str:
-    """``text`` with the menu notes as a short paragraph at its end."""
-    return f"{text}\n\n" + "\n".join(notes) if notes else text
 
 
 def _log_turn(seconds: float, new: list[BaseMessage], timer: TurnTimer) -> None:
@@ -404,11 +379,11 @@ class AgentService:
         _log_turn(clock.monotonic() - started, new, timer)
         record_turn(clock.monotonic() - started, new, timer)
         pending = await self._pending(actor)
-        notes = _menu_added(new)
+        notes = menu_added(new)
         if pending is not None:
             pid, summary = pending
             buttons = [[Button("Confirm", f"hitl:{pid}:y"), Button("Cancel", f"hitl:{pid}:n")]]
-            return _with_views([Reply(_with_notes(summary, notes), buttons)], shown)
+            return _with_views([Reply(with_notes(summary, notes), buttons)], shown)
         self._condense_soon(actor)
         wrote = needs_shared_undo(new, shown)
         final = next(
@@ -426,7 +401,7 @@ class AgentService:
                 for row in m.additional_kwargs.get(BUTTONS) or []
             )
         ]
-        reply = Reply(_with_notes(text or "Done.", notes), extra + ([[UNDO]] if wrote else []))
+        reply = Reply(with_notes(text or "Done.", notes), extra + ([[UNDO]] if wrote else []))
         return _with_views([reply], shown)
 
     def _condense_soon(self, actor: UserId) -> None:
@@ -1177,9 +1152,12 @@ class AgentService:
                 await self._keep(actor, "Undo", replies, None)
                 return replies
         if data.startswith("space:"):
-            said, text, rows = await space_press(self._uow, actor, data, self._clock(), self.origin)
+            said, text, rows, note = await space_pressed(
+                self._uow, actor, data, self._clock(), self.origin
+            )
             replies = [Reply(text, [[Button(*b) for b in row] for row in rows])]
             await self._keep(actor, said, replies, None)
+            await tap_notes.record(self._graph, self._config(actor), self._locks[actor], said, note)
             return replies
         if data == "act:undo":
             replies = await self.quick_action(actor, "undo")
