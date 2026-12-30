@@ -8,6 +8,7 @@ import { bezier, canAnimate, ms, reduced, token } from "../motion/tokens";
 import { parseMatrix } from "../motion/flip";
 import type { BlockProps, TrendData } from "../types";
 
+import { repeatsHeading } from "./names";
 import "./trend.css";
 
 /**
@@ -115,7 +116,7 @@ export function Trend({ heading, data, onAction }: BlockProps<"trend">) {
   const { points, target } = data;
   const n = points.length;
   // Under a heading that is already the measure's name, the line beside Log says how many results there are instead.
-  const named = heading.trim().toLowerCase() === data.measure.trim().toLowerCase();
+  const named = repeatsHeading(heading, data.measure);
   const count = n === 0 ? "No results yet" : n === 1 ? "One result so far" : `${n} results`;
   const first = points[0];
   const latest = points[n - 1];

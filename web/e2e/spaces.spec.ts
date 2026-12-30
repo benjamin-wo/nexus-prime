@@ -64,6 +64,9 @@ test.describe("a training space", () => {
     await expect(page.getByText(/75\s+days left/)).toBeVisible();
     for (const name of ["10 km", "Push-ups", "Sessions", "Everything"]) await expect(page.getByRole("region", { name })).toBeVisible();
     await expect(page.locator(".space-frame")).toHaveAttribute("data-look", "track");
+    // A name the heading already says is not written twice ("10 km" over "10 km time", "Push-ups" over "Push-ups").
+    for (const name of ["10 km", "Push-ups"]) await expect(page.getByRole("region", { name }).locator(".race-measure, .fill-measure")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Log 10 km time" })).toBeVisible();
     await noSidewaysScroll(page);
     await accessible(page);
     await shot(page, `training-${page.viewportSize()?.width}`);

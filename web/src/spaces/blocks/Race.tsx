@@ -6,6 +6,7 @@ import { useEnter, useNewlyReached } from "../motion/hooks";
 import { bezier, canAnimate, ms, reduced, token } from "../motion/tokens";
 import type { BlockProps, RaceData } from "../types";
 
+import { repeatsHeading } from "./names";
 import "./race.css";
 
 /**
@@ -136,7 +137,7 @@ function place(el: SVGCircleElement | null, metresShort: number, lane: number) {
   el.setAttribute("cy", y.toFixed(1));
 }
 
-export function Race({ data, onAction }: BlockProps<"race">) {
+export function Race({ heading, data, onAction }: BlockProps<"race">) {
   const { best, target } = data;
   const [rootRef, enter] = useEnter<HTMLDivElement>();
   const maskId = `race-reveal-${useId().replace(/[^\w-]/g, "")}`;
@@ -288,7 +289,7 @@ export function Race({ data, onAction }: BlockProps<"race">) {
 
   return (
     <div className="race" ref={rootRef} data-enter={enter}>
-      <p className="race-measure">{data.measure}</p>
+      {!repeatsHeading(heading, data.measure, [data.distance, "time"]) && <p className="race-measure">{data.measure}</p>}
 
       <div className="race-stage">
         <svg className="race-svg" viewBox={`0 0 ${W} ${H}`} aria-hidden="true" focusable="false">
