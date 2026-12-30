@@ -122,6 +122,15 @@ async def run(
     return result.text, result.error, result.buttons or []
 
 
+async def asked(uow: UowFactory, user: UserId, args: dict[str, Any]) -> tuple[str, bool]:
+    """The confirmation card the tool shows for a call (empty when it needs none)."""
+    ctx = ToolContext(await get_user(uow(), user), uow, NOW, origin=ORIGIN)
+    spec = tool(uow, "update_space_items")
+    assert spec.confirm is not None
+    card = await spec.confirm(ctx, spec.parse(args))
+    return card, bool(card)
+
+
 async def on(uow: UowFactory, user: UserId) -> UserId:
     await set_feature(uow(), user, SPACES, True, set_by="test", now=NOW)
     return user
@@ -769,6 +778,51 @@ async def test_several_changes_and_removing_a_measure_with_results_ask_first(
     assert "remove the measure" in ask.text and "its 1 result" in ask.text
     await service.resolve(alice, tapped(ask, "Cancel").split(":")[1], False)
     assert len(await items_of(uow, alice, mine.id)) == 6  # declined: nothing removed
+
+
+async def test_the_card_shows_the_values_that_will_be_saved(uow: UowFactory, alice: UserId) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    changes = [
+        {"action": "change", "item": "Sam", "status": "in", "note": "brings a salad"},
+        {"action": "add", "kind": "person", "name": "Tom", "status": "in"},
+        {"action": "add", "kind": "cost", "title": "Cake", "amount": "45"},
+        {"action": "change", "item": "Hall", "amount": "1,250.5"},
+        {"action": "add", "kind": "result", "measure": "5k time", "value": "24:10",
+         "on": "2026-09-27"},
+        {"action": "change", "item": "Book the venue", "due": "2026-10-05", "done": True},
+        {"action": "change", "item": "5k time", "target": "22:30"},
+    ]  # fmt: skip
+    ask, _ = await asked(uow, alice, {"space": str(mine.id), "changes": changes})
+    assert ask.splitlines()[1:] == [
+        '- change the person "Sam": in, note "brings a salad"',
+        '- add a person "Tom": in',
+        '- add a cost "Cake": 45.00 SGD',
+        '- change the cost "Hall": 1,250.50 SGD',
+        '- add a result of "5k time": 24:10 on Sun 27 Sep',
+        '- change the task "Book the venue": due Mon 5 Oct, done',
+        '- change the measure "5k time": target 22:30',
+    ]
+    assert len(await items_of(uow, alice, mine.id)) == 4  # a card changes nothing
+
+
+async def test_the_card_for_a_cost_says_which_currency_and_for_a_removal_what_goes(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    space = new_space(user_id=alice, title="Trip", look=Look.TRACK, now=NOW)
+    await space_cases.create_space(uow(), alice, space, [], op_id=uuid4(), now=NOW)
+    changes = [
+        {"action": "add", "kind": "cost", "title": "Hotel", "amount": "300", "currency": "USD"},
+        {"action": "add", "kind": "task", "title": "Book flights"},
+        {"action": "add", "kind": "note", "text": "Bring the adaptor"},
+    ]
+    ask, _ = await asked(uow, alice, {"space": str(space.id), "changes": changes})
+    assert ask.splitlines()[1:] == [
+        '- add a cost "Hotel": 300.00 USD',
+        '- add a task "Book flights"',
+        '- add a note "Bring the adaptor"',
+    ]
 
 
 async def test_a_clear_single_change_needs_no_card(uow: UowFactory, alice: UserId) -> None:

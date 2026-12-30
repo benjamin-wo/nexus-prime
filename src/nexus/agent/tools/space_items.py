@@ -17,9 +17,11 @@ from pydantic import Field
 
 from nexus.agent.tools import space_common as common
 from nexus.agent.tools.core import Args, ToolContext, ToolResult
-from nexus.agent.tools.space_text import blocks_text, label, q
+from nexus.agent.tools.space_text import blocks_text, label, q, value_text
 from nexus.application import spaces as space_cases
 from nexus.domain.errors import InvalidInput, NexusError
+from nexus.domain.money import Money
+from nexus.domain.space_blocks import day_text
 from nexus.domain.spaces import (
     CostData,
     Item,
@@ -28,6 +30,7 @@ from nexus.domain.spaces import (
     ResultData,
     SpaceId,
     UnitKind,
+    parse_item,
     space_currency,
     stated_currency,
 )
@@ -296,10 +299,59 @@ def needs_asking(c_list: list[ItemChange], items: list[Item]) -> bool:
     return isinstance(target.data, MeasureData) and _results_of(items, target) > 0
 
 
-def _describe(c: ItemChange, items: list[Item]) -> str:
+def _shown(f: dict[str, Any], measure: MeasureData | None, today: date, adding: bool) -> list[str]:
+    """The values a change saves, as the page words them: a reply, a note, an amount in its
+    currency, a figure and its day, a date, ticked or not, a goal."""
+    parts: list[str] = []
+    if "status" in f:
+        parts.append(PersonStatus(f["status"]).value)
+    if "note" in f:
+        parts.append(f"note {q(f['note'], 40)}")
+    if f.get("linked"):
+        parts.append("paid, the amount is the ledger's")
+    elif f.get("amount") is not None:
+        parts.append(str(Money(f["amount"], f["currency"])))
+    when = day_text(f["on"], today) if "on" in f else None
+    if "value" in f and measure is not None:
+        parts.append(value_text(measure, f["value"]) + (f" on {when}" if when else ""))
+    elif when:
+        parts.append(when)
+    if "due" in f and (f["due"] or not adding):
+        parts.append("due " + (day_text(f["due"], today) if f["due"] else "no date"))
+    if "done" in f and (f["done"] or not adding):
+        parts.append("done" if f["done"] else "not done")
+    if "target" in f and measure is not None:
+        goal = "no target" if f["target"] is None else f"target {value_text(measure, f['target'])}"
+        parts.append(goal)
+    return parts
+
+
+def _measure_of(data: Any, items: list[Item]) -> Item | None:
+    """The measure that a measure is, or that a result belongs to."""
+    if isinstance(data, MeasureData):
+        return next((i for i in items if i.data is data), None)
+    if isinstance(data, ResultData):
+        return next((i for i in items if i.id == data.measure_id), None)
+    return None
+
+
+def _describe(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> str:
+    items, today = list(view.items), ctx.today()
     if c.action == "add":
         what = c.title or c.name or c.text or c.value or ""
-        return f"add a {c.kind or 'item'} {q(what, 40)}".replace(' ""', "")
+        text = f"add a {c.kind or 'item'} {q(what, 40)}".replace(' ""', "")
+        try:
+            raw = _raw_add(c, view, ctx)
+            data = parse_item(raw)
+        except InvalidInput:
+            return text  # the call will say what is wrong
+        measure = data if isinstance(data, MeasureData) else None
+        if isinstance(data, ResultData):
+            of = _measure_of(data, items)
+            measure = of.data if of and isinstance(of.data, MeasureData) else None
+            text = f"add a result of {q(label(of), 40)}" if of else text
+        shown = _shown(raw, measure, today, adding=True)
+        return text + (": " + ", ".join(shown) if shown else "")
     target = common.by_ref(items, c.item or "")
     name = (
         f"{target.data.kind} {q(label(target), 40)}" if target.data.kind != "result" else "a result"
@@ -307,7 +359,18 @@ def _describe(c: ItemChange, items: list[Item]) -> str:
     if c.action == "remove":
         n = _results_of(items, target) if isinstance(target.data, MeasureData) else 0
         return f"remove the {name}" + (f" and its {n} result{'s' if n != 1 else ''}" if n else "")
-    return f"change the {name}"
+    text = f"change the {name}"
+    try:
+        out = _changes(c, target, items)
+    except InvalidInput:
+        return text
+    of = _measure_of(target.data, items)
+    measure = of.data if of and isinstance(of.data, MeasureData) else None
+    if isinstance(target.data, CostData):
+        out = {"currency": target.data.currency, **out}
+    shown = _shown(out, measure, today, adding=False)
+    shown += [f"now {q(out[k], 40)}" for k in ("label", "title", "name", "text") if k in out]
+    return text + (": " + ", ".join(shown) if shown else "")
 
 
 async def confirm(ctx: ToolContext, a: ItemsArgs) -> str:
@@ -320,7 +383,7 @@ async def confirm(ctx: ToolContext, a: ItemsArgs) -> str:
         items = list(view.items)
         if not needs_asking(a.changes, items):
             return ""
-        lines = [f"- {_describe(c, items)}" for c in a.changes]
+        lines = [f"- {_describe(c, view, ctx)}" for c in a.changes]
     except NexusError:
         return ""
     return f"Change the space {q(view.space.title, 40)}?\n" + "\n".join(lines)
