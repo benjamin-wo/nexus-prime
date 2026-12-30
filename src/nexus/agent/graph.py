@@ -52,10 +52,11 @@ from nexus.agent.tools import (
     UowFactory,
     run_tool,
     safe_for_images,
+    space_page_guidance,
     space_skill_line,
 )
 from nexus.agent.turn import WROTE as WROTE
-from nexus.agent.turn import done_this_turn, strip_ids, turn_batch
+from nexus.agent.turn import done_this_turn, renew, skills_in_use, strip_ids, turn_batch
 from nexus.application import departments as department_cases
 from nexus.application import food_entry, mistakes, ops
 from nexus.application import health_safety as safety_cases
@@ -401,7 +402,7 @@ class AgentGraph:
         if self.deps.skill_tools is None:
             return frozenset(exposed)
         names = set(CORE_TOOLS)
-        for skill in state.get("skills", {}):
+        for skill in skills_in_use(state["messages"], state.get("skills", {})):
             names.update(self.deps.skill_tools.get(skill, ()))
         return frozenset(names & exposed)
 
@@ -684,6 +685,9 @@ class AgentGraph:
             # It changes every minute, so anything after it would never be cached.
             + f"\n\nNow: {local:%A %Y-%m-%d %H:%M} ({ctx.user.timezone}{home_zone})."
             + open_page.line(state["messages"])
+            + space_page_guidance(
+                open_page.of(state["messages"]), self.deps.skill_tools, state.get("skills", {})
+            )
             # Last, where a small model still hears it: the voice again, in a line, for any
             # voice but the default (whose prompt ends at the line above, as it always did).
             + (f"\n\n{end}" if (end := state.get("voice_end", "")) else "")
@@ -1147,6 +1151,7 @@ class AgentGraph:
                 await progress.report(call["name"], "running")
                 try:
                     result = await run_tool(spec, ctx, dict(call["args"]))
+                    renew(loaded, call["name"], self.deps.skill_tools, SKILL_TURNS)
                     content, wrote, buttons = result.text, result.wrote, result.buttons
                     own_undo = result.own_undo
                     skill = str(call["args"].get("name", "")).strip().lower()

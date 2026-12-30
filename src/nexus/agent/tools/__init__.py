@@ -21,6 +21,7 @@ from nexus.agent.tools.registry import (
     run_tool,
     safe_for_images,
 )
+from nexus.agent.tools.space_common import page_guidance as space_page_guidance
 from nexus.agent.tools.space_common import skill_line as space_skill_line
 from nexus.agent.tools.spaces import press as space_press
 from nexus.agent.tools.trips.search import FlightPricesArgs
@@ -41,6 +42,7 @@ __all__ = [
     "parse_money",
     "run_tool",
     "safe_for_images",
+    "space_page_guidance",
     "space_press",
     "space_skill_line",
 ]

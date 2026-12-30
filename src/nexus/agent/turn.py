@@ -5,11 +5,14 @@ A turn is everything after the user's latest message, up to the reply.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, MutableMapping, Sequence
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
 
+from nexus.agent import open_page
+from nexus.application.features import SPACES
+from nexus.application.page_context import Kind
 from nexus.infra.llm.factory import text_of
 
 # On a tool result: whether the call changed anything.
@@ -48,3 +51,24 @@ def done_this_turn(messages: Sequence[BaseMessage]) -> str:
     return " ".join(
         line if line.endswith((".", "!", "?")) else f"{line}." for line in lines if line
     )
+
+
+def skills_in_use(messages: Sequence[BaseMessage], loaded: Iterable[str]) -> set[str]:
+    """The skills whose tools the model is offered: those it loaded, and the spaces skill
+    besides while a space's page is open (a page only a user who has spaces can have open), so
+    a user working in a space does not lose its tools when the skill lapses."""
+    page = open_page.of(messages)
+    return {*loaded, *([SPACES] if page is not None and page.kind is Kind.SPACE else [])}
+
+
+def renew(
+    loaded: MutableMapping[str, int],
+    tool: str,
+    skill_tools: Mapping[str, Sequence[str]] | None,
+    turns: int,
+) -> None:
+    """A loaded spaces skill whose tool has just been used starts its turns again, so a chat
+    with no page (Telegram) keeps its tools for as long as they are used. Other skills lapse
+    as they always did."""
+    if SPACES in loaded and tool in (skill_tools or {}).get(SPACES, ()):
+        loaded[SPACES] = turns

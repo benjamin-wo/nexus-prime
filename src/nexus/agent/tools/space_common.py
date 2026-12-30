@@ -20,6 +20,7 @@ from nexus.agent.tools.core import ToolContext, ToolResult
 from nexus.agent.tools.space_text import label, q, short
 from nexus.application import spaces as space_cases
 from nexus.application.features import SPACES, feature_on
+from nexus.application.page_context import Page
 from nexus.domain.errors import InvalidInput, NexusError, NotFound
 from nexus.domain.ledger import UserId
 from nexus.domain.money import Money
@@ -49,6 +50,23 @@ async def allowed(ctx: ToolContext) -> bool:
 @cache
 def _skill_line() -> str:
     return SkillLibrary.load(on=(SPACES,)).line(SPACES)
+
+
+@cache
+def _skill_body() -> str:
+    return SkillLibrary.load(on=(SPACES,)).body(SPACES)
+
+
+def page_guidance(
+    page: Page | None, built: Collection[str] | None, loaded: Collection[str] | None
+) -> str:
+    """The spaces skill's instructions, for a turn on a space's page when the skill is not loaded
+    (they are not in the conversation then, and the page offers its tools all the same). ``built``
+    names the skills that exist here, ``loaded`` those the chat has loaded. "" anywhere else, so
+    no other turn's prompt changes."""
+    if SPACES not in (built or ()) or SPACES in (loaded or ()) or page is None or not page.space_id:
+        return ""
+    return f"\n\nThe user is working in a space. The spaces skill's instructions:\n{_skill_body()}"
 
 
 async def skill_line(ctx: ToolContext, loaded: Collection[str] | None) -> str:

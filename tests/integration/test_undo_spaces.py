@@ -232,7 +232,7 @@ async def test_the_button_and_a_typed_undo_agree_with_the_chat_tool(
     await spend(uow, alice, clock, "dinner with Sam", "88")
     clock.later(minutes=30)
     await add_task(uow, alice, mine, clock, "Print the bibs")
-    service = agent(uow, scripted(), None)
+    service = agent(uow, scripted(), scripted())
     service._clock = lambda: clock.now  # the one time everything here is written at
     replies = await service.quick_action(alice, "undo")
     assert "Spring 5k" in replies[0].text and "adding the task" in replies[0].text
@@ -277,7 +277,7 @@ async def test_the_undo_button_under_a_reply_takes_the_space_change_not_the_expe
     await spend(uow, alice, clock, "dinner with Sam", "88")
     clock.later(minutes=30)
     await add_task(uow, alice, mine, clock, "Print the bibs")
-    service = agent(uow, scripted(), None)
+    service = agent(uow, scripted(), scripted())
     service._clock = lambda: clock.now
     replies = await service.press(alice, "act:undo")
     assert "adding the task" in replies[0].text and await ledger_total(uow, alice) == 1
