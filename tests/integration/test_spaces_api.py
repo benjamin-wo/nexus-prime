@@ -1020,3 +1020,121 @@ async def test_no_item_is_ever_added_to_a_space_without_a_version_bump(uow: UowF
     )
     assert changed.view.space.version == made.view.space.version + 1
     assert changed.view.space.updated_at == NOW + timedelta(minutes=5)
+
+
+# --- an item no block shows -----------------------------------------------------------------------
+
+RACE_PAGE = {"blocks": [{"block": "race", "version": 1, "items": ["run"], "heading": "The 10k"}]}
+
+
+async def race_space(uow: UowFactory, me: UserId) -> SpaceId:
+    made = await make_space(uow, me, items=[DraftItem("run", RUN)], layout=RACE_PAGE)
+    return sid(made)
+
+
+def shown(change: space_cases.Change) -> set[str]:
+    return {i for b in change.view.blocks for i in b["itemIds"]}
+
+
+@pytest.mark.parametrize(
+    ("raw", "block", "heading"),
+    [
+        ({"kind": "person", "name": "Tom"}, "table", "People"),
+        ({"kind": "cost", "label": "Hall", "amount": "300", "currency": "SGD"}, "layers", "Costs"),
+        ({"kind": "note", "text": "Bring water"}, "notes", "Notes"),
+        ({"kind": "task", "title": "Book the bus"}, "list", "Tasks"),
+        ({"kind": "task", "title": "Book", "due": "2027-01-05"}, "flags", "Tasks"),
+        (
+            {"kind": "measure", "label": "Books read", "unit": "count", "adds_up": True},
+            "trend",
+            "Books read",
+        ),
+    ],
+)
+async def test_an_item_no_block_shows_gets_the_block_for_its_kind_and_one_undo_takes_both_away(
+    uow: UowFactory, raw: dict[str, Any], block: str, heading: str
+) -> None:
+    me = await person(uow, MEMBER)
+    space_id = await race_space(uow, me)
+    added = await space_cases.add_item(uow(), me, space_id, raw, op_id=uuid4(), now=NOW)
+    assert str(added.changed[0]) in shown(added)  # it can be seen, opened, edited, deleted
+    assert [b["block"] for b in added.view.blocks][-1] == block
+    assert added.view.blocks[-1]["heading"] == heading
+    assert added.undo is not None
+    undone = await space_cases.undo(uow(), me, added.undo.token, now=NOW)
+    assert undone is not None
+    assert [b["block"] for b in undone.blocks] == ["race"]
+    assert [i.data.kind for i in undone.items] == ["measure"]
+
+
+async def test_an_item_a_block_already_shows_changes_no_layout(uow: UowFactory) -> None:
+    me = await person(uow, MEMBER)
+    made = await make_space(uow, me, items=[DraftItem("t1", {"kind": "task", "title": "Book"})])
+    added = await space_cases.add_item(
+        uow(), me, sid(made), {"kind": "person", "name": "Tom"}, op_id=uuid4(), now=NOW
+    )
+    assert added.view.space.layout == made.view.space.layout
+    assert str(added.changed[0]) in shown(added)
+
+
+async def test_a_result_whose_measure_has_no_block_gets_one_for_the_measure(
+    uow: UowFactory,
+) -> None:
+    me = await person(uow, MEMBER)
+    made = await make_space(
+        uow,
+        me,
+        items=[DraftItem("run", RUN), DraftItem("t1", {"kind": "task", "title": "Rest"})],
+        layout={"blocks": [{"block": "list", "version": 1, "kinds": ["task"], "heading": "Tasks"}]},
+    )
+    measure = next(i.id for i in made.view.items if i.data.kind == "measure")
+    raw = {"kind": "result", "measure_id": str(measure), "value": "3100", "on": "2026-12-20"}
+    added = await space_cases.add_item(uow(), me, sid(made), raw, op_id=uuid4(), now=NOW)
+    assert str(added.changed[0]) in shown(added)
+    assert [b["block"] for b in added.view.blocks] == [
+        "list",
+        "race",
+    ]  # one block, over the measure
+    again = await space_cases.add_item(
+        uow(), me, sid(made), raw | {"on": "2026-12-21"}, op_id=uuid4(), now=NOW
+    )
+    assert len(again.view.blocks) == 2
+
+
+async def test_a_full_page_still_takes_the_item_and_says_nothing_shows_it(
+    uow: UowFactory,
+) -> None:
+    me = await person(uow, MEMBER)
+    items = [DraftItem(f"m{n}", RUN | {"label": f"Run {n}"}) for n in range(8)]
+    blocks = [
+        {"block": "trend", "version": 1, "items": [f"m{n}"], "heading": f"R{n}"} for n in range(8)
+    ]
+    made = await make_space(uow, me, items=items, layout={"blocks": blocks})
+    added = await space_cases.add_item(
+        uow(), me, sid(made), {"kind": "person", "name": "Tom"}, op_id=uuid4(), now=NOW
+    )
+    assert len(added.view.blocks) == 8 and str(added.changed[0]) not in shown(added)
+    assert added.undo is not None and len(added.view.items) == 9
+
+
+async def test_undo_of_an_add_keeps_a_page_that_was_changed_since(uow: UowFactory) -> None:
+    me = await person(uow, MEMBER)
+    space_id = await race_space(uow, me)
+    added = await space_cases.add_item(
+        uow(), me, space_id, {"kind": "person", "name": "Tom"}, op_id=uuid4(), now=NOW
+    )
+    layout = added.view.space.layout.model_dump(mode="json")
+    layout["blocks"][-1]["heading"] = "Guests"
+    await space_cases.change_space(
+        uow(),
+        me,
+        space_id,
+        space_cases.SpaceEdit(layout=layout),
+        op_id=uuid4(),
+        version=None,
+        now=NOW,
+    )
+    assert added.undo is not None
+    undone = await space_cases.undo(uow(), me, added.undo.token, now=NOW)
+    assert undone is not None and [i.data.kind for i in undone.items] == ["measure"]
+    assert [b["heading"] for b in undone.blocks] == ["The 10k", "Guests"]  # their later edit stays

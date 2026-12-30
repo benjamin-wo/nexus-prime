@@ -895,21 +895,57 @@ async def test_a_spent_cost_is_added_whichever_field_names_it(
     assert undo_of(buttons)
 
 
-async def test_a_cost_no_block_shows_asks_for_a_block(uow: UowFactory, alice: UserId) -> None:
-    await on(uow, alice)
+async def party_without_costs(uow: UowFactory, alice: UserId, blocks: list[dict[str, Any]]) -> Any:
     space = new_space(user_id=alice, title="Party", look=Look.TRACK, now=NOW)
-    raj = new_item(space, [], parse_item({"kind": "person", "name": "Raj"}), NOW)
+    made: list[Item] = []
+    for raw in (
+        {"kind": "person", "name": "Raj"},
+        {"kind": "task", "title": "Book the hall"},
+        {"kind": "note", "text": "Bring chairs"},
+    ):
+        made.append(new_item(space, made, parse_item(raw), NOW))
+    space = replace(space, layout=validate_layout({"blocks": blocks}, block_items(made)))
+    await space_cases.create_space(uow(), alice, space, made, op_id=uuid4(), now=NOW)
+    return space
+
+
+async def test_a_cost_no_block_shows_gets_the_costs_block_and_one_undo_takes_both_away(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
     table = {"block": "table", "version": 1, "items": [], "heading": "Guests"}
-    space = replace(space, layout=validate_layout({"blocks": [table]}, block_items([raj])))
-    await space_cases.create_space(uow(), alice, space, [raj], op_id=uuid4(), now=NOW)
+    space = await party_without_costs(uow, alice, [table])
     change = {"action": "add", "kind": "cost", "title": "Drinks", "amount": "120"}
     args = {"space": str(space.id), "changes": [change]}
-    text, error, _ = await run(uow, alice, "update_space_items", args)
-    assert error is None and "no block of the page shows costs" in text
-    block = {"op": "add", "block": "layers", "heading": "Costs"}
-    args = {"space": str(space.id), "blocks": [block]}
-    text, error, _ = await run(uow, alice, "update_space", args)
+    text, error, buttons = await run(uow, alice, "update_space_items", args)
     assert error is None and "Drinks" in text and "120.00" in text
+    assert "Costs" in text and "nothing on the page shows" not in text  # one block, not two
+    view = await space_cases.get_space(uow(), alice, space.id, now=NOW)
+    assert [b["block"] for b in view.blocks] == ["table", "layers"]
+    await space_press(uow, alice, undo_of(buttons), NOW, ORIGIN)
+    view = await space_cases.get_space(uow(), alice, space.id, now=NOW)
+    assert [b["block"] for b in view.blocks] == ["table"] and len(view.items) == 3
+
+
+async def test_a_cost_on_a_full_page_is_saved_and_the_model_is_told_nothing_shows_it(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    # Eight blocks, none of them showing costs: lists of the other kinds.
+    kinds = [["person"], ["task"], ["note"], ["person", "task"], ["person", "note"]]
+    kinds += [["task", "note"], ["person", "task", "note"], ["measure"]]
+    eight = [
+        {"block": "list", "version": 1, "items": [], "kinds": k, "heading": f"Block {n}"}
+        for n, k in enumerate(kinds)
+    ]
+    space = await party_without_costs(uow, alice, eight)
+    change = {"action": "add", "kind": "cost", "title": "Drinks", "amount": "120"}
+    args = {"space": str(space.id), "changes": [change]}
+    text, error, buttons = await run(uow, alice, "update_space_items", args)
+    assert error is None and "Saved, but nothing on the page shows an item you added" in text
+    assert "update_space" not in text and undo_of(buttons)
+    view = await space_cases.get_space(uow(), alice, space.id, now=NOW)
+    assert len(view.blocks) == 8 and len(view.items) == 4
 
 
 async def test_a_time_with_no_distance_is_added_and_logged_as_a_clock(

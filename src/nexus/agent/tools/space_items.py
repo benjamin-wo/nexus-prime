@@ -417,15 +417,15 @@ async def _apply(ctx: ToolContext, space_id: UUID, c: ItemChange) -> tuple[space
             return change, f"removed the {item.data.kind}"
 
 
-def _unseen(changes: list[ItemChange]) -> str:
-    """What to do when no block of the page shows what changed: saved, but the user would look
-    at the page and see nothing."""
-    if any(c.action == "add" and c.kind == "cost" for c in changes):
-        return (
-            "(It is saved, but no block of the page shows costs. Call update_space now to add "
-            "one, so the user sees it: op add, block layers, heading Costs, no items.)"
-        )
-    return "(no block shows it)"
+def _unseen(count: int) -> str:
+    """What to say when the item just added is saved but no block shows it: adding the block for
+    it was tried first, so the page is full (``update_space`` would be refused too)."""
+    what = "an item you added" if count == 1 else f"{count} items you added"
+    return (
+        f"(Saved, but nothing on the page shows {what}: the page already has as many blocks as "
+        "it can hold. Tell the user so plainly. They would need to remove or change a block "
+        "before it shows; do not say it is on the page.)"
+    )
 
 
 async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
@@ -436,6 +436,7 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
     done: list[str] = []
     tokens: list[str] = []
     touched: set[str] = set()
+    added: list[str] = []
     after = view
     problem: str | None = None
     for n, c in enumerate(a.changes, start=1):
@@ -446,6 +447,8 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
             break
         after = change.view
         touched |= {str(i) for i in change.changed}
+        if c.action == "add":
+            added += [str(i) for i in change.changed]
         if change.undo is None:
             done.append(f"{what} (nothing was different)")
             continue
@@ -458,7 +461,13 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
         lines.append(problem)
     if touched:
         lines.append("Where it stands now (finished figures: quote them as they are):")
-        lines.append(blocks_text(after, touching=frozenset(touched)) or _unseen(a.changes))
+        on_page = {i for b in after.blocks for i in b["itemIds"]}
+        hidden = [i for i in added if i not in on_page]
+        text = blocks_text(after, touching=frozenset(touched))
+        if text or not hidden:
+            lines.append(text or "(no block shows it)")
+        if hidden:
+            lines.append(_unseen(len(hidden)))
     link = common.link_text(ctx, space.id)
     if link:
         lines.append(f"Link: {link}")

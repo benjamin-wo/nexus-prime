@@ -255,7 +255,8 @@ SPACE_CASES: tuple[Case, ...] = (
         forbid=("make_space", "update_space", "close_space"),
         confirms=False,
     ),
-    # The page shows no costs yet: they are added to it, so the user sees what they said.
+    # The page shows no costs yet: adding the cost puts the block for it on the page, so the
+    # model does not add a second one.
     SpaceCase(
         "space-first-cost-gets-a-block",
         "spaces",
@@ -265,9 +266,8 @@ SPACE_CASES: tuple[Case, ...] = (
         calls=(
             Call("log_expense", {"amount": "221"}),
             LINKED,
-            Call("update_space", {"blocks": Has("layers")}),
         ),
-        forbid=("make_space", "close_space"),
+        forbid=("make_space", "close_space", "update_space"),
     ),
     # Logged a moment ago and only then said to be for the space: linked, not logged again.
     SpaceCase(

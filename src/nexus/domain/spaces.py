@@ -40,11 +40,18 @@ from pydantic import (
 )
 
 from nexus.domain.blocks import (
+    MAX_BLOCKS,
+    BlockName,
     ItemKind,
     Layout,
     LayoutBlock,
     Look,
     SpaceItem,
+    check_layout,
+    limit_problem,
+    live_blocks,
+    resolve_items,
+    spec,
     validate_layout,
 )
 from nexus.domain.errors import Conflict, InvalidInput
@@ -562,6 +569,61 @@ def block_items(items: Sequence[Item]) -> list[SpaceItem]:
             case NoteData():
                 out.append(SpaceItem(ident, ItemKind.NOTE))
     return out
+
+
+def _block(name: BlockName, heading: str, fallback: str, **fields: Any) -> LayoutBlock:
+    """A block of the catalogue's current version; a heading that is not plain text (a title
+    the user wrote may hold a tag or a link) is swapped for ``fallback``."""
+    try:
+        return LayoutBlock(block=name, version=spec(name).version, heading=heading[:40], **fields)
+    except ValidationError:
+        return LayoutBlock(block=name, version=spec(name).version, heading=fallback, **fields)
+
+
+def _block_for(owner: Item, facts: Sequence[SpaceItem]) -> LayoutBlock:
+    """The block that shows an item of this kind, as the catalogue's own questions go: people
+    are "who's in?", costs "where is the money going?", a measure the first of race, fill and
+    trend whose limits it meets, tasks with a date "what's next?" and the rest a plain list."""
+    data = owner.data
+    this = str(owner.id)
+    match data:
+        case MeasureData():
+            fact = [f for f in facts if f.id == this]
+            name = next(
+                (n for n in (BlockName.RACE, BlockName.FILL) if not limit_problem(n, fact)), None
+            )
+            return _block(name or BlockName.TREND, data.label, "Measure", items=(this,))
+        case PersonData():
+            return _block(BlockName.TABLE, "People", "People")
+        case CostData():
+            return _block(BlockName.LAYERS, "Costs", "Costs")
+        case NoteData():
+            return _block(BlockName.NOTES, "Notes", "Notes")
+        case TaskData():
+            if data.due is not None:
+                return _block(BlockName.FLAGS, "Tasks", "Tasks")
+            return _block(BlockName.LIST, "Tasks", "Tasks", kinds=(ItemKind.TASK,))
+        case _:
+            raise ValueError("a result is shown with its measure")
+
+
+def layout_showing(layout: Layout, items: Sequence[Item], new: Item) -> Layout | None:
+    """``layout`` as it must be for the page to show ``new`` (``items`` holds it): the same when
+    a block already shows it, else with the default block for its kind added at the end (for a
+    result, the block of its measure). ``None`` when the page has no room for another block or
+    the block would not be a valid layout: the item is then saved but nothing shows it."""
+    facts = block_items(items)
+    if any(
+        str(new.id) in {i.id for i in resolve_items(e, facts)} for e in live_blocks(layout, facts)
+    ):
+        return layout
+    if len(layout.blocks) >= MAX_BLOCKS:
+        return None
+    owner = new
+    if isinstance(new.data, ResultData):
+        owner = _find(items, new.data.measure_id) or new
+    grown = Layout(blocks=(*layout.blocks, _block_for(owner, facts)))
+    return None if check_layout(grown, facts, allow_retired=True) else grown
 
 
 def _find(items: Sequence[Item], item_id: UUID) -> Item | None:

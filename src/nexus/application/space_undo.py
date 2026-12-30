@@ -6,7 +6,10 @@ with a plain sentence rather than overwrite. Recipes:
 
 - ``fields``: ``before`` (what to put back) and ``expect`` (what must still be there) for a
   space's own fields: title, look, goal date, budget, body tracking, layout, status.
-- ``added``: the items the change added, as they were; Undo removes them if unchanged.
+- ``added``: the items the change added, as they were; Undo removes them if unchanged. When the
+  change also added the block that shows them, ``layout`` holds that ``fields`` recipe and Undo
+  puts the page back too, unless the page was changed again since (it then keeps the later
+  layout; a block over items that are gone is simply not drawn).
 - ``edited``: an item's data before and after.
 - ``removed``: the items that went (a measure and its results), with their ids, positions and
   times; Undo puts them back under the same ids, so a layout that named them shows them again.
@@ -179,6 +182,20 @@ async def undo_added(
             raise Conflict(CANT_UNDO.format(what="its results"))
     for item_id in ids:
         await work.spaces.remove_item(user_id, space.id, ItemId(item_id))
+
+
+def restore_added_layout(
+    space: Space, items: Sequence[Item], recipe: Mapping[str, Any], now: datetime
+) -> Space:
+    """The space after Undo of an ``added`` change, one version on: with the page as it was
+    before when the change also added a block and the page is still as it left it. ``items``
+    are those before Undo."""
+    layout = recipe.get("layout")
+    if layout is not None and all(field_value(space, k) == v for k, v in layout["expect"].items()):
+        gone = {UUID(s["id"]) for s in recipe["items"]}
+        kept = [i for i in items if i.id not in gone]
+        return with_layout(space, layout["before"]["layout"], kept, now, allow_retired=True)
+    return replace(space, version=space.version + 1, updated_at=now)
 
 
 async def undo_edited(

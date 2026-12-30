@@ -42,6 +42,7 @@ from nexus.application.space_undo import (
     field_recipe,
     field_value,
     find,
+    restore_added_layout,
     restore_fields,
     snapshot,
     undo_added,
@@ -67,6 +68,7 @@ from nexus.domain.spaces import (
     edit_item,
     edit_space,
     ids_removed_with,
+    layout_showing,
     new_item,
     parse_item,
     unarchive,
@@ -545,14 +547,24 @@ async def add_item(
     now: datetime,
 ) -> Change:
     """Add an item (``raw`` has its ``kind`` and fields). A linked cost needs a live money-out
-    transaction of the user's."""
+    transaction of the user's. When no block of the page shows the new item, the block for its
+    kind is added in the same change, and the same Undo takes both away; when the page already
+    has 8 blocks the item is still saved and nothing shows it (the caller says so)."""
 
     async def core(work: SpaceUnitOfWork, user: User, space: Space, items: list[Item]) -> _Done:
         item = new_item(space, items, parse_item(raw), now)
         stored = await work.spaces.add_item(user.id, item)
-        recipe = {"kind": "added", "items": [{"id": str(stored.id), "data": data_json(stored)}]}
+        recipe: dict[str, Any] = {
+            "kind": "added",
+            "items": [{"id": str(stored.id), "data": data_json(stored)}],
+        }
+        after = _touch(space, now)
+        layout = layout_showing(space.layout, [*items, stored], stored)
+        if layout is not None and layout != space.layout:
+            after = replace(after, layout=layout)
+            recipe["layout"] = field_recipe(space, after, ["layout"])
         label = f"Undo adding the {stored.data.kind}"
-        return _Done(_touch(space, now), label, (stored.id,), recipe)
+        return _Done(after, label, (stored.id,), recipe)
 
     return await _change(uow, user_id, space_id, op_id, now, core)
 
@@ -658,7 +670,7 @@ async def undo(uow: UnitOfWork, user_id: UserId, token: str, *, now: datetime) -
                 after = await restore_fields(work, user_id, space, items, recipe, now)
             case "added":
                 await undo_added(work, user_id, space, items, recipe)
-                after = _touch(space, now)
+                after = restore_added_layout(space, items, recipe, now)
             case "edited":
                 await undo_edited(work, user_id, space, items, recipe, now)
                 after = _touch(space, now)

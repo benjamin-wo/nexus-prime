@@ -103,12 +103,7 @@ async def test_the_space_cases_pass_when_the_agent_does_the_right_thing(
         ),
         "space-bought-for-it-on-open-page": spent("Pork and beef", 221, "221, in Sam's party too."),
         "space-paid-for-it-on-open-page": spent("Balloons", 60, "60, in Sam's party too."),
-        "space-first-cost-gets-a-block": spent(
-            "Pork and beef",
-            221,
-            "221, in Sam's party too.",
-            call("update_space", blocks=[{"op": "add", "block": "layers", "heading": "Costs"}]),
-        ),
+        "space-first-cost-gets-a-block": spent("Pork and beef", 221, "221, in Sam's party too."),
         "space-pays-for-a-planned-cost": (
             call("log_expense", amount=48, category="Groceries", merchant="Cake"),
             LOAD,

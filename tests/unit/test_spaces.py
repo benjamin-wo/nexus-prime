@@ -34,6 +34,7 @@ from nexus.domain.spaces import (
     edit_space,
     ids_removed_with,
     item_to_json,
+    layout_showing,
     new_item,
     new_space,
     parse_item,
@@ -630,3 +631,114 @@ def test_a_stated_currency_is_its_code_or_none(text: str | None, code: str | Non
 def test_a_sign_that_could_be_two_currencies_is_not_guessed() -> None:
     with pytest.raises(InvalidInput):
         stated_currency("¥")
+
+
+# --- a block that shows what was just added ---------------------------------------------------
+
+
+def blocks_of(layout: Any) -> list[tuple[str, str]]:
+    return [(b.block, b.heading) for b in layout.blocks]
+
+
+def test_a_block_that_shows_the_new_item_leaves_the_layout_alone() -> None:
+    sp = space()
+    items = add(sp, [], {"kind": "person", "name": "Tom"})
+    assert layout_showing(sp.layout, items, items[-1]) is sp.layout  # "Everything" lists people
+
+
+@pytest.mark.parametrize(
+    ("raw", "block"),
+    [
+        ({"kind": "person", "name": "Tom"}, ("table", "People")),
+        ({"kind": "cost", "label": "Hall", "amount": "30", "currency": "SGD"}, ("layers", "Costs")),
+        ({"kind": "note", "text": "x"}, ("notes", "Notes")),
+        ({"kind": "task", "title": "Book"}, ("list", "Tasks")),
+        ({"kind": "task", "title": "Book", "due": "2027-01-05"}, ("flags", "Tasks")),
+    ],
+)
+def test_a_new_item_no_block_shows_gets_the_block_for_its_kind(
+    raw: dict[str, Any], block: tuple[str, str]
+) -> None:
+    sp = space()
+    items = add(sp, [], {"kind": "task", "title": "Rest", "due": "2027-01-06"})
+    flags = {"blocks": [{"block": "flags", "version": 1, "items": [], "heading": "Next"}]}
+    sp = with_layout(sp, flags, items, NOW)
+    items = add(sp, items, raw)
+    grown = layout_showing(sp.layout, items, items[-1])
+    if raw["kind"] == "task":  # the flags block already shows every task
+        assert grown is sp.layout
+        return
+    assert grown is not None and blocks_of(grown) == [("flags", "Next"), block]
+
+
+@pytest.mark.parametrize(
+    ("raw", "block"),
+    [
+        ({"target": "1440"}, "race"),
+        ({}, "trend"),
+    ],
+)
+def test_a_new_timed_measure_gets_race_when_it_has_a_target_else_trend(
+    raw: dict[str, Any], block: str
+) -> None:
+    sp = space()
+    items = add(sp, [], {"kind": "note", "text": "x"})
+    notes = {"blocks": [{"block": "notes", "version": 1, "items": [], "heading": "Notes"}]}
+    sp = with_layout(sp, notes, items, NOW)
+    items = timed(sp, items, **raw)
+    grown = layout_showing(sp.layout, items, items[-1])
+    assert grown is not None
+    assert [b.block for b in grown.blocks] == ["notes", block]
+    assert (
+        grown.blocks[-1].items == (str(items[-1].id),) and grown.blocks[-1].heading == "5 km time"
+    )
+
+
+def test_a_new_count_with_a_target_gets_fill() -> None:
+    sp = space()
+    items = add(sp, [], {"kind": "note", "text": "x"})
+    sp = with_layout(
+        sp, {"blocks": [{"block": "notes", "version": 1, "heading": "Notes"}]}, items, NOW
+    )
+    raw = {"kind": "measure", "label": "Books", "unit": "count", "adds_up": True, "target": "24"}
+    items = add(sp, items, raw)
+    grown = layout_showing(sp.layout, items, items[-1])
+    assert grown is not None and grown.blocks[-1].block == "fill"
+
+
+def test_a_measure_title_that_is_not_plain_text_cannot_be_a_heading() -> None:
+    sp = space()
+    items = add(sp, [], {"kind": "note", "text": "x"})
+    sp = with_layout(
+        sp, {"blocks": [{"block": "notes", "version": 1, "heading": "Notes"}]}, items, NOW
+    )
+    items = timed(sp, items, label="see https://example.com now")
+    grown = layout_showing(sp.layout, items, items[-1])
+    assert grown is not None and grown.blocks[-1].heading == "Measure"
+
+
+def test_a_result_is_shown_by_the_block_of_its_measure() -> None:
+    sp = space()
+    items = timed(sp, [], target="1440")
+    items = add(sp, items, {"kind": "note", "text": "x"})
+    sp = with_layout(
+        sp, {"blocks": [{"block": "notes", "version": 1, "heading": "Notes"}]}, items, NOW
+    )
+    raw = {"kind": "result", "measure_id": str(items[0].id), "value": "1500", "on": "2026-12-20"}
+    items = add(sp, items, raw)
+    grown = layout_showing(sp.layout, items, items[-1])
+    assert grown is not None and blocks_of(grown) == [("notes", "Notes"), ("race", "5 km time")]
+
+
+def test_a_full_page_gets_no_block() -> None:
+    sp = space()
+    items: list[Item] = []
+    for n in range(8):
+        items = add(sp, items, {"kind": "measure", "label": f"Lap {n}", "unit": "number"})
+    blocks = [
+        {"block": "trend", "version": 1, "items": [str(m.id)], "heading": f"Lap {n}"}
+        for n, m in enumerate(items)
+    ]
+    sp = with_layout(sp, {"blocks": blocks}, items, NOW)
+    items = add(sp, items, {"kind": "person", "name": "Tom"})
+    assert layout_showing(sp.layout, items, items[-1]) is None

@@ -170,6 +170,15 @@ export function labelOf(item: SpaceItemJson, items: SpaceItemJson[]): string {
   }
 }
 
+/** What to add to "Added Tom." when none of the page's blocks shows what was just added (the server puts the block
+ * for it on the page, but a page already holds as many blocks as it can): saved, and said plainly not to be seen. */
+export function unseenNote(changed: string[], blocks: RenderedBlock[]): string {
+  const seen = new Set(blocks.flatMap((b) => b.itemIds));
+  return changed.length > 0 && changed.every((id) => !seen.has(id))
+    ? " It is saved, but nothing on this page shows it: the page has no room for another block."
+    : "";
+}
+
 const SHORT_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 /** "29 Dec" from "2026-12-29". */
 export function shortDate(iso: string): string {
