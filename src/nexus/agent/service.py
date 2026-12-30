@@ -1580,10 +1580,10 @@ class AgentService:
                 async with self._locks[actor]:
                     await self._decline_pending(actor)
                     try:
-                        result = await undo_cases.undo_latest(self._uow(), actor)
+                        result = await undo_cases.undo_latest(self._uow(), actor, now=self._clock())
                     except NexusError as exc:
-                        return [Reply(str(exc).capitalize() + ".")]
-                if isinstance(result, undo_cases.TripUndo):
+                        return [Reply(undo_cases.said(exc))]
+                if isinstance(result, undo_cases.TripUndo | undo_cases.SpaceUndo):
                     return [Reply(result.message())]
                 tx = result.transaction
                 what = f"{tx.amount} {tx.counterparty}" if tx.counterparty else str(tx.amount)

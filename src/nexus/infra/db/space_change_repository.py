@@ -6,17 +6,19 @@ first's record. The unique index on (user, request id) holds behind that. Row-le
 shows each user only their own rows, so another user's token reads as absent.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, insert, select, text, update
+from sqlalchemy import delete, func, insert, select, text, update
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nexus.application.space_ports import ChangeRecord
 from nexus.domain.ledger import UserId
 from nexus.domain.spaces import SpaceId
 from nexus.infra.db.space_tables import space_changes
+
+OPEN_CHANGES = 50  # the most ``open_since`` reads: more than any one reply makes
 
 
 def _record(row: Any) -> ChangeRecord:
@@ -53,6 +55,11 @@ class SqlSpaceChangeRepository:
         return _record(row) if row else None
 
     async def add(self, record: ChangeRecord) -> None:
+        c = space_changes.c
+        newest = select(func.max(c.created_at)).where(c.user_id == record.user_id).scalar_subquery()
+        at = func.greatest(
+            record.created_at, func.coalesce(newest + timedelta(microseconds=1), record.created_at)
+        )
         await self._c.execute(
             insert(space_changes).values(
                 id=record.id,
@@ -62,10 +69,24 @@ class SqlSpaceChangeRepository:
                 label=record.label,
                 changed=[str(i) for i in record.changed],
                 undo=record.undo,
-                created_at=record.created_at,
+                created_at=at,
                 used_at=record.used_at,
             )
         )
+
+    async def open_since(self, user_id: UserId, since: datetime) -> list[ChangeRecord]:
+        c = space_changes.c
+        found = await self._c.execute(
+            select(space_changes)
+            .where(
+                c.user_id == user_id,
+                c.used_at.is_(None),
+                c.created_at >= since,
+            )
+            .order_by(c.created_at.desc())
+            .limit(OPEN_CHANGES)
+        )
+        return [_record(row) for row in found if row.undo is not None]
 
     async def get(self, user_id: UserId, token: UUID, *, lock: bool = False) -> ChangeRecord | None:
         c = space_changes.c

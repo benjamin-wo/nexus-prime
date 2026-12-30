@@ -702,6 +702,23 @@ async def undo(uow: UnitOfWork, user_id: UserId, token: str, *, now: datetime) -
     return await undo_group(uow, user_id, [token], now=now)
 
 
+async def undo_tokens(
+    work: SpaceUnitOfWork, user_id: UserId, tokens: Sequence[str], now: datetime
+) -> Space | None:
+    """The changes behind ``tokens`` put back, newest first, inside the caller's transaction
+    (which commits, or rolls all of it back): the last space put back, or None when the last
+    change undone was creating it. ``Conflict`` as for ``undo_group``."""
+    after: Space | None = None
+    try:
+        for token in tokens:
+            after = await _undo_one(work, user_id, token, now)
+    except Conflict as exc:
+        if len(tokens) > 1 and str(exc).startswith(CANT_UNDO_START):
+            raise Conflict(f"{exc} {NOTHING_UNDONE}") from None
+        raise
+    return after
+
+
 async def undo_group(
     uow: UnitOfWork, user_id: UserId, tokens: Sequence[str], *, now: datetime
 ) -> SpaceView | None:
@@ -712,14 +729,7 @@ async def undo_group(
     work = _work(uow)
     async with work:
         user = await _user(work, user_id)
-        after: Space | None = None
-        try:
-            for token in tokens:
-                after = await _undo_one(work, user_id, token, now)
-        except Conflict as exc:
-            if len(tokens) > 1 and str(exc).startswith(CANT_UNDO_START):
-                raise Conflict(f"{exc} {NOTHING_UNDONE}") from None
-            raise
+        after = await undo_tokens(work, user_id, tokens, now)
         if after is None:
             await work.commit()
             return None

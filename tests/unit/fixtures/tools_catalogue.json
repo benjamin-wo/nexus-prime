@@ -2602,12 +2602,12 @@
     },
     {
       "name": "undo_last_change",
-      "description": "Undo the user's most recent change.",
+      "description": "Undo the user's most recent change, whatever it was (an entry, a trip item, a change to one of their pages). Say what it says was undone. If it says that cannot be undone, say why and stop: do not undo anything else.",
       "schema": {
         "type": "function",
         "function": {
           "name": "undo_last_change",
-          "description": "Undo the user's most recent change.",
+          "description": "Undo the user's most recent change, whatever it was (an entry, a trip item, a change to one of their pages). Say what it says was undone. If it says that cannot be undone, say why and stop: do not undo anything else.",
           "parameters": {
             "properties": {},
             "type": "object"

@@ -36,7 +36,10 @@ tools: [log_expense, find_transactions, edit_transaction, delete_transaction, re
   match, ask which one, listing date, amount and merchant (never ids).
 - "that was a transfer, not an expense" (money put into savings or an investment account):
   load the wallets skill and use `mark_as_move`.
-- "undo" or "that was wrong" right after a change: `undo_last_change`.
+- "undo" or "that was wrong" right after a change: `undo_last_change`. It takes back the newest
+  change of any kind (an entry, a trip item, or a change to a space, with the expense logged in
+  the same reply) and says which: tell the user what it says. If it says it can't, say why; don't
+  undo anything else by hand.
 - Edits, deletes and splits ask the user to confirm; tell them what you're about to do
   in one line and let the confirmation step do the rest.
 

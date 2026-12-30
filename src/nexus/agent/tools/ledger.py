@@ -351,8 +351,8 @@ async def _restore(ctx: ToolContext, a: IdArgs) -> ToolResult:
 
 
 async def _undo(ctx: ToolContext, _: NoArgs) -> ToolResult:
-    result = await undo_cases.undo_latest(ctx.uow(), ctx.user.id)
-    if isinstance(result, undo_cases.TripUndo):
+    result = await undo_cases.undo_latest(ctx.uow(), ctx.user.id, now=ctx.now)
+    if isinstance(result, undo_cases.TripUndo | undo_cases.SpaceUndo):
         return ToolResult(result.message(), wrote=True)
     tx = await show(ctx, result.transaction)
     text = f"Undid the last {result.undone.value}: {tx}"
@@ -469,7 +469,14 @@ SPECS: list[ToolSpec] = [
         confirm=_describe_combine_duplicates,
     ),
     ToolSpec("restore_transaction", "Bring back a deleted transaction.", IdArgs, _restore),
-    ToolSpec("undo_last_change", "Undo the user's most recent change.", NoArgs, _undo),
+    ToolSpec(
+        "undo_last_change",
+        "Undo the user's most recent change, whatever it was (an entry, a trip item, a change "
+        "to one of their pages). Say what it says was undone. If it says that cannot be undone, "
+        "say why and stop: do not undo anything else.",
+        NoArgs,
+        _undo,
+    ),
     ToolSpec(
         "log_receipt_expense",
         "Record an expense read from a receipt photo.",
