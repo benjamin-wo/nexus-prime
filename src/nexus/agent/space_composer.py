@@ -664,6 +664,13 @@ def left_out(draft: SpaceDraft, request: str, today: date) -> list[str]:
     return facts.left_out([*figures, *([draft.budget] if draft.budget else [])], texts)
 
 
+def _draft(reply: ModelReply, v: Vetted, look: Look, layout: Layout) -> SpaceDraft:
+    return SpaceDraft(
+        v.title, look, v.goal_date, v.budget, reply.tracks_body, tuple(v.items), layout,
+        reply.budget_currency,
+    )  # fmt: skip
+
+
 class SpaceComposer:
     """Asks the model for a draft and checks it. ``model`` is any chat model that takes tools,
     such as ``build_chat_models(settings).primary``."""
@@ -742,10 +749,7 @@ class SpaceComposer:
         problems += layout_problems
         draft = None
         if not problems and layout is not None and look is not None:
-            draft = SpaceDraft(
-                v.title, look, v.goal_date, v.budget, reply.tracks_body, tuple(v.items), layout,
-                reply.budget_currency,
-            )  # fmt: skip
+            draft = _draft(reply, v, look, layout)
         return draft, problems, not layout_problems, v.invented
 
     def _give_up(
@@ -766,15 +770,9 @@ class SpaceComposer:
                 _title_from(request), Look.TRACK, None, None, False, (), fallback_layout()
             )
             return Composition(
-                draft,
-                calls,
-                first_layout_ok,
-                False,
-                True,
-                invented,
-                ("the whole answer",),
+                draft, calls, first_layout_ok, False, True, invented, ("the whole answer",),
                 tuple(problems),
-            )
+            )  # fmt: skip
         if reply.outcome is not Outcome.SPACE:
             # It never produced a usable question or reason; a space is not made from that.
             return Composition(
@@ -786,10 +784,7 @@ class SpaceComposer:
         if layout is None:
             layout = fallback_layout()
             removed.append("the layout")
-        draft = SpaceDraft(
-            v.title, _look(reply.look) or Look.TRACK, v.goal_date, v.budget, reply.tracks_body,
-            tuple(v.items), layout, reply.budget_currency,
-        )  # fmt: skip
+        draft = _draft(reply, v, _look(reply.look) or Look.TRACK, layout)
         fell = bool(layout_problems)
         return Composition(
             draft, calls, first_layout_ok, False, fell, invented, tuple(removed), tuple(problems),
