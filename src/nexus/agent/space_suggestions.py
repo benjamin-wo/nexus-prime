@@ -338,7 +338,9 @@ def _measure_line(m: MeasureData) -> str:
         UnitKind.DISTANCE_TIME: f"a time over {(m.distance_m or 0) / 1000:g} km",
         UnitKind.COUNT: "a whole number",
         UnitKind.AMOUNT: f"an amount in {m.currency}",
-        UnitKind.NUMBER: f"a number{' in ' + m.unit_label if m.unit_label else ''}",
+        UnitKind.NUMBER: "a time"
+        if m.is_time
+        else f"a number{' in ' + m.unit_label if m.unit_label else ''}",
     }[m.unit]
     return f"measure {_one(m.label)}: {how}"
 
@@ -518,7 +520,8 @@ def _figure(measure: MeasureData | None, value: str | None) -> Decimal:
     not written the way that measure takes it."""
     text = (value or "").strip().replace(",", "")
     try:
-        if measure is not None and measure.unit is UnitKind.DISTANCE_TIME:
+        distance = measure is not None and measure.unit is UnitKind.DISTANCE_TIME
+        if distance or (measure is not None and measure.is_time and ":" in text):
             if not _TIME.match(text):
                 raise _Refused("time-form")
             total = Decimal(0)

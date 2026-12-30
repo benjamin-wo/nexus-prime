@@ -1,7 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { Measured } from "./blocks";
+import { Measured, overflowWidth } from "./blocks";
 
 describe("Measured", () => {
   let resized: () => void;
@@ -47,5 +47,28 @@ describe("Measured", () => {
     finish();
     await act(() => vi.advanceTimersByTimeAsync(1600));
     expect(onOverflow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("overflowWidth", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** A 380 px box whose one inner part starts 100 px to its left, inside a wrapper that clips or does not. */
+  function box(overflowX: string) {
+    const el = document.createElement("div");
+    el.innerHTML = `<div style="overflow-x: ${overflowX}"><i></i></div>`;
+    document.body.append(el);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return (this.tagName === "I" ? { width: 380, height: 20, left: -100, right: 280 } : { width: 380, height: 20, left: 0, right: 380 }) as DOMRect;
+    });
+    return el;
+  }
+
+  it("ignores a part its own wrapper cuts off, such as a progress bar's unfilled side", () => {
+    expect(overflowWidth(box("hidden"))).toBeNull();
+  });
+
+  it("still finds a part that sticks out where it can be seen", () => {
+    expect(overflowWidth(box("visible"))).toBe(380);
   });
 });

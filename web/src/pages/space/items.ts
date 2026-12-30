@@ -94,12 +94,20 @@ export function formatKm(metres: number): string {
 
 /** "42.5" from "42.5000", "12" from "12.0000": the digits a person typed, without the padding the server keeps. */
 export function plainNumber(value: string): string {
+  if (/e/i.test(value) && Number.isFinite(Number(value))) return String(Number(value)); // "5E+1"
   return /\./.test(value) ? value.replace(/0+$/, "").replace(/\.$/, "") : value;
+}
+
+/** Whether a measure's figures are seconds, read and typed as a clock: a time over a distance, or a number counted in
+ * seconds (a run whose distance nobody gave, a plank). The server's rule is `MeasureData.is_time`. */
+export function isTime(measure: Pick<Measure, "unit" | "unit_label">): boolean {
+  if (measure.unit === "distance_time") return true;
+  return measure.unit === "number" && /^(s|secs?|seconds?)$/i.test(measure.unit_label ?? "");
 }
 
 /** A result's value as the person reads it, by the unit of its measure. */
 export function valueText(measure: Measure, value: string): string {
-  if (measure.unit === "distance_time") return formatTime(value);
+  if (isTime(measure)) return formatTime(value);
   const plain = plainNumber(value);
   if (measure.unit === "amount") return `${measure.currency ?? ""} ${plain}`.trim();
   if (measure.unit === "number" && measure.unit_label) return `${plain} ${measure.unit_label}`;
@@ -108,9 +116,8 @@ export function valueText(measure: Measure, value: string): string {
 
 /** What the one field of a result form is called, and a hint for it, by the unit of its measure. */
 export function resultField(measure: Measure): { label: string; hint: string; inputMode: "numeric" | "decimal" | "text" } {
+  if (isTime(measure)) return { label: "Time", hint: "Minutes and seconds, like 24:10", inputMode: "text" };
   switch (measure.unit) {
-    case "distance_time":
-      return { label: "Time", hint: "Minutes and seconds, like 24:10", inputMode: "text" };
     case "count":
       return { label: "How many", hint: "A whole number", inputMode: "numeric" };
     case "amount":
@@ -123,7 +130,7 @@ export function resultField(measure: Measure): { label: string; hint: string; in
 /** A typed result for a measure as the server wants it (seconds as text, a whole count, an amount), or the sentence
  * that says what to fix. */
 export function readResult(measure: Measure, text: string): { value: string } | { error: string } {
-  if (measure.unit === "distance_time") {
+  if (isTime(measure)) {
     const seconds = parseTime(text);
     return seconds === null ? { error: "Type a time like 24:10, minutes then seconds." } : { value: String(seconds) };
   }
@@ -138,7 +145,7 @@ export function readResult(measure: Measure, text: string): { value: string } | 
 /** The target of a measure as it is typed, to start an edit form from. */
 export function targetText(measure: Measure): string {
   if (measure.target === null) return "";
-  return measure.unit === "distance_time" ? formatTime(measure.target) : plainNumber(measure.target);
+  return isTime(measure) ? formatTime(measure.target) : plainNumber(measure.target);
 }
 
 // --- labels --------------------------------------------------------------------------------------
@@ -170,6 +177,15 @@ export function shortDate(iso: string): string {
   return Number.isFinite(y) ? SHORT_DATE.format(new Date(Date.UTC(y, m - 1, d))) : iso;
 }
 
+/** The goal date as the line under a space's title: "2 February", with the year when it is not this one. How far off
+ * it is stands beside it as the countdown, so it is not said twice. */
+export function goalLine(goal: string | null, today: string): string | null {
+  if (!goal) return null;
+  const year = goal.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric";
+  const text = new Date(`${goal}T00:00:00Z`);
+  return Number.isNaN(text.getTime()) ? null : text.toLocaleDateString("en-GB", { day: "numeric", month: "long", year, timeZone: "UTC" });
+}
+
 /** The plain list a block is swapped for when it will not fit its container: the items it shows, by their labels
  * (a measure also brings its results along, newest first, since those are what its picture drew). Built here from the
  * space's own items, so it needs no new request. */
@@ -185,11 +201,12 @@ export function fallbackBlock(block: RenderedBlock, items: SpaceItemJson[]): Ren
     const measure = d.kind === "result" ? items.find((i) => i.id === d.measure_id) : undefined;
     const unit = measure && measure.data.kind === "measure" ? measure.data : null;
     const text = d.kind === "result" && unit ? valueText(unit, d.value) : null;
+    const target = d.kind === "measure" && d.target !== null ? `Target ${valueText(d, d.target)}` : null;
     return {
       itemId: item.id,
       kind: item.kind,
       title: labelOf(item, items),
-      detail: d.kind === "result" ? shortDate(d.on) : d.kind === "task" && d.due ? shortDate(d.due) : d.kind === "person" ? STATUS_WORDS[d.status] : null,
+      detail: target ?? (d.kind === "result" ? shortDate(d.on) : d.kind === "task" && d.due ? shortDate(d.due) : d.kind === "person" ? STATUS_WORDS[d.status] : null),
       figure: text === null ? null : { text, value: Number(d.kind === "result" ? d.value : 0) },
       done: d.kind === "task" ? d.done : null,
     };

@@ -60,13 +60,29 @@ test.describe("a training space", () => {
     await fakeApi(page, { spaces: true });
     await page.goto(TRAIN);
     await expect(page.getByRole("heading", { level: 1, name: "Spring 10K" })).toBeVisible();
-    await expect(page.getByText("Run 10 km in under 55 minutes")).toBeVisible();
+    await expect(page.getByText("14 March 2027")).toBeVisible();
     await expect(page.getByText(/75\s+days left/)).toBeVisible();
     for (const name of ["10 km", "Push-ups", "Sessions", "Everything"]) await expect(page.getByRole("region", { name })).toBeVisible();
     await expect(page.locator(".space-frame")).toHaveAttribute("data-look", "track");
     await noSidewaysScroll(page);
     await accessible(page);
     await shot(page, `training-${page.viewportSize()?.width}`);
+  });
+
+  test("keeps the progress bar and its target when the count is a big one", async ({ page }) => {
+    const state = await fakeApi(page, { spaces: true });
+    const push = state.spaces.spaces.find((s) => s.id === "sp-train")!.items.find((i) => i.id === "m-push")!;
+    (push.data as Record<string, unknown>).target = "75.0000";
+    const swapped: string[] = [];
+    page.on("console", (m) => m.text().includes("space block overflow") && swapped.push(m.text()));
+    await page.goto(TRAIN);
+    const block = page.getByRole("region", { name: "Push-ups" });
+    await block.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(2500); // the page measures each block once its own movement has ended
+    expect(swapped).toEqual([]);
+    await expect(block).toContainText("22 of 75");
+    await expect(block.locator(".fill-bar")).toBeVisible();
+    await shot(page, `big-target-${page.viewportSize()?.width}`);
   });
 
   test("logs a result as mm:ss", async ({ page }) => {
@@ -385,7 +401,7 @@ test.describe("Library", () => {
     const library = await openLibrary(page);
     const group = library.getByRole("navigation", { name: "Your spaces" });
     await expect(group.getByRole("link")).toHaveCount(2);
-    await expect(group.getByRole("link", { name: /Spring 10K/ })).toContainText("Run 10 km in under 55 minutes");
+    await expect(group.getByRole("link", { name: /Spring 10K/ })).toContainText("in 75 days");
     await shot(page, `library-${page.viewportSize()?.width}`);
     await group.getByRole("link", { name: /Spring 10K/ }).click();
     await expect(page).toHaveURL(/\/spaces\/sp-train$/);

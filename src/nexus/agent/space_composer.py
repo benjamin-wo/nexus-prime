@@ -73,6 +73,10 @@ _NEEDS: dict[Need, str] = {
 }
 _TAG = re.compile(r"<[/!?]?[A-Za-z]")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+# A note that is one of these says nothing: the words it was for are missing.
+_LABELS = frozenset(
+    {"target", "targets", "goal", "goals", "aim", "note", "notes", "date", "deadline", "plan"}
+)
 _POSSESSIVE = re.compile(r"\b([A-Z][a-z]+)['\u2019]s\b")
 
 
@@ -108,9 +112,14 @@ class DraftItem(BaseModel):
     title: str = Field(
         description=(
             "measure: what is tracked ('books read', '5k time'); task: what to do; person: their "
-            "name as the user wrote it; cost: what it is for; note: the note itself. Sentence "
-            "case: capital letters only for names. Never a figure the user did not write"
+            "name as the user wrote it; cost: what it is for; note: a word or two, its words go "
+            "in text. Sentence case: capital letters only for names. Never a figure the user did "
+            "not write"
         )
+    )
+    text: str | None = Field(
+        None,
+        description="note only: the whole note, in the user's own words, nothing left out",
     )
     shape: Shape | None = Field(
         None,
@@ -125,10 +134,12 @@ class DraftItem(BaseModel):
             "count_up and amount measures only. true when each result adds to a running total "
             "(tickets sold, litres drunk, euros put aside); false when each result "
             "stands alone and the latest is where it is (the most sit-ups in one go, the amount "
-            "in a jar right now). Leave empty when the user says nothing either way"
+            "in a jar right now, a test score). Always say which"
         ),
     )
-    unit: str | None = Field(None, description="measure or cost: 'books', 'kg', 'seconds'")
+    unit: str | None = Field(
+        None, description="measure or cost: 'books', 'kg'; always 'seconds' for a time"
+    )
     target: Figure | None = Field(
         None, description="measure only: the goal, only if the user stated it (times in seconds)"
     )
@@ -275,7 +286,9 @@ use when" first: people, money or dates being mentioned is no reason for a block
 the question.
 - Keep what the user states: every figure and date they give belongs in the draft, in the item or \
 field it describes (a measure's target, a result's value, a cost's amount, a task's date, the \
-budget or goal date), as long as the request writes it.
+budget or goal date), as long as the request writes it. What no field holds, such as a second \
+choice or a condition ("if not, a pass is fine"), goes in a note: its text is the \
+user's own words, whole.
 - Never invent anything. Every number, date, name and amount in your answer must be written in \
 the request. Leave a field empty when the user did not give it. Do no arithmetic: no totals, no \
 daily rates, no converting currency. Times are in seconds, distances in km. Write goal_date as \
@@ -283,9 +296,11 @@ YYYY-MM-DD only when the request gives a date; the line "Dates in the request" g
 resolved dates, use exactly those.
 - Titles: sentence case, only names of people, places and brands capitalised, no figures the \
 user did not write. A person's title is their name as written.
-- A count or an amount measure says whether its results add up: tickets sold add to a \
-total, so adds_up is true; the amount in a jar right now or the most sit-ups in one go stands \
-alone, so adds_up is false. Leave it empty when the request does not say.
+- A count or an amount measure always says whether its results add up. Ask what the next result \
+would be. More to add to the ones before (tickets sold): adds_up is true. The whole figure \
+measured afresh (a test score, the most sit-ups in one go, the amount in a jar right now): it \
+stands alone, so adds_up is false. Where someone is at now in a test or an exercise is measured \
+afresh.
 - tracks_body: true only when the space tracks the user's own body (weight, workouts, sleep, \
 food, measurements). A race time is not that unless it is training.
 - look: track for effort and progress toward a goal, party for celebrations and gatherings.
@@ -363,6 +378,9 @@ def _vet_item(item: DraftItem, facts: RequestFacts, v: Vetted) -> DraftItem | No
     """``item`` with any figure or date the request does not give taken out, or ``None`` when
     the item cannot stand without it."""
     label = f"item '{item.id}' ({item.kind})"
+    if item.kind is ItemKind.NOTE and (item.text or "").strip():
+        # A draft's note is its words: the title it was given is only a label for them.
+        item = item.model_copy(update={"title": " ".join((item.text or "").split()), "text": None})
     drop = False
     soft: dict[str, Any] = {}
 
@@ -396,6 +414,8 @@ def _vet_item(item: DraftItem, facts: RequestFacts, v: Vetted) -> DraftItem | No
             "Use sentence case and only names the user wrote",
             invented=True,
         )
+    if item.kind is ItemKind.NOTE and item.title.strip(" .:").casefold() in _LABELS:
+        hard("is only a label. Put the note's own words in text, or leave the note out")
     for field in ("target", "distance_km", "value", "amount"):
         figure = getattr(item, field)
         if figure is None:
@@ -442,6 +462,27 @@ def _vet_item(item: DraftItem, facts: RequestFacts, v: Vetted) -> DraftItem | No
     if drop:
         return None
     return item.model_copy(update=soft) if soft else item
+
+
+def _as_clock(items: list[DraftItem], facts: RequestFacts) -> list[DraftItem]:
+    """A measure with no distance whose every figure is a time the request writes as a clock
+    (``16:10``) is counted in seconds, whatever unit the model gave it, so it reads as one."""
+    out = list(items)
+    for m in items:
+        if m.kind is not ItemKind.MEASURE or m.shape not in (None, Shape.OTHER):
+            continue
+        mine = [i for i in items if i.kind is ItemKind.RESULT and i.measure == m.id]
+        given = [f for f in (m.target, *(r.value for r in mine)) if f is not None]
+        times = {f: facts.clock_seconds(f) for f in given}
+        if not given or None in times.values():
+            continue
+        for n, i in enumerate(out):
+            if i.id == m.id:
+                target = None if m.target is None else times[m.target]
+                out[n] = i.model_copy(update={"unit": "seconds", "target": target})
+            elif i in mine and i.value is not None:
+                out[n] = i.model_copy(update={"value": times[i.value]})
+    return out
 
 
 def _vet_heading(n: int, block: "ModelBlock", facts: RequestFacts, v: Vetted) -> "ModelBlock":
@@ -519,7 +560,7 @@ def vet(reply: ModelReply, facts: RequestFacts, request: str) -> Vetted:
             "the measures. Name a measure id from items."
         )
         v.removed.append(f"result {orphan.id}: no such measure")
-    v.items = [i for i in v.items if i not in orphans]
+    v.items = _as_clock([i for i in v.items if i not in orphans], facts)
     return v
 
 

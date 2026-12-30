@@ -458,7 +458,7 @@ def test_trend_of_times_money_and_counts() -> None:
     s.result(t, "1620", "2026-11-01")
     s.result(t, "1510", "2026-12-01")
     data = s.data("trend", t)
-    assert data["unit"] == "time" and data["change"] == "down 1:50" and data["direction"] == "down"
+    assert data["unit"] == "" and data["change"] == "down 1:50" and data["direction"] == "down"
     assert data["lowerIsBetter"] is True
     assert data["points"][1]["value"] == fig("25:10", 1510.0)
 
@@ -487,7 +487,7 @@ def test_trend_of_a_count_runs_a_total() -> None:
         fig("55", 55.0),
         fig("95", 95.0),
     ]
-    assert data["change"] == "up 65" and data["unit"] == "count"
+    assert data["change"] == "up 65" and data["unit"] == ""
 
 
 def test_trend_with_no_results_yet_is_still_a_trend_with_an_empty_line() -> None:
@@ -508,6 +508,16 @@ def test_trend_with_no_results_yet_is_still_a_trend_with_an_empty_line() -> None
         "change": None,
         "lowerIsBetter": None,
     }
+
+
+def test_a_time_with_no_distance_reads_as_a_clock_everywhere() -> None:
+    s = Scene()
+    run = s.add({"kind": "measure", "label": "Run", "unit": "number", "unit_label": "seconds"})
+    s.result(run, "970", "2026-12-01")
+    s.result(run, "920", "2026-12-08")
+    data = s.data("trend", run)
+    assert [p["value"]["text"] for p in data["points"]] == ["16:10", "15:20"]
+    assert (data["unit"], data["change"]) == ("", "down 0:50")
 
 
 # --- fill -------------------------------------------------------------------------------------

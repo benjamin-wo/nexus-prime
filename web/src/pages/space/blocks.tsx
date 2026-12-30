@@ -48,6 +48,15 @@ export function DrawBlock({
 
 // --- measuring --------------------------------------------------------------------------------
 
+/** Whether `el` is cut off sideways by a box around it inside `box`: what sticks out of such a box is never seen (the
+ * part of a progress bar still to come waits to the left of its track). The box itself is measured as usual. */
+function clipped(el: Element, box: HTMLElement): boolean {
+  for (let up = el.parentElement; up && up !== box; up = up.parentElement) {
+    if (/hidden|clip/.test(getComputedStyle(up).overflowX)) return true;
+  }
+  return false;
+}
+
 /** The width of the block's container when something drawn in it reaches past its sides, else null. A block that is
  * not wider than its container has no sideways scroll of its own (its `scrollWidth` is its width) and no part of it,
  * a word, a box or a drawing, lies past either side. One pixel is allowed for rounding. */
@@ -59,7 +68,7 @@ export function overflowWidth(box: HTMLElement): number | null {
     // An outline or a focus ring is not part of the layout; a hidden thing draws nothing.
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) continue;
-    if (r.right > edge.right + 1 || r.left < edge.left - 1) return Math.round(edge.width);
+    if ((r.right > edge.right + 1 || r.left < edge.left - 1) && !clipped(el, box)) return Math.round(edge.width);
   }
   return null;
 }

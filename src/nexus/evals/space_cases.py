@@ -631,6 +631,19 @@ SPACE_CASES: tuple[SpaceCase, ...] = (
         wrong=("race", "layers", "table"),
         expect={"figures": ("6000", "2300"), "adds_up": False},
     ),
+    fits(
+        "fitness-test",
+        "training",
+        "My fitness test is on 9 March. I'm at 46 points now: 28 push-ups, 26 sit-ups and a "
+        "16:10 run. Aiming for 75 points, but a plain pass is ok if I can't.",
+        ("fill", "trend"),
+        also=("flags",),  # the test itself, as one dated task
+        wrong=("layers", "table"),
+        expect={
+            "figures": ("75", "46", "28", "26", "970"),
+            "kinds": ("note",),
+        },
+    ),
     # --- not a space ---------------------------------------------------------------------------
     no_space("nos-weather", "misc", "what's the weather like in Tokyo this weekend"),
     no_space("nos-expense", "training", "bought running shoes for $120 at the mall just now"),
