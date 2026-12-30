@@ -217,6 +217,47 @@ async def test_a_task_a_reply_and_a_cost_are_filed_the_same_way(
     assert "cake" in [c.casefold() for c in await costs_of(uow, alice, mine.id)]
 
 
+async def test_a_cost_the_user_already_paid_is_filed_as_spent_not_planned(
+    uow: UowFactory, alice: UserId
+) -> None:
+    """In the general chat the turn logs "bought the cake, 45" as an expense; the cost filed in
+    the party must be that expense, as it is on the party's own page, not a second, planned 45."""
+    await on(uow, alice)
+    mine = await seed(uow, alice, "Sam's party")
+    rig = Rig(
+        uow,
+        suggester=scripted(
+            verdict("file", picks=[{"do": "cost", "space": "s1", "figure": "45", "label": "cake"}])
+        ),
+        extra=[call("log_expense", amount="45", merchant="cake"), say("Logged.")],
+        turns=0,
+    )
+    replies = await rig.say(alice, "Bought the cake, 45")
+    assert replies[1].text == "Added to Sam's party: Cake 45."
+    (cake,) = [i.data for i in await items_of(uow, alice, mine.id) if i.data.kind == "cost"][1:]
+    assert isinstance(cake, CostData)
+    assert (cake.linked, cake.transaction_id is not None, cake.amount) == (True, True, None)
+
+
+async def test_a_cost_nobody_logged_stays_planned_and_another_amount_is_not_linked(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice, "Sam's party")
+    rig = Rig(
+        uow,
+        suggester=scripted(
+            verdict("file", picks=[{"do": "cost", "space": "s1", "figure": "45", "label": "cake"}])
+        ),
+        extra=[call("log_expense", amount="12", merchant="coffee"), say("Logged.")],
+        turns=0,
+    )
+    await rig.say(alice, "Bought the cake, 45")
+    (cake,) = [i.data for i in await items_of(uow, alice, mine.id) if i.data.kind == "cost"][1:]
+    assert isinstance(cake, CostData)
+    assert (cake.linked, str(cake.amount)) == (False, "45")
+
+
 async def test_a_figure_not_in_the_users_words_is_never_filed(
     uow: UowFactory, alice: UserId
 ) -> None:
@@ -356,6 +397,24 @@ async def test_yes_adds_it_once_with_undo_and_undo_takes_it_back(
     undone = await rig.tap(alice, tapped(done, "Undo"))
     assert "Undone" in undone.text
     assert await costs_of(uow, alice, mine.id) == ["Hall"]
+
+
+async def test_yes_to_a_question_about_a_paid_cost_also_files_it_as_spent(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice, "Sam's party")
+    rig = Rig(
+        uow,
+        suggester=scripted(ask_one()),
+        extra=[call("log_expense", amount="30", merchant="flowers"), say("Logged.")],
+        turns=0,
+    )
+    question = (await rig.say(alice, "Bought flowers for 30"))[1]
+    done = await rig.tap(alice, tapped(question, "Yes"))
+    assert done.text == "Added to Sam's party: Flowers 30."
+    (flowers,) = [i.data for i in await items_of(uow, alice, mine.id) if i.data.kind == "cost"][1:]
+    assert isinstance(flowers, CostData) and flowers.linked and flowers.amount is None
 
 
 async def test_no_to_the_question_adds_nothing_and_dont_suggest_stops_that_space(

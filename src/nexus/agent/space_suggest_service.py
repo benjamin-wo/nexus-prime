@@ -6,7 +6,9 @@ something in the general chat (the web outside a space, Telegram), ``Suggesting`
 the turn, whether it belongs in one of their spaces (``agent.space_suggestions``):
 
 - file: the change is made through the same use case as ``update_space_items`` and one line is
-  added after the reply, "Added to Spring 5k: 24:10.", with Undo and Open space;
+  added after the reply, "Added to Spring 5k: 24:10.", with Undo and Open space. A cost the
+  turn has just logged as an expense is filed as that expense (spent, and counted once); with
+  none logged it is a planned cost;
 - ask: one short question. Two spaces could hold it: a button for each, the likelier first, and
   No. One could, but it is not plain: "Add flowers, 30, to Sam's party?" with Yes and No;
 - offer: "Want a space for this?" with Yes and Not now; Yes gives the usual ``make_space``
@@ -29,6 +31,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -160,7 +163,8 @@ def _rows(rows: list[list[tuple[str, str]]]) -> list[list[Button]]:
     return [[Button(label, data) for label, data in row] for row in rows]
 
 
-def _change(plan: Plan) -> space_items.ItemChange:
+def _change(plan: Plan, paid: UUID | None = None) -> space_items.ItemChange:
+    """``paid``: the logged expense a cost is for, which it is linked to instead of an amount."""
     item = str(plan.item_id) if plan.item_id else None
     match plan.do:
         case "result":
@@ -172,6 +176,10 @@ def _change(plan: Plan) -> space_items.ItemChange:
         case "reply":
             status: Any = plan.status
             return space_items.ItemChange(action="change", item=item, status=status)
+        case _ if paid is not None:
+            return space_items.ItemChange(
+                action="add", kind="cost", title=plan.label, transaction_id=str(paid)
+            )
         case _:
             return space_items.ItemChange(
                 action="add", kind="cost", title=plan.label, amount=plan.value
@@ -292,7 +300,7 @@ class Suggesting:
         match decision:
             case Filing(plan):
                 await cases.record_shown(self._uow(), actor, now=now)
-                reply = await self._apply(actor, plan, text, now, quiet_on_nothing=True)
+                reply = await self._apply(actor, plan, text, now, now, quiet_on_nothing=True)
                 return [reply] if reply else []
             case Asking(plans):
                 await cases.record_shown(self._uow(), actor, now=now)
@@ -324,13 +332,24 @@ class Suggesting:
         return []
 
     async def _apply(
-        self, actor: UserId, plan: Plan, text: str, now: datetime, *, quiet_on_nothing: bool
+        self,
+        actor: UserId,
+        plan: Plan,
+        text: str,
+        now: datetime,
+        shown: datetime,
+        *,
+        quiet_on_nothing: bool,
     ) -> Reply | None:
         """File ``plan`` through the use case behind ``update_space_items``. None when nothing
-        was different and ``quiet_on_nothing``."""
+        was different and ``quiet_on_nothing``. ``shown``: when the turn it came from ended. A
+        cost the turn logged as an expense is filed as that expense, so it counts as spent."""
         user = await get_user(self._uow(), actor)
         ctx = ToolContext(user, self._uow, now, origin=self._origin, message=text)
-        args = space_items.ItemsArgs(space=str(plan.card.id), changes=[_change(plan)])
+        paid = None
+        if plan.do == "cost" and plan.value:
+            paid = await cases.just_paid(self._uow(), actor, Decimal(plan.value), now=shown)
+        args = space_items.ItemsArgs(space=str(plan.card.id), changes=[_change(plan, paid)])
         result = await space_items.run(ctx, args)
         if not result.wrote:
             return None if quiet_on_nothing else Reply(LEFT)
@@ -390,7 +409,7 @@ class Suggesting:
             return said, [await self._preview(actor, held, now)]
         if action == "p" and extra.isdigit() and int(extra) < len(held.plans):
             plan = held.plans[int(extra)]
-            reply = await self._apply(actor, plan, "", now, quiet_on_nothing=False)
+            reply = await self._apply(actor, plan, "", now, held.at, quiet_on_nothing=False)
             return ("Yes" if len(held.plans) == 1 else plan.card.title), [reply or Reply(LEFT)]
         return said, [Reply("I don't know that button.")]
 
