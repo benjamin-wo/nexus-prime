@@ -3991,12 +3991,12 @@
     },
     {
       "name": "add_bill",
-      "description": "Remember a bill or another scheduled payment (a regular investment or a transfer to savings, family or another account) and remind the user before it's due. With to_wallet it is a scheduled transfer to one of the user's wallets. Nothing is paid or moved.",
+      "description": "Remember a bill or another scheduled payment (a regular investment or a transfer to savings, family or another account) and remind the user before it's due, by the day only: never at a time of day, so it can't remind at 10am. The result says on which days. With to_wallet it is a scheduled transfer to one of the user's wallets. Nothing is paid or moved.",
       "schema": {
         "type": "function",
         "function": {
           "name": "add_bill",
-          "description": "Remember a bill or another scheduled payment (a regular investment or a transfer to savings, family or another account) and remind the user before it's due. With to_wallet it is a scheduled transfer to one of the user's wallets. Nothing is paid or moved.",
+          "description": "Remember a bill or another scheduled payment (a regular investment or a transfer to savings, family or another account) and remind the user before it's due, by the day only: never at a time of day, so it can't remind at 10am. The result says on which days. With to_wallet it is a scheduled transfer to one of the user's wallets. Nothing is paid or moved.",
           "parameters": {
             "properties": {
               "name": {

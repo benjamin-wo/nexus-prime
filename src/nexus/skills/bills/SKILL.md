@@ -19,6 +19,8 @@ tools: [add_bill, list_bills, mark_bill_paid, snooze_bill, remove_bill]
   top-up"). If they have no wallet by that name, nothing is created: ask which wallet they
   mean, or offer to add it first (the wallets skill), then add the bill. A scheduled
   payment with no wallet ("send mum 400 on the 1st") stays a plain not-spending one.
+- A reminder for something that isn't a payment ("call the vet") is a one-off: `repeats` once,
+  `counts_as_spending` false, named as the user says.
 - If the due date is unclear ("rent soon"), ask one short question.
 - "what bills are coming up?": `list_bills`, then answer in a few short lines.
 - "paid the electricity bill", "paid the phone bill, it was 52": `mark_bill_paid`, with
@@ -38,6 +40,12 @@ tools: [add_bill, list_bills, mark_bill_paid, snooze_bill, remove_bill]
   (Subscriptions spotted from the ledger are stopped on the Budgets page instead.)
 - Reminders go out automatically 7, 3 and 1 days before the due date, with buttons to
   mark it paid (done, for one that isn't spending) or snooze it. You don't send them.
+- Reminders are by the day, never at a time of day, and none comes on the due day itself: they
+  arrive 7, 3 and 1 days before it (a bill due today or tomorrow gets one soon, and no other).
+  So "remind me tomorrow at 10am" can't be done: before adding anything, say plainly that you
+  can't remind at a set time and that a reminder for tomorrow would reach them today, not at
+  10am; offer that, or an alarm on their own phone, and add it only if they want it. Quote the
+  days `add_bill` reports. Never promise a time, "before 10" or "that morning".
 - A scheduled transfer that hasn't shown up in the ledger a few days after its due date is
   raised on the web Home page ("Did it go through?"), where the user marks it done or
   skips that month. You don't chase it.
