@@ -22,6 +22,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from nexus.domain.errors import InvalidInput
 from nexus.domain.space_block_shapes import Figure, RenderedBlock
 from nexus.domain.spaces import Item, MeasureData, NoteData, PersonData, ResultData, TaskData
 
@@ -40,6 +41,20 @@ _REDACTED = "(figure hidden)"
 def redact(text: str) -> str:
     """``text`` with any figure given in a body or food unit taken out."""
     return _FIGURE.sub(_REDACTED, text)
+
+
+def unredact(given: Any, was: Any) -> Any:
+    """What to save for free text that came back from a page drawn without its figures, so the
+    words that stand in for one never replace it: unchanged text keeps ``was``, the original;
+    changed text that still holds them is refused."""
+    if not isinstance(given, str) or _REDACTED not in given:
+        return given
+    if isinstance(was, str) and given == redact(was):
+        return was
+    raise InvalidInput(
+        "This text has a figure that is hidden in numbers-free mode, and saving it now would "
+        "lose the figure. Turn numbers back on to edit it, or write it without the hidden part."
+    )
 
 
 def _words(direction: str | None) -> str | None:

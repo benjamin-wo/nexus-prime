@@ -60,7 +60,7 @@ from nexus.domain.money import Money
 from nexus.domain.space_block_shapes import PlanPay, RenderedBlock
 from nexus.domain.space_blocks import RenderContext, goal_text, render_space
 from nexus.domain.space_body import figure_ids
-from nexus.domain.space_hidden import censor, hide_blocks, redact
+from nexus.domain.space_hidden import censor, hide_blocks, redact, unredact
 from nexus.domain.space_plans import plan_pays
 from nexus.domain.space_progress import Finish, progress
 from nexus.domain.spaces import (
@@ -505,7 +505,7 @@ async def change_space(
         given: dict[str, Any] = {
             k: v
             for k, v in (
-                ("title", edit.title),
+                ("title", unredact(edit.title, space.title)),
                 ("look", edit.look),
                 ("goal_date", edit.goal_date),
                 ("budget", edit.budget),
@@ -633,7 +633,9 @@ async def update_item(
         item = find(items, item_id)
         if item is None:
             raise NotFound(_NO_ITEM)
-        data = parse_item({**data_json(item), **changes})
+        now_held = data_json(item)
+        sent = {k: unredact(v, now_held.get(k)) for k, v in changes.items()}
+        data = parse_item({**now_held, **sent})
         edited = edit_item(space, items, item.id, data, now)
         if edited.data == item.data:
             return _Done(space, _NOTHING, (), None)

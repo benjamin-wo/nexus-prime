@@ -13,6 +13,7 @@ import pytest
 
 from nexus.application import health as health_cases
 from nexus.application import spaces as space_cases
+from nexus.domain.errors import InvalidInput
 from nexus.domain.ledger import UserId
 from tests.fakes import NOW
 from tests.integration.conftest import UowFactory
@@ -125,3 +126,32 @@ async def test_a_space_that_does_not_track_the_body_is_left_alone(
     view = await space_cases.get_space(uow(), alice, plain.id, now=NOW)
     assert not view.numbers_hidden and view.hidden == frozenset()
     assert Decimal("23.5") in [getattr(i.data, "value", None) for i in view.items]
+
+
+async def test_an_edit_never_saves_the_words_that_stand_in_for_a_figure(
+    uow: UowFactory, alice: UserId
+) -> None:
+    space, _ = await a_weight_page(uow, alice)
+    text = "Down 3 kg since May"
+
+    async def change(item: Any, words: str) -> Any:
+        return await space_cases.update_item(
+            uow(), alice, space.id, item.id, {"text": words}, op_id=uuid4(), now=NOW
+        )
+
+    note = {"kind": "note", "text": text}
+    made = await space_cases.add_item(uow(), alice, space.id, note, op_id=uuid4(), now=NOW)
+    item = next(i for i in made.view.items if i.id in made.changed)
+    await hide(uow, alice, on_=True)
+    shown = "Down (figure hidden) since May"
+    await change(item, shown)  # sent back as it was drawn: nothing changes
+    with pytest.raises(InvalidInput, match="numbers-free"):
+        await change(item, shown + ", slowly")
+    retitled = space_cases.SpaceEdit(title="(figure hidden) to go")
+    with pytest.raises(InvalidInput, match="numbers-free"):
+        await space_cases.change_space(
+            uow(), alice, space.id, retitled, op_id=uuid4(), version=None, now=NOW
+        )
+    await hide(uow, alice, on_=False)
+    view = await space_cases.get_space(uow(), alice, space.id, now=NOW)
+    assert text in [getattr(i.data, "text", None) for i in view.items]
