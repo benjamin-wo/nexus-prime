@@ -63,7 +63,7 @@ test("the chat offers suggestions that send, and counts the messages left", asyn
   await expect(chips.getByRole("button")).toHaveText([
     "How's my dining budget?",
     "What moved in my portfolio today?",
-    "I spent 12.50 on lunch at Kopi Corner",
+    "Log an expense",
   ]);
   await chips.getByRole("button", { name: "How's my dining budget?" }).click();
   await expect(chat.getByText("Here's what I found in the demo data.")).toBeVisible();

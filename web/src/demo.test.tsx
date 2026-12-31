@@ -110,12 +110,25 @@ describe("the chat drawer", () => {
     expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual([
       "How's my dining budget?",
       "What moved in my portfolio today?",
-      "I spent 12.50 on lunch at Kopi Corner",
+      "Log an expense",
     ]);
     await userEvent.setup().click(within(group).getByRole("button", { name: "What moved in my portfolio today?" }));
     expect(await screen.findByText("Dining is at 60%.")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/chat")?.body).toEqual({ message: "What moved in my portfolio today?" });
     expect(screen.queryByRole("group", { name: "Suggestions" })).toBeNull();
+  });
+
+  it("starts a draft for the expense chip: nothing is sent and nothing is invented", async () => {
+    const calls = mockApi({
+      "GET /chat/history": () => ({ lines: [], more: false, pending: null }),
+      "POST /chat": () => [{ text: "Logged.", buttons: [] }],
+    });
+    renderWithProviders(<ChatDrawer onClose={() => {}} onChanged={() => {}} />);
+    const group = await screen.findByRole("group", { name: "Suggestions" });
+    await userEvent.setup().click(within(group).getByRole("button", { name: "Log an expense" }));
+    expect(screen.getByLabelText("Message")).toHaveValue("I spent ");
+    expect(calls.some((c) => c.path === "/chat")).toBe(false);
+    expect(screen.queryByText("Logged.")).toBeNull();
   });
 
   it("has no suggestions once there is a conversation", async () => {
