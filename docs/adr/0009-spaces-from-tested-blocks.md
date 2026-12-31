@@ -53,6 +53,13 @@ A cost is planned or linked to one ledger payment, never both, so paying part of
 - Chat adds a payment with `pays`, and sets `settled` only when it plainly covers the whole plan. If a smaller payment might not be all of it, the plan stays open and Prime asks one short question.
 - All sums and words ("2,800 paid, 25,200 to pay") are worked out in `domain/space_costs.py`, so no page and no reply does arithmetic.
 
+## Will I make it, and is it over
+
+Two more things a space says, both worked out in code on every read from what it already holds (`domain/space_progress.py`), so there is no new stored state and an Undo moves them back at once. Prime reads the same finished sentences in `read_space` and never estimates for itself.
+
+- **Pace.** One sentence near the title ("At this pace you reach 50 around 12 Feb, 9 days before your date."), only for an active space with a goal date still ahead and a measure with a target not yet reached (the one the earliest block shows). It is silent unless there are 3 results on 3 days spanning a week, the latest at most 10 days old, going toward the target, and it is never discouraging: a pace that ends under three quarters of the way says nothing. Results that add up use the rate of the running total from the first day to today; results that stand alone use a median-slope (Theil-Sen) line. Nothing is projected past 3 times the days of evidence or 180 days. It is not advice. A space that tracks the body shows no pace and no recap in numbers-free mode.
+- **Finish.** When every measure with a target has reached it the page says so ("Done, 5 days early"), offers "Set a new target" and "Archive", and drops the countdown. When the date has passed and it is not reached (or there were no targets, as for a party) it says so in neutral words with a one-line recap of facts the space holds, and asks "How did it go?" until a note is made on or after the date. Nothing archives by itself, and an archived space shows neither.
+
 ## Alternatives considered
 
 - **The model writes each page.** Every page can break in a new way, needs its own checking, and can invent figures.

@@ -11,6 +11,7 @@ import { useRevealChangedBlock } from "../spaceChat";
 import { SpaceFrame, type FrameBlock } from "../spaces/SpaceFrame";
 import type { BlockAction } from "../spaces/types";
 import { DrawBlock, Measured } from "./space/blocks";
+import { Finish } from "./space/Finish";
 import type { SpaceRequest } from "./space/fields";
 import { ItemSheet, type ItemTarget, spaceCurrency } from "./space/ItemSheet";
 import { fallbackBlock, goalLine, labelOf, unseenNote } from "./space/items";
@@ -257,6 +258,24 @@ export function SpacePage({ me }: { me: Me }) {
   return (
     <>
       <SpaceFrame
+        pace={space.pace}
+        finish={
+          space.finish && !archived
+            ? {
+                state: space.finish.state,
+                node: (
+                  <Finish
+                    finish={space.finish}
+                    look={space.look}
+                    disabled={!online}
+                    onNewTarget={(itemId) => setSheet({ id: next(), item: { mode: "edit", itemId } })}
+                    onAsk={() => setSheet({ id: next(), item: { mode: "add", kind: "note" } })}
+                    onArchive={() => void quick({ key: "archive", message: `Archived ${space.title}.`, send: (opId) => spacesApi.archive(space.id, opId) })}
+                  />
+                ),
+              }
+            : null
+        }
         look={space.look}
         title={space.title}
         goal={goalLine(space.goal_date, space.today)}
