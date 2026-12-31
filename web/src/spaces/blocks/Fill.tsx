@@ -41,7 +41,7 @@ function whole(value: number): number {
   return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
 }
 
-export function Fill({ heading, data, onAction }: BlockProps<"fill">) {
+function FillFigures({ heading, data, onAction }: BlockProps<"fill">) {
   const { itemId, measure, done, total, remaining, shape, fraction, addsUp } = data;
   const doneCount = whole(done.value);
   const totalCount = whole(total.value);
@@ -161,4 +161,53 @@ export function Fill({ heading, data, onAction }: BlockProps<"fill">) {
       )}
     </div>
   );
+}
+
+/** How far along, in words, for a bar whose counts are hidden (numbers-free). */
+function along(fraction: number): string {
+  if (fraction >= 1) return "Target reached";
+  if (fraction >= 0.75) return "Nearly there";
+  if (fraction >= 0.5) return "More than halfway";
+  if (fraction > 0) return "Under way";
+  return "Just starting";
+}
+
+/** Numbers-free: only the bar and a few words, the counts are not sent (see `TrendWords`). */
+function FillWords({ heading, data, onAction }: BlockProps<"fill">) {
+  const { itemId, measure, fraction, addsUp } = data;
+  const f = Math.round(Math.min(1, Math.max(0, fraction)) * 1000) / 1000;
+  const reached = f >= 1;
+  const named = repeatsHeading(heading, measure);
+  const [rootRef, enter] = useEnter<HTMLDivElement>();
+  return (
+    <div className="fill" ref={rootRef} data-enter={enter} data-hidden="" data-state={reached ? "reached" : f === 0 ? "empty" : "going"}>
+      <div className="fill-head">
+        <div className="fill-words">
+          <p className="fill-togo">{along(f)}</p>
+          {!named && <p className="fill-measure">{measure}</p>}
+        </div>
+        {onAction && (
+          <div className="fill-actions">
+            {addsUp && (
+              <button type="button" className="fill-add" aria-label={`Add 1 to ${measure}`} onClick={() => onAction({ name: "quick_add", itemId })}>
+                +1
+              </button>
+            )}
+            <button type="button" className="fill-log" aria-label={`Log ${measure}`} onClick={() => onAction({ name: "log_result", itemId })}>
+              Log
+            </button>
+          </div>
+        )}
+      </div>
+      <div className="fill-bar" aria-hidden="true">
+        <span className="fill-bar-track">
+          <i className="fill-bar-on" data-reached={reached ? "" : undefined} style={{ "--fill-f": f } as CSSProperties} />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function Fill(props: BlockProps<"fill">) {
+  return props.data.hidden ? <FillWords {...props} /> : <FillFigures {...props} />;
 }

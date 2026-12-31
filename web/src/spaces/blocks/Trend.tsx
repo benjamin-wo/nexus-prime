@@ -112,7 +112,7 @@ function Arrow({ direction }: { direction: TrendData["direction"] }) {
 /** How far along the line a mark is (0 to 1), for its turn to appear when the line first draws. */
 const at = (p: Pt) => ({ "--p": Math.round((p.x / W) * 100) / 100 }) as CSSProperties;
 
-export function Trend({ heading, data, onAction }: BlockProps<"trend">) {
+function TrendFigures({ heading, data, onAction }: BlockProps<"trend">) {
   const { points, target } = data;
   const n = points.length;
   // Under a heading that is already the measure's name, the line beside Log says how many results there are instead.
@@ -319,4 +319,53 @@ export function Trend({ heading, data, onAction }: BlockProps<"trend">) {
       )}
     </div>
   );
+}
+
+/**
+ * Numbers-free (ADR 0009, decision 7): a measure of the body is shown in words and a shape, never a figure. The server
+ * sends no points and no target, only the way the line moved (`change`: "up", "down" or "no change"), how many
+ * check-ins there are and whether a target is set. The arrow, the words and the log button are all there is, and
+ * they are enough to keep the block useful rather than empty.
+ */
+function TrendWords({ heading, data, onAction }: BlockProps<"trend">) {
+  const named = repeatsHeading(heading, data.measure);
+  const checkIns = data.checkIns ?? 0;
+  const direction = data.direction;
+  const lower = data.lowerIsBetter;
+  const toward = direction === null || direction === "flat" || lower === null ? null : lower ? direction === "down" : direction === "up";
+  const tone = toward === null ? (direction === "flat" ? "flat" : "neutral") : toward ? "toward" : "away";
+  const moved = direction === "up" ? "Heading up" : direction === "down" ? "Heading down" : direction === "flat" ? "Holding steady" : null;
+  const count = checkIns === 0 ? "No check-ins yet" : checkIns === 1 ? "One check-in so far" : `${checkIns} check-ins`;
+  const [rootRef, enter] = useEnter<HTMLDivElement>();
+  return (
+    <div className="trend" ref={rootRef} data-enter={enter} data-hidden="">
+      <div className="trend-head">
+        <p className="trend-measure">{named ? count : data.measure}</p>
+        {onAction && (
+          <button type="button" className="trend-log" aria-label={`Log ${data.measure}`} onClick={() => onAction({ name: "log_result", itemId: data.itemId })}>
+            Log
+          </button>
+        )}
+      </div>
+      {!named && <p className="trend-label">{count}</p>}
+      {moved && (
+        <p className="trend-words" data-tone={tone}>
+          <span className="trend-arrow" data-tone={tone}>
+            <Arrow direction={direction} />
+          </span>
+          <span>
+            {moved}.{toward === null ? "" : toward ? " The right way." : " Not the way you want."}
+          </span>
+        </p>
+      )}
+      <p className="trend-words">
+        {data.targetSet ? "Your target is set. Your figures stay private while numbers are off." : "No target set. Your figures stay private while numbers are off."}
+      </p>
+      {checkIns === 0 && <p className="trend-words">Log a check-in and your line starts here.</p>}
+    </div>
+  );
+}
+
+export function Trend(props: BlockProps<"trend">) {
+  return props.data.hidden ? <TrendWords {...props} /> : <TrendFigures {...props} />;
 }

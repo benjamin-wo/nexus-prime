@@ -109,7 +109,7 @@ function draftOf(item: SpaceItemJson, base: Draft, items: SpaceItemJson[]): Draf
     case "result": {
       const of = items.find((i) => i.id === d.measure_id);
       const time = of !== undefined && of.data.kind === "measure" && isTime(of.data);
-      return { ...base, measureId: d.measure_id, value: time ? formatTime(d.value) : plainNumber(d.value), on: d.on };
+      return { ...base, measureId: d.measure_id, value: d.value === null ? "" : time ? formatTime(d.value) : plainNumber(d.value), on: d.on };
     }
     case "task":
       return { ...base, title: d.title, due: d.due ?? "", done: d.done };
@@ -288,8 +288,8 @@ export function ItemSheet({
   // The last result logged for this measure, and its best or running total, shown while logging a new one.
   const measureResults = measure
     ? space.items
-        .filter((i): i is SpaceItemJson & { data: Extract<SpaceItemJson["data"], { kind: "result" }> } => i.data.kind === "result" && i.data.measure_id === draft.measureId)
-        .map((i) => i.data)
+        .filter((i): i is SpaceItemJson & { data: Extract<SpaceItemJson["data"], { kind: "result" }> } => i.data.kind === "result" && i.data.measure_id === draft.measureId && i.data.value !== null)
+        .map((i) => i.data as { value: string; on: string })
     : [];
   const summary = !editing && measure ? loggingSummary(measure, measureResults) : null;
 

@@ -44,8 +44,17 @@ export type ItemJson =
       currency: string | null;
       adds_up: boolean | null;
       unit_label: string | null;
+      /** Numbers-free: its target is a body figure, so the server sent `target: null` and this. */
+      hidden?: boolean;
     }
-  | { kind: "result"; measure_id: string; value: string; on: string }
+  | {
+      kind: "result";
+      measure_id: string;
+      /** Null when `hidden` (numbers-free): the figure is not sent. */
+      value: string | null;
+      on: string;
+      hidden?: boolean;
+    }
   | { kind: "task"; title: string; due: string | null; done: boolean }
   | { kind: "person"; name: string; status: PersonStatus; note: string | null }
   | {
@@ -88,6 +97,8 @@ export type SpaceDetail = SpaceSummary & {
   /** "Will I make it?" as one finished sentence, or null: there is not enough to say yet. */
   pace: string | null;
   finish: SpaceFinish | null;
+  /** Numbers-free: body figures (weights, measurements, calories, macros) are left out of the blocks and items. */
+  numbers_hidden?: boolean;
   items: SpaceItemJson[];
 };
 

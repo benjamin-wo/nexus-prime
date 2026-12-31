@@ -243,6 +243,11 @@ export type TrendData = {
   /** True where a smaller number is better (a time, a weight to lose), false where a larger one is, null when
    * the measure does not say. Comes from the user's measure, never guessed. */
   lowerIsBetter: boolean | null;
+  /** Numbers-free: the body's figures are left out. `points` is empty, `target` null, `change` only a direction in
+   * words, and the block says how many check-ins there are (`checkIns`) and whether a target is set. */
+  hidden?: boolean;
+  checkIns?: number;
+  targetSet?: boolean;
 };
 
 /** Fill: how many more to go? A whole number counting up to a target. */
@@ -261,6 +266,8 @@ export type FillData = {
    * stands alone and `done` is the best one (push-ups in one go). The words must not suggest a sum
    * when it is false. */
   addsUp: boolean;
+  /** Numbers-free: only the bar (`fraction`) is real; the three figures are empty text. */
+  hidden?: boolean;
 };
 
 export type PersonStatus = "in" | "maybe" | "out" | "waiting";

@@ -248,14 +248,14 @@ export function fallbackBlock(block: RenderedBlock, items: SpaceItemJson[]): Ren
     const d = item.data;
     const measure = d.kind === "result" ? items.find((i) => i.id === d.measure_id) : undefined;
     const unit = measure && measure.data.kind === "measure" ? measure.data : null;
-    const text = d.kind === "result" && unit ? valueText(unit, d.value) : null;
-    const target = d.kind === "measure" && d.target !== null ? `Target ${valueText(d, d.target)}` : null;
+    const text = d.kind === "result" && unit ? (d.value === null ? "Check-in" : valueText(unit, d.value)) : null;
+    const target = d.kind === "measure" && d.target !== null ? `Target ${valueText(d, d.target)}` : d.kind === "measure" && d.hidden ? "Target hidden" : null;
     return {
       itemId: item.id,
       kind: item.kind,
       title: labelOf(item, items),
       detail: target ?? (d.kind === "result" ? shortDate(d.on) : d.kind === "task" && d.due ? shortDate(d.due) : d.kind === "person" ? STATUS_WORDS[d.status] : null),
-      figure: text === null ? null : { text, value: Number(d.kind === "result" ? d.value : 0) },
+      figure: text === null || (d.kind === "result" && d.value === null) ? null : { text, value: Number(d.kind === "result" ? d.value : 0) },
       done: d.kind === "task" ? d.done : null,
     };
   });

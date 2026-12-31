@@ -305,3 +305,22 @@ describe("Fill motion", () => {
     });
   });
 });
+
+describe("Fill with numbers hidden (numbers-free)", () => {
+  const none = { text: "", value: 0 };
+  const data = (fraction: number) => ({ itemId: "m-cal", measure: "Calories", done: none, total: none, remaining: none, shape: "bar" as const, fraction, addsUp: true, hidden: true });
+
+  it("is a bar and a few words, with no count", () => {
+    const { container } = render(<Fill look="track" heading="Today" data={data(0.6)} />);
+    expect(container.textContent).toContain("More than halfway");
+    expect(container.querySelector(".fill-bar-on")).not.toBeNull();
+    expect(container.textContent).not.toMatch(/\d/);
+  });
+
+  it("says when the target is reached, and keeps +1 and Log", () => {
+    const onAction = vi.fn();
+    render(<Fill look="track" heading="Today" data={data(1)} onAction={onAction} />);
+    expect(screen.getByText("Target reached")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Log Calories" })).toBeTruthy();
+  });
+});
