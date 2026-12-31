@@ -163,7 +163,7 @@ def money_figure(money: Money) -> Figure:
     return _fig(str(money), money.amount)
 
 
-def _measure_text(m: MeasureData, value: Decimal) -> str:
+def measure_text(m: MeasureData, value: Decimal) -> str:
     if m.is_time and value >= 0:
         return format_seconds(value)
     match m.unit:
@@ -179,7 +179,7 @@ def _measure_text(m: MeasureData, value: Decimal) -> str:
 
 
 def _measure_fig(m: MeasureData, value: Decimal) -> Figure:
-    return _fig(_measure_text(m, value), value)
+    return _fig(measure_text(m, value), value)
 
 
 def _share(part: Decimal, whole: Decimal) -> float:
@@ -299,7 +299,7 @@ def _change_text(m: MeasureData, first: Decimal, last: Decimal) -> str:
         return "no change"
     word = "up" if last > first else "down"
     gap = abs(last - first)
-    return f"{word} {_measure_text(m, gap)}"
+    return f"{word} {measure_text(m, gap)}"
 
 
 def _trend(shown: Sequence[Item], ctx: RenderContext) -> TrendData:
@@ -343,7 +343,7 @@ def _trend(shown: Sequence[Item], ctx: RenderContext) -> TrendData:
 # --- fill -------------------------------------------------------------------------------------
 
 
-def _standing(m: MeasureData, results: Sequence[ResultData]) -> Decimal:
+def standing(m: MeasureData, results: Sequence[ResultData]) -> Decimal:
     """Where a count stands: the sum of its results when they add up (books read), otherwise
     the best single result by the measure's direction (push-ups in one go). Never a sum for
     results that stand alone: twenty push-ups logged three times is twenty, not sixty."""
@@ -359,7 +359,7 @@ def _fill(shown: Sequence[Item]) -> FillData:
     item, m = _measure_of(shown)
     if m.target is None:
         raise LookupError("a fill needs a measure with a target")  # resolve_block ruled it out
-    done = _standing(m, [r for _, r in _results(shown, item)])
+    done = standing(m, [r for _, r in _results(shown, item)])
     left = max(m.target - done, Decimal(0))
     shape: Literal["marks", "bar"] = (
         "bar" if needs_reshape(BlockName.FILL, block_items(shown)) else "marks"
@@ -527,7 +527,7 @@ def _measure_detail(m: MeasureData) -> str | None:
     if m.distance_m is not None:
         parts.append(format_distance(m.distance_m))
     if m.target is not None:
-        parts.append(f"target {_measure_text(m, m.target)}")
+        parts.append(f"target {measure_text(m, m.target)}")
     text = ", ".join(parts)
     return text[:1].upper() + text[1:] if text else None
 

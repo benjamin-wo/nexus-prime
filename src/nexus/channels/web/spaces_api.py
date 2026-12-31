@@ -10,8 +10,11 @@ JSON is snake_case, except ``blocks``, which is exactly what the page draws
 
 - ``GET /spaces``: ``{spaces}``, active first, then archived. A space that tracks the body is left
   out without Health consent.
-- ``GET /spaces/{id}``: the detail. 404 for missing or someone else's. 403 with a plain sentence
-  for a space that tracks the body when Health consent is missing (so for changes too).
+- ``GET /spaces/{id}``: the detail, with ``pace`` (one sentence about the goal date, or null) and
+  ``finish`` (null, or ``{state: "reached" | "passed", title, recap, ask, measure_id}``), both
+  worked out on the server from the space's own items (``domain/space_progress.py``). 404 for
+  missing or someone else's. 403 with a plain sentence for a space that tracks the body when
+  Health consent is missing (so for changes too).
 - Every change takes a client ``op_id`` (a UUID): the same one again answers the same, changing
   nothing. It answers ``{space, undo, changed}``; ``undo`` is ``{token, label}`` or null when
   nothing changed.
@@ -22,9 +25,10 @@ JSON is snake_case, except ``blocks``, which is exactly what the page draws
 - ``DELETE /spaces/{id}``: ``{linked_kept}``, how many linked transactions stay in the ledger.
 """
 
+from dataclasses import asdict
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -75,6 +79,14 @@ class SpaceItemOut(Model):
     data: dict[str, Any]
 
 
+class FinishOut(Model):
+    state: Literal["reached", "passed"]
+    title: str
+    recap: str | None
+    ask: bool  # "How did it go?" is still to be asked
+    measure_id: str | None  # reached: the measure a new target is set on
+
+
 class SpaceDetailOut(SpaceSummaryOut):
     version: int
     today: date  # the user's own day
@@ -82,6 +94,8 @@ class SpaceDetailOut(SpaceSummaryOut):
     tracks_body: bool
     blocks: list[dict[str, Any]]
     plans: dict[str, dict[str, Any]]  # each planned cost that has payments, by item id
+    pace: str | None  # "will I make it?" as one finished sentence, or null: not enough to say
+    finish: FinishOut | None  # the space is done (reached), or its date passed
     items: list[SpaceItemOut]
 
 
@@ -135,6 +149,8 @@ def _detail(view: space_cases.SpaceView) -> SpaceDetailOut:
         tracks_body=s.tracks_body,
         blocks=[dict(b) for b in view.blocks],
         plans={k: dict(v) for k, v in view.plans.items()},
+        pace=view.pace,
+        finish=FinishOut(**asdict(view.finish)) if view.finish else None,
         items=[
             SpaceItemOut(id=i.id, kind=i.data.kind, data=item_to_json(i.data)) for i in view.items
         ],

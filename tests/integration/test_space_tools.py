@@ -1260,6 +1260,81 @@ async def test_read_and_list_give_the_pages_own_finished_figures(
     assert "Spring 5k" in listing and f"{ORIGIN}/spaces/{mine.id}" in listing
 
 
+async def make_dated(
+    uow: UowFactory,
+    user: UserId,
+    goal: date,
+    results: Sequence[tuple[str, str]] = (),
+    title: str = "Spring reading",
+    extra: Sequence[dict[str, Any]] = (),
+) -> SpaceId:
+    """A space with a books measure (target 12, results add up), a goal date and results."""
+    space = new_space(user_id=user, title=title, look=Look.TRACK, now=NOW, goal_date=goal)
+    measure = ItemId(uuid4())
+    made: list[Item] = []
+    books = {"kind": "measure", "label": "Books", "unit": "count", "target": "12", "adds_up": True}
+    made.append(new_item(space, made, parse_item(books), NOW, id=measure))
+    for on, value in results:
+        raw = {"kind": "result", "measure_id": str(measure), "value": value, "on": on}
+        made.append(new_item(space, made, parse_item(raw), NOW))
+    for raw in extra:
+        made.append(new_item(space, made, parse_item(raw), NOW))
+    await space_cases.create_space(uow(), user, space, made, op_id=uuid4(), now=NOW)
+    return space.id
+
+
+# NOW is 28 Sep 2026 in Singapore. Books on 1, 8 and 18 Sep: 2, 3 and 3. Counting began with the 2
+# on the 1st, so 6 more in 27 days; the 4 left take 18 days, to 16 Oct.
+SEP = (("2026-09-01", "2"), ("2026-09-08", "3"), ("2026-09-18", "3"))
+
+
+async def test_read_space_gives_the_finished_pace_and_never_asks_prime_to_estimate(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    said = await make_dated(uow, alice, date(2026, 11, 1), SEP)
+    text, error, _ = await run(uow, alice, "read_space", {"space": str(said)})
+    assert error is None
+    assert (
+        'Pace: "At this pace you reach 12 around 16 Oct, 16 days before your date." '
+        "(quote it as it is" in text
+    )
+    assert "Finished" not in text and "date has passed" not in text
+    too_early = await make_dated(uow, alice, date(2026, 11, 1), SEP[:2], title="Another reading")
+    text, _, _ = await run(uow, alice, "read_space", {"space": str(too_early)})
+    assert "there is no estimate: not enough to tell yet" in text
+    assert "never work out your own estimate" in text and "At this pace" not in text
+
+
+async def test_read_space_says_when_every_target_is_reached_and_never_archives_it(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    said = await make_dated(uow, alice, date(2026, 11, 1), (*SEP, ("2026-09-25", "5")))
+    text, _, _ = await run(uow, alice, "read_space", {"space": str(said)})
+    assert 'Finished: every target is reached ("Done, 37 days early")' in text
+    assert "Never archive on your own" in text and "At this pace" not in text
+    assert "there is no estimate" in text
+    assert (await space_cases.get_space(uow(), alice, said, now=NOW)).space.status.value == "active"
+
+
+async def test_read_space_gives_the_recap_of_a_passed_date_in_finished_words(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    said = await make_dated(
+        uow,
+        alice,
+        date(2026, 9, 20),
+        SEP,
+        extra=[{"kind": "task", "title": "Book the hall", "done": True}],
+    )
+    text, _, _ = await run(uow, alice, "read_space", {"space": str(said)})
+    assert 'The date has passed, recap "8 of 12; 1 of 1 task done."' in text
+    assert "'How did it go?'" in text and "save it as a note" in text
+    assert "Archive only if they ask" in text
+
+
 async def test_telegram_gets_one_reply_that_stands_alone(uow: UowFactory, alice: UserId) -> None:
     await on(uow, alice)
     mine = await seed(uow, alice)

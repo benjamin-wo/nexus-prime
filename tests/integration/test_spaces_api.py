@@ -19,6 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nexus.application import gym as gym_cases
+from nexus.application import health as health_cases
 from nexus.application import spaces as space_cases
 from nexus.application import transactions as tx_cases
 from nexus.application.features import SPACES, set_feature
@@ -1138,3 +1139,166 @@ async def test_undo_of_an_add_keeps_a_page_that_was_changed_since(uow: UowFactor
     undone = await space_cases.undo(uow(), me, added.undo.token, now=NOW)
     assert undone is not None and [i.data.kind for i in undone.items] == ["measure"]
     assert [b["heading"] for b in undone.blocks] == ["The 10k", "Guests"]  # their later edit stays
+
+
+# --- will I make it, and is it over -----------------------------------------------------------
+
+BOOKS_12 = {**BOOKS, "target": "12"}
+
+
+def reading(*pairs: tuple[str, str]) -> list[DraftItem]:
+    """A books measure with a target of 12 and a result on each day given, as (day, value)."""
+    return [
+        DraftItem("m", BOOKS_12),
+        *(
+            DraftItem(f"r{n}", {"kind": "result", "measure_id": "m", "value": value, "on": on})
+            for n, (on, value) in enumerate(pairs)
+        ),
+    ]
+
+
+async def test_a_space_says_whether_it_will_make_it_and_when_it_is_done(
+    empty_database_url: str, uow: UowFactory
+) -> None:
+    me = await person(uow, MEMBER)
+    made = await make_space(
+        uow,
+        me,
+        items=reading(("2026-12-10", "2"), ("2026-12-16", "3"), ("2026-12-25", "3")),
+        goal_date=date(2027, 1, 20),
+    )
+    path = f"/api/spaces/{sid(made)}"
+    async with running(empty_database_url) as (_, browser, _):
+        await browser.login(MEMBER)
+        body = (await browser.get(path)).json()
+        # 6 more than the first day's 2, over 18 days: a third a day, 4 to go takes 12 days.
+        assert body["pace"] == (
+            "At this pace you reach 12 around 9 Jan 2027, 11 days before your date."
+        )
+        assert body["finish"] is None
+        measure = next(i["id"] for i in body["items"] if i["kind"] == "measure")
+        done = await browser.send(
+            "POST",
+            f"{path}/items",
+            {
+                "op_id": op(),
+                "item": {"kind": "result", "measure_id": measure, "value": "5", "on": "2026-12-28"},
+            },
+        )
+        assert done.status_code == 200
+        reached = done.json()["space"]
+        assert reached["pace"] is None
+        assert reached["finish"] == {
+            "state": "reached",
+            "title": "Done, 23 days early",
+            "recap": None,
+            "ask": False,
+            "measure_id": measure,
+        }
+        # Undo takes the result away, and the pace and the page are as they were.
+        undone = await browser.send(
+            "POST", "/api/spaces/undo", {"token": done.json()["undo"]["token"]}
+        )
+        assert undone.json()["space"]["finish"] is None
+        assert undone.json()["space"]["pace"] == body["pace"]
+        # A new target is just an edit of the measure: the finish goes with it.
+        done = await browser.send(
+            "POST",
+            f"{path}/items",
+            {
+                "op_id": op(),
+                "item": {"kind": "result", "measure_id": measure, "value": "5", "on": "2026-12-28"},
+            },
+        )
+        assert done.json()["space"]["finish"]["state"] == "reached"
+        bigger = await browser.send(
+            "PATCH",
+            f"{path}/items/{measure}",
+            {"op_id": op(), "changes": {"target": "30"}},
+        )
+        assert bigger.status_code == 200
+        assert bigger.json()["space"]["finish"] is None
+
+
+async def test_a_date_that_passed_asks_how_it_went_until_a_note_is_made_and_archive_ends_it(
+    empty_database_url: str, uow: UowFactory
+) -> None:
+    me = await person(uow, MEMBER)
+    made = await make_space(
+        uow,
+        me,
+        title="Spring party",
+        items=[
+            DraftItem("t1", {"kind": "task", "title": "Book the hall", "done": True}),
+            DraftItem("t2", {"kind": "task", "title": "Order the cake"}),
+        ],
+        goal_date=date(2026, 12, 20),
+    )
+    path = f"/api/spaces/{sid(made)}"
+    async with running(empty_database_url) as (_, browser, _):
+        await browser.login(MEMBER)
+        body = (await browser.get(path)).json()
+        assert body["pace"] is None
+        assert body["finish"] == {
+            "state": "passed",
+            "title": "The date has passed",
+            "recap": "1 of 2 tasks done.",
+            "ask": True,
+            "measure_id": None,
+        }
+        note = await browser.send(
+            "POST",
+            f"{path}/items",
+            {"op_id": op(), "item": {"kind": "note", "text": "It went well"}},
+        )
+        asked = note.json()["space"]["finish"]
+        assert asked["state"] == "passed" and asked["ask"] is False
+        archived = await browser.send("POST", f"{path}/archive", {"op_id": op()})
+        assert archived.json()["space"]["finish"] is None  # an archived space asks nothing
+        assert archived.json()["space"]["pace"] is None
+        restored = await browser.send("POST", f"{path}/restore", {"op_id": op()})
+        assert restored.json()["space"]["finish"]["state"] == "passed"
+
+
+async def test_numbers_free_mode_takes_the_pace_and_recap_from_a_space_that_tracks_the_body(
+    empty_database_url: str, uow: UowFactory
+) -> None:
+    me = await person(uow, MEMBER)
+    await gym_cases.give_consent(uow(), me, now=NOW)
+    weight = {
+        "kind": "measure",
+        "label": "Weight",
+        "unit": "number",
+        "unit_label": "kg",
+        "better": "lower",
+        "target": "72",
+    }
+    items = [
+        DraftItem("m", weight),
+        *(
+            DraftItem("r" + on, {"kind": "result", "measure_id": "m", "value": v, "on": on})
+            for on, v in (("2026-12-10", "78"), ("2026-12-16", "77"), ("2026-12-25", "76"))
+        ),
+    ]
+    body = await make_space(
+        uow, me, "Lose 8 kg", items, goal_date=date(2027, 1, 20), tracks_body=True
+    )
+    gone = await make_space(
+        uow, me, "Weight, passed", items, goal_date=date(2026, 12, 20), tracks_body=True
+    )
+    plain = await make_space(uow, me, "Spring run", items, goal_date=date(2027, 1, 20))
+    async with running(empty_database_url) as (_, browser, _):
+        await browser.login(MEMBER)
+
+        async def seen(space: space_cases.Change) -> dict[str, Any]:
+            found: dict[str, Any] = (await browser.get(f"/api/spaces/{sid(space)}")).json()
+            return found
+
+        assert (await seen(body))["pace"] is not None
+        assert "Lowest 76 kg" in (await seen(gone))["finish"]["recap"]
+        await health_cases.save_profile(uow(), me, numbers_free=True, now=NOW)
+        assert (await seen(body))["pace"] is None
+        hidden = (await seen(gone))["finish"]
+        assert hidden["state"] == "passed" and hidden["recap"] is None and hidden["ask"] is True
+        # Only a space about the body is held back: the same figures elsewhere are not health data.
+        assert (await seen(plain))["pace"] is not None

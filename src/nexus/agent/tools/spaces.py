@@ -54,6 +54,7 @@ from nexus.agent.tools.space_text import (
     blocks_text,
     items_text,
     layout_text,
+    progress_text,
     q,
     space_head,
 )
@@ -238,6 +239,7 @@ class SpaceTools:
             items_text(view.items),
             "Blocks, finished as the page shows them (quote these figures, never work one out):",
             blocks_text(view) or "(none)",
+            progress_text(view),
             "Layout (the places update_space uses):",
             layout_text(view.space),
         ]

@@ -59,6 +59,7 @@ from nexus.domain.money import Money
 from nexus.domain.space_block_shapes import PlanPay, RenderedBlock
 from nexus.domain.space_blocks import RenderContext, goal_text, render_space
 from nexus.domain.space_plans import plan_pays
+from nexus.domain.space_progress import Finish, progress
 from nexus.domain.spaces import (
     CostData,
     Item,
@@ -115,6 +116,8 @@ class SpaceView:
     today: date  # the user's own day
     goal_text: str | None
     plans: Mapping[str, PlanPay] = field(default_factory=dict)  # each plan that has payments
+    pace: str | None = None  # "will I make it?", one finished sentence, or None (space_progress)
+    finish: Finish | None = None  # reached, or the date passed (space_progress)
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,6 +220,9 @@ async def _view(
     ctx = RenderContext(
         today=today, zone=zone, home_currency=user.home_currency, ledger=ledger, paid_on=paid_on
     )
+    # A space that tracks the body shows no figures about it in numbers-free mode.
+    profile = await work.health.get_profile(user.id) if space.tracks_body else None
+    outlook = progress(space, items, ctx, numbers_hidden=bool(profile and profile.numbers_free))
     return SpaceView(
         space=space,
         items=tuple(items),
@@ -224,6 +230,8 @@ async def _view(
         today=today,
         goal_text=goal_text(space, today),
         plans=plan_pays(items, ctx),
+        pace=outlook.pace,
+        finish=outlook.finish,
     )
 
 
