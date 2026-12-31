@@ -245,6 +245,7 @@ class AgentState(TypedDict):
     voice: NotRequired[str]  # the user's "How you talk" block, loaded once per turn
     voice_end: NotRequired[str]  # the same voice in a line for the prompt's end (see reminder)
     skills: NotRequired[dict[str, int]]  # loaded skills: user messages left before they lapse
+    ed_support: NotRequired[str]  # support text to show before this turn's reply (see kernel)
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,12 +383,8 @@ def _reply(
 
 def _meal_waiting(messages: list[Any]) -> dict[str, Any] | None:
     """The photo meal the last reply asked about, when this message is the one after it."""
-    if len(messages) < 2:
-        return None
-    before = messages[-2]
-    if isinstance(before, AIMessage) and isinstance(before.additional_kwargs.get(MEAL_ASK), dict):
-        return dict(before.additional_kwargs[MEAL_ASK])
-    return None
+    asked = messages[-2].additional_kwargs.get(MEAL_ASK) if len(messages) > 1 else None
+    return dict(asked) if isinstance(asked, dict) else None
 
 
 class AgentGraph:
@@ -762,6 +759,7 @@ class AgentGraph:
             **await self._voice(ctx),
             # Each new message brings every loaded skill a step closer to lapsing.
             "skills": {k: n - 1 for k, n in state.get("skills", {}).items() if n > 1},
+            "ed_support": "",
         }
         return Command(goto="agent", update=update)
 
@@ -770,7 +768,7 @@ class AgentGraph:
     ) -> Command[Any] | None:
         """What the kernel answers itself from a typed message, without the model."""
         if (flag := safety_cases.precheck_message(text)) is not None:
-            return await self._red_flag(ctx, flag)
+            return await self._red_flag(ctx, flag, text)
         if kernel.is_termination(text):
             return _reply("Okay, stopped.")
         if kernel.is_jobs_question(text):
@@ -788,22 +786,23 @@ class AgentGraph:
             return _reply(REFUSALS[intent])
         return None
 
-    async def _red_flag(self, ctx: ToolContext, flag: RedFlag) -> Command[Any]:
+    async def _red_flag(self, ctx: ToolContext, flag: RedFlag, text: str) -> Command[Any]:
         """A red flag in the user's words (an emergency, a symptom, a medication question,
         eating-disorder language) gets the fixed referral, in every domain, with no model and
-        no tool. Eating-disorder language also switches calorie targets off."""
-        if flag.kind is RedFlagKind.EATING_DISORDER:
+        no tool. Eating-disorder language also switches calorie targets off; with a request the
+        model answers that too, the referral first."""
+        eating = flag.kind is RedFlagKind.EATING_DISORDER
+        if eating:
             try:
                 await safety_cases.assess(
                     ctx.uow(), ctx.user.id, now=ctx.now, flagged_language=True, record=True
                 )
             except Exception:  # the referral must go out whatever else fails
                 log.exception("recording the eating-disorder flag failed")
-        lines = [flag.text]
-        lines += [
-            f"{s.name}: {s.contact}. {s.note}" for s in flag.signposts if s.contact not in flag.text
-        ]
-        return _reply("\n".join(lines))
+        said = safety_cases.referral(flag)
+        if kernel.carries_on(eating, text):
+            return Command(goto="agent", update={"steps": 0, "memories": "", "ed_support": said})
+        return _reply(said)
 
     async def _memories(self, ctx: ToolContext, text: str) -> str:
         try:
@@ -1055,7 +1054,7 @@ class AgentGraph:
                 "Sorry, that's taking too many steps. Could you break it into smaller requests?"
             )
         ctx = await self._context(config)
-        system = await self._prompt(ctx, state)
+        system = await self._prompt(ctx, state) + kernel.ed_note(state.get("ed_support", ""))
         prompt = [SystemMessage(content=system), *_history(state["messages"], ctx.now, ctx.tz)]
         model = self._model(self.offered(state))
         # An empty reply (no text, no tool calls) is a model hiccup: ask once more, in this
@@ -1094,6 +1093,7 @@ class AgentGraph:
             mistakes.empty_reply(recovered=True)
         if response.tool_calls:
             return Command(goto="confirm", update={"messages": [response], "steps": steps})
+        response.content = kernel.support_first(state.get("ed_support", ""), response.content)
         return Command(goto=_END, update={"messages": [response], "steps": steps})
 
     async def confirm_node(
