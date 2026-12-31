@@ -137,6 +137,43 @@ def test_every_kind_converts_with_real_ids_carried_through_the_layout() -> None:
     assert isinstance(note, NoteData) and note.text == "Bring the folding chairs"
 
 
+@pytest.mark.parametrize(
+    ("unit", "label"), [("g", "g"), ("minutes", "minutes"), ("kcal", "kcal"), ("steps", "steps")]
+)
+def test_an_amount_the_model_gave_a_unit_other_than_money_keeps_that_unit(
+    unit: str, label: str
+) -> None:
+    """ "120g a day" was labelled an amount and came out as "target 120.00 SGD"."""
+    measure = item("m1", ItemKind.MEASURE, "Protein", shape=Shape.AMOUNT, unit=unit, target=D(120))
+    done = convert(draft((measure,), ("trend", ("m1",))))
+    data = data_of(done, "m1")
+    assert isinstance(data, MeasureData) and data.unit is UnitKind.NUMBER
+    assert (data.unit_label, data.target, data.currency, data.adds_up) == (
+        label,
+        D(120),
+        None,
+        None,
+    )
+
+
+@pytest.mark.parametrize("unit", [None, "", "SGD", "dollars", "$", "S$", "EUR"])
+def test_an_amount_with_no_unit_or_a_currency_for_one_stays_money(unit: str | None) -> None:
+    measure = item("m1", ItemKind.MEASURE, "Fund", shape=Shape.AMOUNT, unit=unit, target=D(500))
+    data = data_of(convert(draft((measure,), ("trend", ("m1",)))), "m1")
+    assert isinstance(data, MeasureData) and data.unit is UnitKind.AMOUNT
+    assert data.currency == ("EUR" if unit == "EUR" else "SGD")
+    assert adds_up_of(measure) is False  # an amount that stands alone, as before
+
+
+def test_an_amount_with_a_stated_currency_stays_money_whatever_its_unit() -> None:
+    measure = item(
+        "m1", ItemKind.MEASURE, "Spent", shape=Shape.AMOUNT, unit="yen", currency="JPY",
+        target=D(9000),
+    )  # fmt: skip
+    data = data_of(convert(draft((measure,), ("trend", ("m1",)))), "m1")
+    assert isinstance(data, MeasureData) and (data.unit, data.currency) == (UnitKind.AMOUNT, "JPY")
+
+
 def test_the_users_currency_goes_on_the_budget_costs_and_amounts() -> None:
     d = draft((item("c1", ItemKind.COST, "Venue", amount=D(900)),), ("layers", ()), budget=D(2500))
     done = convert(d, " usd ")
