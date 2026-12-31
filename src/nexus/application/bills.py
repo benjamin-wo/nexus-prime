@@ -1,6 +1,6 @@
 """Scheduled payments (bills, and whatever else the user names: a regular
-investment, a transfer to savings): remember due dates, remind 7/3/1 days before,
-snooze and mark paid.
+investment, a transfer to savings): remember due dates, remind 7/3/1 days before and on the
+day itself if still unpaid, snooze and mark paid.
 
 Nothing here pays, invests or moves anything. Marking one paid records that the
 user says it's paid and, if it counts as spending, logs it as an expense; one that
@@ -428,20 +428,27 @@ def reminder_text(view: BillView, voice: VoiceSettings = DEFAULT) -> str:
 
 
 async def send_reminders(uow: UowFactory, user: User, *, now: datetime) -> int:
-    """Queue the reminder due for each bill: the most urgent of 7/3/1 days reached,
-    once each, none while snoozed. Returns how many were queued."""
+    """Queue the reminder due for each bill: the most urgent of 7/3/1 days reached, once
+    each, and once more on the due day itself while it is unpaid; none while snoozed. The
+    day's reminder is kept to one by its own job key (the stored offset only goes down to 1).
+    Returns how many were queued."""
     queued = 0
     for view in await list_bills(uow, user, now=now):
         offset = reminder_offset(view.days_until)
         if offset is None or view.snoozed(now):
             continue
         sent = view.occurrence.reminded_offset if view.occurrence else None
-        if sent is not None and offset >= sent:
+        on_the_day = view.days_until == 0
+        if not on_the_day and sent is not None and offset >= sent:
             continue
         async with uow() as tx:
             voice = await tx.memory.get_voice(user.id)
             current = view.occurrence or BillOccurrence(uuid4(), user.id, view.bill.id, view.due)
-            stored = await tx.planning.save_occurrence(replace(current, reminded_offset=offset))
+            stored = (
+                current
+                if view.occurrence is not None and sent == offset
+                else await tx.planning.save_occurrence(replace(current, reminded_offset=offset))
+            )
             # A snooze resets the reminder, so it's part of the key.
             round_ = stored.snoozed_until.isoformat() if stored.snoozed_until else "0"
             queued += await tx.jobs.enqueue(
@@ -462,7 +469,7 @@ async def send_reminders(uow: UowFactory, user: User, *, now: datetime) -> int:
                     "level": Level.NOW,
                     "link": "/accounting",
                 },
-                dedupe_key=f"bill-reminder:{stored.id}:{offset}:{round_}",
+                dedupe_key=f"bill-reminder:{stored.id}:{0 if on_the_day else offset}:{round_}",
                 run_at=now,
             )
             await tx.commit()
