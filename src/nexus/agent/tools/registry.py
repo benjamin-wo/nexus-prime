@@ -1,9 +1,11 @@
 """The tool catalogue: every domain module's specs, in the order the model is offered them."""
 
 import json
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
+from uuid import UUID
 
 from langchain_core.language_models import BaseChatModel
 
@@ -300,13 +302,34 @@ def build_tools(
     return {name: specs[name] for name in ORDER}
 
 
+# The calls that failed in a turn, so the same call is not run again in it (see ``run_tool``).
+_FAILED: OrderedDict[tuple[UUID, str, str], str] = OrderedDict()
+_FAILED_KEPT = 500
+REPEATED = (
+    "Error: this exact call already failed in this turn, so it was not run again: {why} Change "
+    "what you send, or stop and tell the user plainly what could not be done."
+)
+
+
 async def run_tool(spec: ToolSpec, ctx: ToolContext, raw_args: dict[str, Any]) -> ToolResult:
     """Validate and run one call. Expected failures come back as text for the model, and
-    so do arguments the tool has no field for (they are dropped, not refused)."""
+    so do arguments the tool has no field for (they are dropped, not refused). A call that
+    already failed in this turn with these very arguments is answered at once, never run again:
+    a model that repeats one gets nowhere, and each repeat costs a step of the turn."""
+    key = (ctx.batch, spec.name, args_json(raw_args)) if ctx.batch else None
+    if key is not None and (why := _FAILED.get(key)) is not None:
+        return ToolResult(REPEATED.format(why=why), error="Repeated")
     try:
         result = await spec.run(ctx, spec.parse(raw_args))
     except NexusError as exc:
         result = ToolResult(f"Error: {exc}", error=mistakes.error_kind(exc))
+    if key is not None and result.wrote:  # something changed: an earlier failure may work now
+        for old in [k for k in _FAILED if k[0] == key[0]]:
+            del _FAILED[old]
+    elif key is not None and result.text.startswith("Error:"):
+        _FAILED[key] = result.text.removeprefix("Error:").strip()[:300]
+        if len(_FAILED) > _FAILED_KEPT:
+            _FAILED.popitem(last=False)
     ignored = spec.ignored(raw_args)
     if not ignored:
         return result
