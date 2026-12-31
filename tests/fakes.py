@@ -765,3 +765,11 @@ class FakeSpeech:
 
 def speech_down() -> SpeechError:
     return SpeechError("fake/stt: HTTP 503")
+
+
+def undo_data(reply: Any) -> str:
+    """The data of a reply's Undo button, which must be its only one (a reply, or its JSON)."""
+    rows = reply["buttons"] if isinstance(reply, dict) else reply.buttons
+    data = [b["data"] if isinstance(b, dict) else b.data for row in rows for b in row]
+    assert len(data) == 1 and data[0].startswith("act:undo:"), data
+    return str(data[0])

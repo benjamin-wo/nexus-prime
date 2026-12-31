@@ -27,6 +27,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nexus.application import undo_scope
 from nexus.application.clock import utcnow
 from nexus.application.ports import (
     CategoryTotal,
@@ -88,6 +89,7 @@ from nexus.infra.db.tables import (
     wallets,
     web_sessions,
 )
+from nexus.infra.db.undo_repository import revision_of
 
 
 def _split_habit(row: Row[Any]) -> SplitHabit:
@@ -1190,15 +1192,18 @@ class SqlLedgerRepository:
         before: dict[str, Any] | None,
         created_at: datetime,
     ) -> None:
-        await self._db.execute(
-            insert(transaction_revisions).values(
+        stored = await self._db.execute(
+            insert(transaction_revisions)
+            .values(
                 user_id=user_id,
                 transaction_id=transaction_id,
                 kind=kind.value,
                 before=before,
                 created_at=created_at,
             )
+            .returning(transaction_revisions.c.id)
         )
+        undo_scope.revision_made(stored.scalar_one())  # for the Undo of the reply being made
 
     async def latest_open_revision(self, user_id: UserId) -> Revision | None:
         r = transaction_revisions.c
@@ -1211,17 +1216,7 @@ class SqlLedgerRepository:
                 .with_for_update()
             )
         ).first()
-        if row is None:
-            return None
-        return Revision(
-            id=row.id,
-            user_id=UserId(row.user_id),
-            transaction_id=row.transaction_id,
-            kind=RevisionKind(row.kind),
-            before=row.before,
-            created_at=row.created_at,
-            undone_at=row.undone_at,
-        )
+        return None if row is None else revision_of(row)
 
     async def mark_undone(self, user_id: UserId, revision_id: int, at: datetime) -> None:
         r = transaction_revisions.c

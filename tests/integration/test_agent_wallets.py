@@ -27,7 +27,7 @@ from nexus.application.wallets import add_wallet, list_wallets, log_move
 from nexus.domain.ledger import Direction, UserId, Wallet
 from nexus.domain.money import Money
 from nexus.infra.db.tables import capability_gaps
-from tests.fakes import NOW, call, say, scripted
+from tests.fakes import NOW, call, say, scripted, undo_data
 from tests.integration.conftest import UowFactory
 from tests.integration.test_agent import build, ledger, only, tool_results
 from tests.integration.test_tool_routing import load
@@ -94,7 +94,7 @@ async def test_a_move_waits_for_confirmation_then_is_logged(uow: UowFactory, ali
 
     done = only(await agent.resolve(alice, ask.buttons[0][0].data.split(":")[1], True))
     assert done.text == "Logged 800 to IBKR ✅"
-    assert [b.data for row in done.buttons for b in row] == ["act:undo"]
+    undo_data(done)
     assert await ledger(uow, alice) == [("move", Decimal("800"))]
     [tx] = (await list_ledger(uow(), alice, LedgerQuery())).items
     assert (tx.from_wallet_id, tx.to_wallet_id) == (

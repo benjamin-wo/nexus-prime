@@ -17,7 +17,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
-from nexus.agent import kernel, meal_photo, open_page, progress, tap_notes
+from nexus.agent import kernel, meal_photo, open_page, progress, tap_notes, undo_buttons
 from nexus.agent.card_privacy import _hidden, _hidden_caption, _hidden_look
 from nexus.agent.entry_undo import entry_logged, needs_shared_undo
 from nexus.agent.graph import (
@@ -50,20 +50,18 @@ from nexus.agent.progress import StepSink, ViewSink
 from nexus.agent.receipts import ReceiptDraft, ReceiptReader, ReceiptTextReader, caption_date
 from nexus.agent.tools import HEALTH_OFF, UowFactory, space_pressed
 from nexus.agent.trip_reader import TripReader, drafts
-from nexus.agent.turn import strip_ids
+from nexus.agent.turn import strip_ids, turn_batch
 from nexus.agent.views import ViewRef
 from nexus.application import bills as bill_cases
 from nexus.application import bookings as booking_cases
 from nexus.application import category_rules as rule_cases
 from nexus.application import coach as coach_cases
-from nexus.application import costs, food_entry, found_cards, health_menu
+from nexus.application import costs, food_entry, found_cards, health_menu, undo_scope
 from nexus.application import departments as department_cases
 from nexus.application import email as email_cases
 from nexus.application import gym as gym_cases
-from nexus.application import health as health_cases
 from nexus.application import health_consent as health_consent_cases
 from nexus.application import investments as investment_cases
-from nexus.application import nutrition as nutrition_cases
 from nexus.application import plans as plan_cases
 from nexus.application import receipts as receipt_cases
 from nexus.application import salary as salary_cases
@@ -74,7 +72,6 @@ from nexus.application import transactions as tx_cases
 from nexus.application import travel_research as research_cases
 from nexus.application import trip_access as access_cases
 from nexus.application import undo as undo_cases
-from nexus.application import user_foods as user_foods_cases
 from nexus.application import voice as voice_cases
 from nexus.application.acting import as_actor
 from nexus.application.categories import list_categories
@@ -128,10 +125,20 @@ class Reply:
     answered: Literal["replace", "remove"] | None = None
 
 
-UNDO = Button("Undo", "act:undo")
+# An Undo under a reply is for that reply's changes: its data is ``act:undo:`` and what they were
+# (``application.undo_scope``). The menu's one undoes the newest change, whatever it was. A bare
+# ``act:undo`` is from a message sent before buttons said which changes they were for.
+UNDO_LAST = "act:undo-last"
+
+
+def is_undo(button: Button) -> bool:
+    """Whether this is the Undo under one reply (not the menu's)."""
+    return button.data.startswith(undo_scope.PREFIX)
+
+
 MENU = [
     [Button("This month", "qa:summary"), Button("Who owes me", "qa:ious")],
-    [Button("Undo last change", "act:undo"), Button("How to log", "qa:help")],
+    [Button("Undo last change", UNDO_LAST), Button("How to log", "qa:help")],
 ]
 HELP = (
     "Just tell me what happened:\n"
@@ -364,8 +371,11 @@ class AgentService:
         timer = TurnTimer(self._primary_model)
         self._stops.discard(actor)  # a Stop from before this turn started isn't for it
         try:
-            with progress.watching(
-                on_step, lambda: actor in self._stops, views=self._views, on_view=on_view
+            with (
+                undo_scope.recording() as made,
+                progress.watching(
+                    on_step, lambda: actor in self._stops, views=self._views, on_view=on_view
+                ),
             ):
                 await self._graph.ainvoke(payload, {**config, "callbacks": [timer]})
                 shown = tuple(await progress.finish_views())
@@ -385,7 +395,11 @@ class AgentService:
             buttons = [[Button("Confirm", f"hitl:{pid}:y"), Button("Cancel", f"hitl:{pid}:n")]]
             return _with_views([Reply(with_notes(summary, notes), buttons)], shown)
         self._condense_soon(actor)
-        wrote = needs_shared_undo(new, shown)
+        undo = (
+            await self._undo_rows(actor, made, turn_batch(state.values.get("messages", [])))
+            if needs_shared_undo(new, shown)
+            else []
+        )
         final = next(
             (m for m in reversed(new) if isinstance(m, AIMessage) and not m.tool_calls), None
         )
@@ -401,8 +415,24 @@ class AgentService:
                 for row in m.additional_kwargs.get(BUTTONS) or []
             )
         ]
-        reply = Reply(with_notes(text or "Done.", notes), extra + ([[UNDO]] if wrote else []))
+        reply = Reply(with_notes(text or "Done.", notes), extra + undo)
         return _with_views([reply], shown)
+
+    async def _undo_rows(
+        self, actor: UserId, made: list[int], batch: UUID | None = None
+    ) -> list[list[Button]]:
+        """The Undo for what a reply changed (the ledger revisions it made, and the itinerary
+        changes of its message): none when it changed nothing that can be undone."""
+        data = await undo_buttons.shared_data(self._uow(), actor, made, batch)
+        return [[Button("Undo", data)]] if data else []
+
+    async def _undo_reply(self, actor: UserId, data: str) -> list[Reply]:
+        """A tap on the Undo under a reply: takes back what that reply changed, and says what."""
+        async with self._locks[actor]:
+            said = await undo_buttons.scoped(
+                self._uow(), actor, data, self._clock(), voice_cases.current()
+            )
+        return [Reply(said)]
 
     def _condense_soon(self, actor: UserId) -> None:
         """After a turn, condense the user's thread in the background: the summary is a
@@ -602,7 +632,7 @@ class AgentService:
             replies = await self._handle_text(actor, transcript, ref, page=page)
             said = f"{HEARD_MARK} {transcript}"
             first = replies[0].buttons if replies else []
-            changed = any(UNDO in row for row in first) or entry_logged(replies)
+            changed = any(is_undo(b) for row in first for b in row) or entry_logged(replies)
             asks = any(b.data.startswith("hitl:") for row in first for b in row)
             if replies and (changed or asks):
                 # The turn changed something, or is about to once confirmed: show what was
@@ -956,6 +986,8 @@ class AgentService:
             if caption
             else None
         )
+        # The person chatting is who Undo is for, on a shared trip too.
+        edit = booking_cases.ChatEdit(uuid4(), actor, self._clock())
         try:
             result = await self.read_trip_screenshot(
                 shared.owner_id if shared else actor,
@@ -965,15 +997,15 @@ class AgentService:
                 trip_id=shared.trip.id if shared else None,
                 asked=asked,
                 with_costs=shared is None,
-                # The person chatting is who Undo is for, on a shared trip too.
-                record=booking_cases.ChatEdit(uuid4(), actor, self._clock()),
+                record=edit,
             )
         except InvalidInput as exc:
             return [Reply(str(exc))] if asked else None
         if result is None:
             return None
         undoable = any(s.trip is not None for s in result.saved)
-        replies = [Reply(booking_cases.describe_screenshot(result), [[UNDO]] if undoable else [])]
+        undo = await self._undo_rows(actor, [], edit.batch) if undoable else []
+        replies = [Reply(booking_cases.describe_screenshot(result), undo)]
         if shared is not None:
             if result.saved:
                 await access_cases.record(
@@ -1140,17 +1172,12 @@ class AgentService:
             replies = await self.resolve(actor, confirmation_id, choice == "y")
             await self._keep(actor, "Confirm" if choice == "y" else "Cancel", replies, None)
             return replies
-        undoers = (
-            ("meal:undo:", self._meal_undo),
-            ("food:fix-undo:", self._food_fix_undo),
-            ("weight:undo:", self._weight_undo),
-            ("profile:undo:", self._profile_undo),
-        )
-        for prefix, undoer in undoers:
-            if data.startswith(prefix):
-                replies = [await undoer(actor, data.removeprefix(prefix))]
-                await self._keep(actor, "Undo", replies, None)
-                return replies
+        if (
+            single := await undo_buttons.pressed(self._uow(), actor, data, self._clock())
+        ) is not None:
+            replies = [Reply(single)]
+            await self._keep(actor, "Undo", replies, None)
+            return replies
         if data.startswith("space:"):
             said, text, rows, note = await space_pressed(
                 self._uow, actor, data, self._clock(), self.origin
@@ -1159,8 +1186,12 @@ class AgentService:
             await self._keep(actor, said, replies, None)
             await tap_notes.record(self._graph, self._config(actor), self._locks[actor], said, note)
             return replies
-        if data == "act:undo":
+        if data == UNDO_LAST:
             replies = await self.quick_action(actor, "undo")
+            await self._keep(actor, "Undo", replies, None)
+            return replies
+        if data.startswith(undo_scope.PREFIX) or data == undo_buttons.STALE_DATA:
+            replies = await self._undo_reply(actor, data)
             await self._keep(actor, "Undo", replies, None)
             return replies
         if data.startswith("qa:"):
@@ -1198,43 +1229,6 @@ class AgentService:
             booking_id, _, trip_id = data.removeprefix("trip:book:").partition(":")
             return [await self._booking_trip(actor, booking_id, trip_id)]
         return [Reply("I don't know that button.")]
-
-    async def _meal_undo(self, actor: UserId, meal_id: str) -> Reply:
-        """Remove the one meal a meal's Undo button names, and nothing else."""
-        try:
-            found = UUID(meal_id)
-        except ValueError:
-            return Reply("I don't know that button.")
-        try:
-            await nutrition_cases.delete_meal(self._uow(), actor, found)
-        except NotFound:
-            return Reply("That meal is already gone.")
-        return Reply("Removed.")
-
-    async def _food_fix_undo(self, actor: UserId, token: str) -> Reply:
-        """Put a food back as it was before the correction the button names, and forget the
-        dish it taught Nexus (or put the old one back)."""
-        if await user_foods_cases.undo_correction(self._uow(), actor, token, now=self._clock()):
-            return Reply("Put it back as it was.")
-        return Reply("That's too old to undo here. You can change your meal in Health.")
-
-    async def _weight_undo(self, actor: UserId, sample_id: str) -> Reply:
-        """Remove the one weigh-in a weight's Undo button names, and nothing else."""
-        try:
-            found = UUID(sample_id)
-        except ValueError:
-            return Reply("I don't know that button.")
-        try:
-            await health_cases.delete_sample(self._uow(), actor, found, now=self._clock())
-        except NotFound:
-            return Reply("That weigh-in is already gone.")
-        return Reply("Removed.")
-
-    async def _profile_undo(self, actor: UserId, token: str) -> Reply:
-        """Put the profile back as it was before the change the button names."""
-        if await health_cases.undo_profile(self._uow(), actor, token, now=self._clock()):
-            return Reply("Put your profile back.")
-        return Reply("That's too old to undo here. You can change your profile in Health.")
 
     async def _workout_button(self, actor: UserId, action: str, suggestion_id: str) -> list[Reply]:
         """Start / Shuffle on a suggested workout (see ``suggest_workout``)."""
@@ -1372,10 +1366,11 @@ class AgentService:
             match action:
                 case "log":
                     day = date.fromisoformat(rest)
-                    tx = await salary_cases.log_payday_salary(self._uow, user, day, now=now)
+                    with undo_scope.recording() as made:
+                        tx = await salary_cases.log_payday_salary(self._uow, user, day, now=now)
                     return Reply(
                         phrase(Phrase.LOGGED_SALARY, voice_cases.current(), amount=tx.amount),
-                        [[UNDO]],
+                        await self._undo_rows(actor, made),
                     )
                 case "later":
                     return Reply("No problem. Tell me once it's in, like 'salary 5000'.")
@@ -1405,26 +1400,29 @@ class AgentService:
         repayment = {"log": None, "repay": True, "income": False}
         try:
             if action in repayment:
-                tx = await email_cases.log_email(
-                    self._uow, user, found, now=self._clock(), repayment=repayment[action]
-                )
+                with undo_scope.recording() as made:
+                    tx = await email_cases.log_email(
+                        self._uow, user, found, now=self._clock(), repayment=repayment[action]
+                    )
+                rows = await self._undo_rows(actor, made)
                 if tx.direction is Direction.IN:
-                    return Reply(await self._money_in(actor, tx), [[UNDO]], answered="replace")
+                    return Reply(await self._money_in(actor, tx), rows, answered="replace")
                 where = f" at {tx.counterparty}" if tx.counterparty else ""
                 voice = voice_cases.current()
                 text = phrase(Phrase.LOGGED_EXPENSE, voice, amount=tx.amount, where=where)
-                return Reply(text, [[UNDO]], answered="replace")
+                return Reply(text, rows, answered="replace")
             if action == "skip":
                 await email_cases.skip_email(self._uow(), actor, found)
                 return Reply(phrase(Phrase.SKIPPED, voice_cases.current()), answered="remove")
             if action == "move":
-                moved = await email_cases.move_email(self._uow, user, found, now=self._clock())
+                with undo_scope.recording() as made:
+                    moved = await email_cases.move_email(self._uow, user, found, now=self._clock())
                 tx = moved.transaction
                 side = "from" if tx.to_wallet_id != moved.wallet.id else "to"
                 return Reply(
                     f"Logged a transfer of {tx.amount} {side} {moved.wallet.name}. It isn't "
                     "counted as spending or income.",
-                    [[UNDO]],
+                    await self._undo_rows(actor, made),
                     answered="replace",
                 )
             if action == "same":
@@ -1561,14 +1559,7 @@ class AgentService:
                         result = await undo_cases.undo_latest(self._uow(), actor, now=self._clock())
                     except NexusError as exc:
                         return [Reply(undo_cases.said(exc))]
-                if isinstance(result, undo_cases.TripUndo | undo_cases.SpaceUndo):
-                    return [Reply(result.message())]
-                tx = result.transaction
-                what = f"{tx.amount} {tx.counterparty}" if tx.counterparty else str(tx.amount)
-                undone = phrase(
-                    Phrase.UNDONE, voice_cases.current(), kind=result.undone.value, what=what
-                )
-                return [Reply(undone)]
+                return [Reply(undo_buttons.undone_text(result, voice_cases.current()))]
             case "ious":
                 ious = await split_cases.list_open_ious(self._uow(), actor)
                 if not ious:

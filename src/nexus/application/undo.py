@@ -1,5 +1,6 @@
 """Undo: reverses whichever of the user's last three kinds of change is newest, a ledger
-write, a change to a trip's itinerary made from chat, or a change to a space.
+write, a change to a trip's itinerary made from chat, or a change to a space; or, from the
+Undo button under one reply, exactly the changes that reply made (``undo_scope``).
 
 Repeated Undo walks further back, mixing all three by time. An itinerary change is undone
 with the rest of its batch (everything one chat message changed); changes to a space made in
@@ -11,14 +12,17 @@ instead. An undo is not itself undoable.
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import cast
+from uuid import UUID
 
 from nexus.application import mistakes, undo_spaces
 from nexus.application import transactions as tx_cases
 from nexus.application.clock import utcnow
 from nexus.application.ports import UnitOfWork
 from nexus.application.space_ports import SpaceUnitOfWork
+from nexus.application.undo_ports import UndoUnitOfWork
+from nexus.application.undo_scope import Scope
 from nexus.application.undo_spaces import SpaceUndo as SpaceUndo
-from nexus.domain.errors import NexusError, NothingToUndo
+from nexus.domain.errors import Conflict, NexusError, NothingToUndo
 from nexus.domain.ledger import UserId
 from nexus.domain.trip_changes import ChangeKind, TripChange, from_snapshot, title_of
 
@@ -110,6 +114,74 @@ async def undo_latest(
         await uow.commit()
     _record(result, changed_at)
     return result
+
+
+type Undone = tx_cases.UndoResult | TripUndo | SpaceUndo
+
+ALREADY = "that is already undone"
+MOVED_ON = (
+    "that was changed again since, so it can't be undone from here. Nothing was changed. "
+    "Say what you want changed instead"
+)
+
+
+async def open_scope(
+    uow: UnitOfWork, actor: UserId, revisions: list[int], batch: UUID | None
+) -> Scope | None:
+    """The scope of an Undo for what a reply made: only what is there to undo still, None
+    when that is nothing."""
+    async with uow:
+        work = cast(UndoUnitOfWork, uow)
+        found = await work.undo_log.open_revisions(actor, revisions) if revisions else []
+        batched = bool(batch is not None and await uow.trips.open_batch(actor, batch))
+    if not found and not batched:
+        return None
+    return Scope(tuple(sorted(r.id for r in found)), batch if batched else None)
+
+
+async def undo_scope(
+    uow: UnitOfWork, actor: UserId, scope: Scope, *, now: datetime | None = None
+) -> list[Undone]:
+    """Reverses exactly the changes ``scope`` names, newest first, all or none. ``NothingToUndo``
+    when they are undone already (a second tap), ``Conflict`` when any of them was changed again
+    by something else since (an older reply's Undo never takes back a newer change), or cannot be
+    put back; nothing is changed then."""
+    now = now or utcnow()
+    done: list[tuple[Undone, datetime]] = []
+    async with uow:
+        work = cast(UndoUnitOfWork, uow)
+        revisions = await work.undo_log.open_revisions(actor, scope.revisions)
+        changes = await uow.trips.open_batch(actor, scope.batch) if scope.batch else []
+        if not revisions and not changes:
+            raise NothingToUndo(ALREADY)
+        for r in revisions:
+            if await work.undo_log.edited_since(actor, r, scope.revisions):
+                raise Conflict(MOVED_ON)
+        for c in changes:
+            if await work.undo_log.trip_changed_since(actor, c):
+                raise Conflict(MOVED_ON)
+        space_work = cast(SpaceUnitOfWork, uow)
+        group = await undo_spaces.newest_group(space_work, actor, now) if revisions else []
+        for revision in revisions:
+            if group and undo_spaces.paired(group, revision):
+                # Logged with a space's item in the same reply: they go back together.
+                done.append(
+                    (
+                        await undo_spaces.undo_group(space_work, actor, group, revision, now),
+                        group[0].created_at,
+                    )
+                )
+                group = []
+            else:
+                done.append(
+                    (await tx_cases.reverse_revision(uow, actor, revision), revision.created_at)
+                )
+        if changes:
+            done.append((await _undo_batch(uow, actor, changes[0]), changes[0].created_at))
+        await uow.commit()
+    for result, changed_at in done:
+        _record(result, changed_at)
+    return [result for result, _ in done]
 
 
 def _record(result: tx_cases.UndoResult | TripUndo | SpaceUndo, changed_at: datetime) -> None:

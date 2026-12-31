@@ -16,7 +16,17 @@ from nexus.application.users import find_telegram_user
 from nexus.infra.db.uow import SqlUnitOfWork
 from nexus.main import Overrides, create_app
 from nexus.settings import Settings
-from tests.fakes import NOW, FakeSpeech, FakeTelegram, ScriptedModel, call, models, say, scripted
+from tests.fakes import (
+    NOW,
+    FakeSpeech,
+    FakeTelegram,
+    ScriptedModel,
+    call,
+    models,
+    say,
+    scripted,
+    undo_data,
+)
 from tests.integration.test_agent import ledger
 from tests.integration.test_voice_notes import AUDIO, HEARD, LOG_LUNCH
 from tests.integration.test_web_api import ORIGIN, OWNER, TOKEN, Browser, Clock
@@ -92,7 +102,7 @@ async def test_a_voice_note_is_answered_like_a_typed_message(voice: Voice) -> No
     assert response.status_code == 200
     [reply] = response.json()
     assert reply["text"] == f"{HEARD}\nLogged 8.40 at Maxwell."
-    assert [b["data"] for row in reply["buttons"] for b in row] == ["act:undo"]
+    undo_data(reply)
     assert voice.speech.heard == [(AUDIO, "webm")]  # the codec parameter is dropped
     history = (await voice.owner.get("/api/chat/history")).json()["lines"]
     assert [(x["role"], x["text"], x["channel"]) for x in history] == [

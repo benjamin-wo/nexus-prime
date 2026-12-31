@@ -16,7 +16,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nexus.agent.graph import AgentDeps, AgentGraph
-from nexus.agent.service import UNDO, AgentService, Reply
+from nexus.agent.service import AgentService, Reply, is_undo
 from nexus.agent.skills import SkillLibrary
 from nexus.agent.tools import ToolContext, build_tools, run_tool
 from nexus.application import bookings as booking_cases
@@ -34,7 +34,7 @@ from nexus.domain.trip_changes import ChangeKind, from_snapshot, snapshot
 from nexus.domain.trips import Trip
 from nexus.infra.db.migrations import alembic_config
 from nexus.infra.db.tables import trip_changes
-from tests.fakes import NOW, FakeRates, ScriptedModel, say, scripted
+from tests.fakes import NOW, FakeRates, ScriptedModel, say, scripted, undo_data
 from tests.integration.conftest import UowFactory, upgrade
 from tests.integration.test_email import person
 
@@ -265,6 +265,11 @@ async def test_each_chat_turn_is_its_own_undo(uow: UowFactory) -> None:
 # --- changes on one's own trip are made at once ------------------------------------------
 
 
+def only_reply(replies: list[Reply]) -> Reply:
+    assert len(replies) == 1
+    return replies[0]
+
+
 def _call(name: str, args: dict[str, object]) -> AIMessage:
     return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": f"c-{uuid4()}"}])
 
@@ -293,12 +298,12 @@ async def test_own_trip_changes_without_a_cost_happen_at_once_with_undo(uow: Uow
     agent = _agent(uow, model, _ticking())
 
     added = await agent.handle_text(user.id, "add the castle", "tg:1:1")
-    assert not _asks(added) and added[-1].buttons[-1] == [UNDO]
+    assert not _asks(added) and [is_undo(b) for b in added[-1].buttons[-1]] == [True]
     assert await titles(uow, user, trip) == sorted(["Hilltop Castle", "Gelato", "Casa Verde"])
     changed = await agent.handle_text(user.id, "gelato later", "tg:1:2")
-    assert not _asks(changed) and changed[-1].buttons[-1] == [UNDO]
+    assert not _asks(changed) and [is_undo(b) for b in changed[-1].buttons[-1]] == [True]
     removed = await agent.handle_text(user.id, "drop l'autentic", "tg:1:3")
-    assert not _asks(removed) and removed[-1].buttons[-1] == [UNDO]
+    assert not _asks(removed) and [is_undo(b) for b in removed[-1].buttons[-1]] == [True]
     assert await titles(uow, user, trip) == sorted(["Hilltop Castle", "Gelato"])
 
     undone = await agent.quick_action(user.id, "undo")
@@ -309,6 +314,40 @@ async def test_own_trip_changes_without_a_cost_happen_at_once_with_undo(uow: Uow
     assert [r.text for r in undone] == ["Undone: Hilltop Castle off the Spain trip."]
     stored = {b.draft.title: b.draft.at for b in await bookings(uow, user, trip)}
     assert stored == {"Gelato": time(16, 0), "Casa Verde": time(12, 30)}
+
+
+async def test_a_trip_replys_undo_is_its_own_and_an_older_one_never_takes_a_newer_change(
+    uow: UowFactory,
+) -> None:
+    user = await person(uow)
+    trip = await spain(uow, user)
+    await booking_cases.add_manual(
+        uow(), user.id, trip.id, plan("Gelato", at="16:00"), None, now=NOW
+    )
+    model = scripted(
+        _call("change_itinerary_entry", {"item": "gelato", "time": "17:30"}),
+        say("Moved."),
+        _call("change_itinerary_entry", {"item": "gelato", "time": "18:00"}),
+        say("Moved again."),
+    )
+    agent = _agent(uow, model, _ticking())
+    first = undo_data(only_reply(await agent.handle_text(user.id, "gelato later", "tg:1:1")))
+    second = undo_data(only_reply(await agent.handle_text(user.id, "later still", "tg:1:2")))
+    assert first != second
+
+    async def at() -> time | None:
+        return (await bookings(uow, user, trip))[0].draft.at
+
+    # The older Undo would put back 16:00 and take the newer change with it: it refuses.
+    refused = only_reply(await agent.press(user.id, first))
+    assert "can't be undone from here" in refused.text and await at() == time(18, 0)
+    done = only_reply(await agent.press(user.id, second))
+    assert done.text == "Undone: Gelato back as it was on the Spain trip." and await at() == time(
+        17, 30
+    )
+    only_reply(await agent.press(user.id, first))  # nothing newer is left: now it works
+    assert await at() == time(16, 0)
+    assert only_reply(await agent.press(user.id, first)).text == "That is already undone."
 
 
 async def test_a_cost_or_a_shared_trip_still_asks_first(uow: UowFactory) -> None:

@@ -45,7 +45,7 @@ from nexus.domain.planning import Cadence, PayRule
 from nexus.domain.travel_research import Source as WebSource
 from nexus.evals.prices import CannedPrices
 from nexus.infra.db.tables import capability_gaps
-from tests.fakes import NOW, FakeReceipts, ScriptedModel, call, say, scripted
+from tests.fakes import NOW, FakeReceipts, ScriptedModel, call, say, scripted, undo_data
 from tests.integration.conftest import UowFactory
 
 pytestmark = pytest.mark.integration
@@ -135,7 +135,7 @@ async def test_logs_an_expense_and_offers_undo(uow: UowFactory, alice: UserId) -
     )
     reply = only(await build(uow, model).handle_text(alice, "starbucks 5.50", "tg:1:1"))
     assert reply.text == "Logged 5.50 at Starbucks."
-    assert [b.data for row in reply.buttons for b in row] == ["act:undo"]
+    undo_data(reply)
     assert await ledger(uow, alice) == [("out", Decimal("5.5"))]
     assert "Logged: 2026-09-28 · -5.50 SGD · Starbucks · Dining Out" in tool_results(model)[0]
 
@@ -261,7 +261,7 @@ async def test_repayment_settles_iou_without_the_model(uow: UowFactory, alice: U
     agent = build(uow, model)
     reply = only(await agent.handle_text(alice, "Ann paid me back 20", "tg:1:9"))
     assert reply.text == "Recorded 20.00 SGD from Ann. Ann still owes 10.00 SGD."
-    assert reply.buttons[0][0].data == "act:undo"
+    assert undo_data(reply)
     # A redelivered message is not recorded twice.
     again = only(await agent.handle_text(alice, "Ann paid me back 20", "tg:1:9"))
     assert again.text == "That was already recorded."
@@ -403,7 +403,7 @@ async def test_step_limit_after_writes_says_what_was_done_and_offers_undo(
     assert "Starbucks" in reply.text and "Dining Out" in reply.text
     assert reply.text.endswith("Tell me if anything else needs changing.")
     assert "too many steps" not in reply.text
-    assert [b.data for row in reply.buttons for b in row] == ["act:undo"]
+    undo_data(reply)
     assert await ledger(uow, alice) == [("out", Decimal("5.5"))]
 
     # Only this turn's writes count: a later runaway loop that wrote nothing keeps the old text.
@@ -457,7 +457,7 @@ async def test_two_empty_replies_after_a_write_say_what_was_done_and_offer_undo(
     assert reply.text.startswith("Done: Logged: 2026-09-28")
     assert "Starbucks" in reply.text and "Dining Out" in reply.text
     assert "Sorry" not in reply.text
-    assert [b.data for row in reply.buttons for b in row] == ["act:undo"]
+    undo_data(reply)
     assert await ledger(uow, alice) == [("out", Decimal("5.5"))]
 
 
@@ -888,7 +888,11 @@ async def test_steps_are_reported_in_order_and_replies_are_unchanged(
         Step("Logging the expense", "running"),
         Step("Logging the expense", "done"),
     ]
-    assert (seen.text, seen.buttons) == (plain.text, plain.buttons)
+    # (each reply's Undo names its own change, so only its place differs)
+    assert seen.text == plain.text
+    assert [[b.label for b in row] for row in seen.buttons] == [
+        [b.label for b in row] for row in plain.buttons
+    ]
     assert await ledger(uow, alice) == await ledger(uow, bob)
 
 
@@ -935,7 +939,7 @@ async def test_stop_between_steps_ends_the_turn_and_says_what_was_done(
     assert reply.text.startswith("Stopped, as you asked. Already done: Logged: 2026-09-28")
     assert "Starbucks" in reply.text
     assert reply.text.endswith("Tell me if anything else needs changing.")
-    assert [b.data for row in reply.buttons for b in row] == ["act:undo"]
+    undo_data(reply)
     assert await ledger(uow, alice) == [("out", Decimal("5.5"))]
 
 

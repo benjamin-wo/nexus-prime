@@ -18,7 +18,7 @@ import httpx
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 
 from nexus.agent.forwarded import marked
-from nexus.agent.service import UNDO, AgentService, Button, Picture, Reply
+from nexus.agent.service import AgentService, Button, Picture, Reply, is_undo
 from nexus.agent.tools import UowFactory
 from nexus.agent.view_links import open_in_nexus
 from nexus.application import acting, ops
@@ -28,8 +28,9 @@ from nexus.application.clock import utcnow
 from nexus.application.device_signin import DeviceSignin, display_code
 from nexus.application.inbound import claim_event
 from nexus.application.limits import RateLimited, RateLimiter
+from nexus.application.undo_scope import PREFIX as UNDO_PREFIX
 from nexus.application.users import RegisterUser, register_user
-from nexus.channels.telegram.client import MAX_DOWNLOAD, TelegramClient, TelegramError
+from nexus.channels.telegram.client import LINK, MAX_DOWNLOAD, TelegramClient, TelegramError
 from nexus.domain.errors import Forbidden
 from nexus.domain.ledger import Role, UserId
 from nexus.settings import Settings
@@ -39,6 +40,8 @@ router = APIRouter()
 
 PRIVATE = "This is a private assistant."
 FAILED = "Sorry, something went wrong on my side. Please try again."
+# After a button that could not be handled: said at once, and the buttons are put back.
+FAILED_TAP = "Sorry, that button didn't work. Tap it again to retry, or tell me what you wanted."
 
 # The Undo button comes off a reply after this long (typing "undo" still works),
 # so old messages don't keep offering to undo whatever happens to be latest.
@@ -165,9 +168,9 @@ async def _expire_undo_later(
     runtime: TelegramRuntime, chat_id: int, message_id: int, buttons: list[list[Button]]
 ) -> None:
     """Queue taking Undo off a message that shows it (see ``UNDO_FOR``)."""
-    if not any(UNDO in row for row in buttons):
+    if not any(is_undo(b) for row in buttons for b in row):
         return
-    keep = [[b for b in row if b != UNDO] for row in buttons]
+    keep = [[b for b in row if not is_undo(b)] for row in buttons]
     async with runtime.uow() as tx:
         await tx.jobs.enqueue(
             UNDO_EXPIRE,
@@ -232,6 +235,10 @@ async def _handle_update(runtime: TelegramRuntime, update: dict[str, Any]) -> No
     chat_id: int | None = None
     try:
         if "callback_query" in update:
+            # A failed press is told to the person where they pressed it.
+            chat = ((update["callback_query"].get("message") or {}).get("chat")) or {}
+            if chat.get("type") == "private" and chat.get("id") is not None:
+                chat_id = int(chat["id"])
             await _callback(runtime, update["callback_query"])
             return
         message = update.get("message")
@@ -570,18 +577,74 @@ async def _callback(runtime: TelegramRuntime, query: dict[str, Any]) -> None:
         if isinstance(sender, int):
             await _device_answer(runtime, actor, chat_id, sender, data, message.get("message_id"))
         return
-    # One-shot buttons: take them off the message once pressed, Undo included, and
-    # drop the job that would later put the rest back without Undo.
-    if data.startswith(ONE_SHOT) and message.get("message_id") is not None:
-        message_id = int(message["message_id"])
+    # One-shot buttons: take them off the message once pressed, and drop the job that would
+    # later put the rest back without Undo. Undo alone comes off, the rest stay.
+    shown = _keyboard_of(message)
+    message_id = int(message["message_id"]) if message.get("message_id") is not None else None
+    taken_off = False
+    if message_id is not None and (data.startswith(ONE_SHOT) or _is_undo(data)):
+        left = (
+            [] if data.startswith(ONE_SHOT) else [[b for b in r if b.data != data] for r in shown]
+        )
+        left = [row for row in left if row]
         try:
-            await runtime.client.clear_buttons(chat_id, message_id)
+            if left:
+                await runtime.client.set_buttons(chat_id, message_id, left)
+            else:
+                await runtime.client.clear_buttons(chat_id, message_id)
+            taken_off = True
         except TelegramError as exc:  # already cleared, or too old to edit
             log.info("telegram: couldn't clear buttons: %s", exc)
         async with runtime.uow() as tx:
             await tx.jobs.cancel(_undo_key(chat_id, message_id))
             await tx.commit()
     async with typing(runtime, chat_id):
-        replies = await runtime.service.press(actor, data)
+        try:
+            replies = await runtime.service.press(actor, data)
+        except Exception:
+            log.exception("failed to handle a telegram button press")
+            await _tap_failed(runtime, chat_id, message_id, shown, restore=taken_off)
+            return
         if not await _settle(runtime, chat_id, message, replies):
             await _send(runtime, chat_id, replies)
+
+
+def _is_undo(data: str) -> bool:
+    """A press of one reply's Undo (not the menu's "undo my last change")."""
+    return data.startswith(UNDO_PREFIX)
+
+
+def _keyboard_of(message: dict[str, Any]) -> list[list[Button]]:
+    """The buttons a message had when it was pressed, as Telegram reports them."""
+    rows = (message.get("reply_markup") or {}).get("inline_keyboard") or []
+    shown: list[list[Button]] = []
+    for row in rows:
+        buttons = []
+        for b in row if isinstance(row, list) else []:
+            data = b.get("callback_data") or (f"{LINK}{b['url']}" if b.get("url") else None)
+            if b.get("text") and data:
+                buttons.append(Button(str(b["text"]), str(data)))
+        if buttons:
+            shown.append(buttons)
+    return shown
+
+
+async def _tap_failed(
+    runtime: TelegramRuntime,
+    chat_id: int,
+    message_id: int | None,
+    shown: list[list[Button]],
+    *,
+    restore: bool,
+) -> None:
+    """A press that raised: put its buttons back (so it can be tried again) and say so."""
+    if restore and message_id is not None and shown:
+        try:
+            await runtime.client.set_buttons(chat_id, message_id, shown)
+            await _expire_undo_later(runtime, chat_id, message_id, shown)
+        except Exception:
+            log.exception("could not put a message's buttons back")
+    try:
+        await runtime.client.send_message(chat_id, FAILED_TAP)
+    except Exception:
+        log.exception("could not tell the user a button failed")

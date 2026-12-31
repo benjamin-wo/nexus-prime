@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nexus.agent.receipts import ReceiptDraft
-from nexus.agent.service import UNDO, Button, Reply
+from nexus.agent.service import Button, Reply
 from nexus.application import email as email_cases
 from nexus.application import salary as salary_cases
 from nexus.application import voice as voice_cases
@@ -40,6 +40,7 @@ from tests.fakes import (
     models,
     say,
     scripted,
+    undo_data,
 )
 from tests.integration.conftest import UowFactory
 from tests.integration.test_email import connect, sweep
@@ -47,6 +48,7 @@ from tests.integration.test_email import connect, sweep
 pytestmark = pytest.mark.integration
 
 OWNER = 555
+UNDO = Button("Undo", "act:undo:r1")  # any Undo, for tests that only need one on a message
 SECRET = "hook-secret"
 HEADERS = {"X-Telegram-Bot-Api-Secret-Token": SECRET}
 
@@ -83,13 +85,26 @@ class Bot:
             }
         )
 
-    def press(self, data: str, sender: int = OWNER, message_id: int = 77) -> dict[str, Any]:
+    def press(
+        self,
+        data: str,
+        sender: int = OWNER,
+        message_id: int = 77,
+        buttons: list[list[dict[str, str]]] | None = None,
+    ) -> dict[str, Any]:
+        """A button press; ``buttons`` are the message's inline keyboard as Telegram reports it."""
+        message: dict[str, Any] = {
+            "message_id": message_id,
+            "chat": {"id": sender, "type": "private"},
+        }
+        if buttons is not None:
+            message["reply_markup"] = {"inline_keyboard": buttons}
         return self.update(
             callback_query={
                 "id": f"cb{self._next}",
                 "from": {"id": sender},
                 "data": data,
-                "message": {"message_id": message_id, "chat": {"id": sender, "type": "private"}},
+                "message": message,
             }
         )
 
@@ -201,7 +216,7 @@ async def test_menu_and_quick_actions(bot: Bot) -> None:
     await bot.post(bot.text("/start"))
     menu = bot.telegram.sent[-1]
     assert menu.buttons is not None
-    assert {b.data for row in menu.buttons for b in row} >= {"qa:summary", "act:undo"}
+    assert {b.data for row in menu.buttons for b in row} >= {"qa:summary", "act:undo-last"}
     await bot.post(bot.press("qa:help"))
     assert bot.telegram.sent[-1].text.startswith("Just tell me")
 
@@ -266,7 +281,7 @@ async def test_the_undo_button_comes_off_after_a_few_minutes(
     model.script += [call("log_expense", amount="4.20", merchant="Kopi"), say("Logged 4.20.")]
     await bot.post(bot.text("kopi 4.20"))
     reply = bot.telegram.sent[-1]
-    assert reply.buttons == [[UNDO]]
+    undo_data(reply)
     [job] = await undo_jobs(engine)
     message_id = 1000 + len(bot.telegram.sent)
     assert job.dedupe_key == f"undo-expire:{OWNER}:{message_id}"
@@ -295,6 +310,91 @@ async def test_other_buttons_stay_and_a_pressed_one_cancels_the_expiry(
     assert (OWNER, message_id) in bot.telegram.cleared
     # The one still queued is the first message's; the pressed message's is gone.
     assert [j.dedupe_key for j in await undo_jobs(engine)] == [job.dedupe_key]
+
+
+async def test_a_failed_button_press_is_told_and_its_buttons_come_back(
+    bot: Bot, model: ScriptedModel, engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keyboard = [
+        [{"text": "Undo", "callback_data": "act:undo:r1"}],
+        [{"text": "Open space", "url": "https://nexus.example/spaces/1"}],
+    ]
+
+    async def broken(actor: object, data: str) -> list[Reply]:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(bot.runtime.service, "press", broken)
+    assert await bot.post(bot.press("act:undo:r1", buttons=keyboard)) == 200
+    # The person is told, in the chat where they pressed.
+    assert bot.telegram.sent[-1].text == webhook.FAILED_TAP
+    assert bot.telegram.sent[-1].chat_id == OWNER
+    # The buttons the press took off are back, link and all, so it can be tried again.
+    chat_id, message_id, restored = bot.telegram.edited[-1]
+    assert (chat_id, message_id) == (OWNER, 77)
+    assert [[(b.label, b.data) for b in row] for row in restored] == [
+        [("Undo", "act:undo:r1")],
+        [("Open space", "url:https://nexus.example/spaces/1")],
+    ]
+    assert [j.dedupe_key for j in await undo_jobs(engine)] == [f"undo-expire:{OWNER}:77"]
+
+    # And the same press works once the cause is gone.
+    monkeypatch.undo()
+    await bot.post(bot.press("qa:help"))
+    assert bot.telegram.sent[-1].text.startswith("Just tell me")
+
+
+async def test_a_one_shot_button_that_fails_comes_back_too(
+    bot: Bot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(actor: object, data: str) -> list[Reply]:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(bot.runtime.service, "press", broken)
+    keyboard = [[{"text": "Yes, always", "callback_data": "rule:abc:y"}]]
+    await bot.post(bot.press("rule:abc:y", buttons=keyboard))
+    assert (OWNER, 77) in bot.telegram.cleared  # taken off while it was handled
+    assert bot.telegram.edited[-1][2] == [[Button("Yes, always", "rule:abc:y")]]
+    assert bot.telegram.sent[-1].text == webhook.FAILED_TAP
+
+
+async def test_a_press_that_fails_before_it_is_handled_is_told_too(
+    bot: Bot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(*args: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(webhook, "_actor", broken)
+    assert await bot.post(bot.press("qa:help")) == 200
+    assert bot.telegram.sent[-1].text == webhook.FAILED
+
+
+async def test_pressing_undo_takes_off_only_the_undo(
+    bot: Bot, model: ScriptedModel, engine: AsyncEngine, uow: UowFactory
+) -> None:
+    model.script += [call("log_expense", amount="4.20", merchant="Kopi"), say("Logged 4.20.")]
+    await bot.post(bot.text("kopi 4.20"))
+    reply = bot.telegram.sent[-1]
+    undo = undo_data(reply)
+    message_id = 1000 + len(bot.telegram.sent)
+    keyboard = [
+        [{"text": "Undo", "callback_data": undo}],
+        [{"text": "Open space", "url": "https://nexus.example/spaces/1"}],
+    ]
+    await bot.post(bot.press(undo, message_id=message_id, buttons=keyboard))
+    assert bot.telegram.sent[-1].text.startswith("Undone: ")
+    assert bot.telegram.edited[-1] == (
+        OWNER,
+        message_id,
+        [[Button("Open space", "url:https://nexus.example/spaces/1")]],
+    )
+    assert await undo_jobs(engine) == []  # no timer left to put Undo back
+    owner = await find_telegram_user(uow(), OWNER)
+    assert owner is not None
+    assert (await list_ledger(uow(), owner.id, LedgerQuery())).total == 0
+
+    # A second tap on the same Undo (a stale client) changes nothing more.
+    await bot.post(bot.press(undo, message_id=message_id))
+    assert bot.telegram.sent[-1].text == "That is already undone."
 
 
 async def receipt_questions(bot: Bot, uow: UowFactory, count: int = 1) -> list[str]:
@@ -330,7 +430,7 @@ async def test_logging_a_receipt_turns_its_question_into_the_result(
     [(chat_id, message_id, text, buttons)] = bot.telegram.texts
     assert (chat_id, message_id) == (OWNER, 77)
     assert text.startswith("✅ ") and "1.50" in text and "Shop 1" in text
-    assert buttons == [[UNDO]]
+    assert [b.data.startswith("act:undo:") for row in buttons for b in row] == [True]
     assert bot.telegram.sent == [] and bot.telegram.deleted == []
     # Undo comes off this message after a few minutes, as it does off a new one.
     [job] = await undo_jobs(engine)
@@ -367,7 +467,7 @@ async def test_an_answer_telegram_wont_put_in_place_is_sent(bot: Bot, uow: UowFa
     await bot.post(answer(bot, f"email:log:{first}", "📧 Log it?"))
     await bot.post(answer(bot, f"email:skip:{second}", "📧 Log it?"))
     logged, skipped = bot.telegram.sent
-    assert "Shop 1" in logged.text and logged.buttons == [[UNDO]]
+    assert "Shop 1" in logged.text and undo_data(logged)
     assert (skipped.text, skipped.buttons) == ("Skipped. Nothing was logged.", None)
 
 
@@ -426,4 +526,4 @@ async def test_a_direct_voice_gets_no_emoji_in_replies_or_templates(
     await salary_cases.set_baseline(uow(), owner, Money.of("5000", "SGD"), now=NOW)
     await bot.post(bot.press("salary:log:2026-10-23"))
     assert bot.telegram.sent[-1].text == "Logged: 5,000.00 SGD salary."
-    assert [b.data for row in bot.telegram.sent[-1].buttons or [] for b in row] == ["act:undo"]
+    assert undo_data(bot.telegram.sent[-1])

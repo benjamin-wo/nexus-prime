@@ -305,7 +305,7 @@ def logs(*merchants: str) -> list[Any]:
 
 
 def undo_buttons(reply: Any) -> list[str]:
-    return [b.data for row in reply.buttons for b in row if b.data == "act:undo"]
+    return [b.data for row in reply.buttons for b in row if b.data.startswith("act:undo:")]
 
 
 async def test_a_logged_expense_opens_its_entry_card_and_the_sentence_stays(
@@ -347,11 +347,11 @@ async def test_the_shared_undo_stays_when_a_write_has_no_card_and_on_telegram(
     mixed = scripted(*logs("Kopi Corner"), call("add_category", category="Pets"), say("Done."))
     reply = await turn(uow, alice, mixed)
     assert [v.kind.value for v in reply.views] == ["finance.entry"]
-    assert undo_buttons(reply) == ["act:undo"]
+    assert len(undo_buttons(reply)) == 1
     # Telegram shows no cards: it keeps the plain Undo
     model = scripted(*logs("Kopi Corner"), say("Logged."))
     tg = only(await build(uow, model, views=True).handle_text(alice, "coffee", "telegram:1:1"))
-    assert undo_buttons(tg) == ["act:undo"]
+    assert len(undo_buttons(tg)) == 1
 
 
 async def test_with_views_off_a_logged_expense_is_the_sentence_and_the_plain_undo(
@@ -359,7 +359,7 @@ async def test_with_views_off_a_logged_expense_is_the_sentence_and_the_plain_und
 ) -> None:
     model = scripted(*logs("Kopi Corner"), say("Logged."))
     reply = await turn(uow, alice, model, views=False)
-    assert reply.views == () and undo_buttons(reply) == ["act:undo"]
+    assert reply.views == () and len(undo_buttons(reply)) == 1
 
 
 async def test_a_split_entry_names_who_it_was_shared_with(uow: UowFactory, alice: UserId) -> None:

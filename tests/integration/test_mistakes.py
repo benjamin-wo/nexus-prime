@@ -17,7 +17,7 @@ from nexus.application import undo as undo_cases
 from nexus.application.transactions import NewTransaction, log_transaction
 from nexus.domain.ledger import Direction, UserId
 from nexus.domain.money import Money
-from tests.fakes import NOW, call, say, scripted
+from tests.fakes import NOW, call, say, scripted, undo_data
 from tests.integration import test_web_api
 from tests.integration.conftest import UowFactory
 from tests.integration.test_agent import build
@@ -177,15 +177,15 @@ async def test_an_undo_names_the_tool_and_how_soon(
     # By the button.
     events.clear()
     model.script += [call("log_expense", amount="7", merchant="Kopi Corner"), say("Logged.")]
-    await agent.handle_text(alice, "kopi corner 7", "tg:1:3")
-    await agent.press(alice, "act:undo")
+    [logged] = await agent.handle_text(alice, "kopi corner 7", "tg:1:3")
+    await agent.press(alice, undo_data(logged))
     [by_button] = signs(events, "undo")
     assert by_button.detail["tools"] == ["log_expense"]
     assert set(by_button.detail) == {"tools", "seconds", "quick"}
 
     # Nothing to undo: not a signal.
     events.clear()
-    await agent.press(alice, "act:undo")
+    await agent.press(alice, undo_data(logged))  # a second tap
     assert signs(events) == []
     assert_safe(events)
 

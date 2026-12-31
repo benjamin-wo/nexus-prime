@@ -19,7 +19,7 @@ from nexus.domain.ledger import UserId
 from nexus.domain.money import Money
 from nexus.domain.planning import PayRule
 from nexus.domain.voice import EXAMPLES, Preset, reminder, settings_for
-from tests.fakes import NOW, call, say, scripted
+from tests.fakes import NOW, call, say, scripted, undo_data
 from tests.integration.conftest import UowFactory, make_user
 from tests.integration.test_agent import build, only
 from tests.integration.test_voice import system_prompts
@@ -264,7 +264,7 @@ async def test_a_direct_voice_gets_no_emoji_whatever_the_model_wrote(
     )
     reply = only(await build(uow, model).handle_text(alice, "kopi 2.20", "tg:1:1"))
     assert reply.text == "Dining Out's at 182.20 of 200 — 91% used, 17.80 left\nLogged 2.20"
-    assert [b.data for row in reply.buttons for b in row] == ["act:undo"]
+    undo_data(reply)
     # What the web chat shows again later is without them too.
     async with uow() as tx:
         lines = await tx.memory.chat(alice, 10)
@@ -356,9 +356,9 @@ async def test_a_template_message_follows_the_voice_and_loses_its_emoji(
     theirs = only(await agent.press(bob, press))
     assert theirs.text == "Logged 5,000.00 SGD salary. Enjoy payday! 🎉"  # today's text
     assert mine.text == "Logged: 5,000.00 SGD salary."
-    assert [b.data for row in mine.buttons for b in row] == [
-        b.data for row in theirs.buttons for b in row
-    ]
+    assert [b.label for row in mine.buttons for b in row] == [
+        b.label for row in theirs.buttons for b in row
+    ]  # (each Undo names its own user's change)
 
 
 async def test_the_default_voice_with_no_emoji_keeps_its_words(
@@ -387,7 +387,7 @@ async def test_the_income_shortcut_is_worded_for_the_voice(
     await voice_cases.set_voice(uow(), alice, preset=preset, now=NOW)
     reply = only(await build(uow, scripted()).handle_text(alice, "salary 4200", "t"))
     assert reply.text == said
-    assert [b.data for row in reply.buttons for b in row] == ["act:undo"]
+    undo_data(reply)
 
 
 async def test_undo_is_worded_for_the_voice_except_for_cheeky(
@@ -398,8 +398,8 @@ async def test_undo_is_worded_for_the_voice_except_for_cheeky(
         await voice_cases.set_voice(uow(), alice, preset=preset, now=NOW)
         model = scripted(call("log_expense", amount="2.20", merchant="Kopi Corner"), say("ok"))
         agent = build(uow, model)
-        await agent.handle_text(alice, "kopi 2.20", f"t-{preset}")
-        said[preset] = only(await agent.press(alice, "act:undo")).text
+        logged = only(await agent.handle_text(alice, "kopi 2.20", f"t-{preset}"))
+        said[preset] = only(await agent.press(alice, undo_data(logged))).text
     assert said["default"] == "Undone: the create of 2.20 SGD Kopi Corner."
     assert said["cheeky"] == said["default"]
     assert said["direct"] == "Undone: create of 2.20 SGD Kopi Corner."

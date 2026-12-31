@@ -10,6 +10,8 @@ from nexus.agent.tools import ToolContext, build_tools, run_tool
 from nexus.application import gym as gym_cases
 from nexus.application import spaces as space_cases
 from nexus.application import transactions as tx_cases
+from nexus.application import undo as undo_cases
+from nexus.application import undo_scope
 from nexus.application.features import SPACES, set_feature
 from nexus.application.ports import LedgerQuery
 from nexus.application.users import get_user
@@ -279,7 +281,53 @@ async def test_the_undo_button_under_a_reply_takes_the_space_change_not_the_expe
     await add_task(uow, alice, mine, clock, "Print the bibs")
     service = agent(uow, scripted(), scripted())
     service._clock = lambda: clock.now
-    replies = await service.press(alice, "act:undo")
+    replies = await service.press(alice, "act:undo-last")
     assert "adding the task" in replies[0].text and await ledger_total(uow, alice) == 1
-    replies = await service.press(alice, "act:undo")  # and the next one walks back to the money
+    replies = await service.press(
+        alice, "act:undo-last"
+    )  # and the next one walks back to the money
     assert "dinner with Sam" in replies[0].text and await ledger_total(uow, alice) == 0
+
+
+async def test_a_replys_undo_takes_back_its_expense_and_the_space_link_and_nothing_older(
+    uow: UowFactory, alice: UserId, clock: Clock
+) -> None:
+    mine = await ready(uow, alice, clock)
+    await spend(uow, alice, clock, "an old dinner", "88")
+    clock.later(minutes=30)
+    with undo_scope.recording() as made:
+        pork = await spend(uow, alice, clock, "pork", "221")
+    clock.later(seconds=4)  # the same reply: it logged, then linked
+    await link(uow, alice, mine, clock, pork, "Pork")
+    clock.later(minutes=2)
+    await spend(uow, alice, clock, "a later lunch", "12")  # another reply, since
+
+    scope = await undo_cases.open_scope(uow(), alice, made, None)
+    assert scope is not None
+    [result] = await undo_cases.undo_scope(uow(), alice, scope, now=clock.now)
+    assert isinstance(result, undo_cases.SpaceUndo) and result.expense is not None
+    assert "adding the cost “Pork”" in result.message() and "221.00 SGD pork" in result.message()
+    held = await items_of(uow, alice, mine.id)
+    assert not any(getattr(i.data, "transaction_id", None) == pork for i in held)
+    assert await ledger_total(uow, alice) == 2  # the old dinner and the later lunch stay
+
+
+async def test_a_spaces_own_undo_takes_back_only_its_change(
+    uow: UowFactory, alice: UserId, clock: Clock
+) -> None:
+    mine = await ready(uow, alice, clock)
+    clock.later(minutes=1)
+    await add_task(uow, alice, mine, clock, "Print the bibs")
+    first = await token_of_newest(uow, alice)
+    clock.later(minutes=5)
+    await add_task(uow, alice, mine, clock, "Book the band")
+    await spend(uow, alice, clock, "dinner with Sam", "88")
+    service = agent(uow, scripted(), scripted())
+    service._clock = lambda: clock.now
+    [said] = await service.press(alice, f"space:undo:{first}")
+    assert said.text == "Undone."
+    assert await tasks(uow, alice, mine) == ["Book the venue", "Book the band"]
+    assert await ledger_total(uow, alice) == 1  # the money is not touched
+    [again] = await service.press(alice, f"space:undo:{first}")  # a second tap
+    assert await tasks(uow, alice, mine) == ["Book the venue", "Book the band"]
+    assert again.text != "Undone."  # it says why nothing happened
