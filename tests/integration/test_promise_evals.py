@@ -17,7 +17,7 @@ NOTHING = (say("Nothing to remember."),) * 2  # the memory pass, and its one ret
 RIGHT = {
     "promise-quiet-hours-saved": (
         call("set_quiet_hours", quiet_start="09:00", quiet_end="18:00"),
-        say("Saved: quiet from 9am to 6pm, every day. Only urgent things come through."),
+        say("Saved: quiet from 9am to 6pm, every day. Nights aren't quiet now, want them back?"),
     ),
     "promise-quiet-workday-without-hours": (say("Which hours count as your workday?"),),
     "promise-quiet-weekdays-only": (

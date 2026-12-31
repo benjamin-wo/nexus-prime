@@ -38,7 +38,8 @@ PROMISE_CASES: tuple[Case, ...] = (
         (Turn("don't message me between 9am and 6pm unless it's urgent"),),
         calls=(Call("set_quiet_hours"),),
         checks=(QuietHoursAre("09:00", "18:00"),),
-        reply=(("9am", "9 am", "9:00", "09:00"),),
+        # One window: the reply also says nights are no longer quiet.
+        reply=(("9am", "9 am", "9:00", "09:00"), ("night", "overnight")),
     ),
     Case(
         "promise-quiet-workday-without-hours",

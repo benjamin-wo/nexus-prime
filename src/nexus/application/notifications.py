@@ -127,6 +127,20 @@ def parse_clock(raw: str | None) -> time | None:
         raise InvalidInput("give the time as HH:MM, 24-hour, e.g. 22:30") from exc
 
 
+# There is one window, so quiet working hours take the place of quiet nights: said, never left
+# for the user to find out at 3am.
+NIGHT_OPEN = (
+    " Nights are NOT quiet with this window: it took the place of any quiet nights, so messages "
+    "can arrive overnight. Tell the user that, and offer to go back to quiet nights "
+    "(23:00 to 08:00) instead."
+)
+
+
+def _covers_night(settings: NotificationSettings) -> bool:
+    start, end, night = settings.quiet_start, settings.quiet_end, time(3)
+    return start <= night < end if start < end else night >= start or night < end
+
+
 def describe_quiet_hours(settings: NotificationSettings) -> str:
     """What is set, exactly, for the chat to repeat: the window, what still comes through,
     and that it is the same every day of the week."""
@@ -140,6 +154,7 @@ def describe_quiet_hours(settings: NotificationSettings) -> str:
         "of the week, weekends too (one window; I can't set different days or hours yet). "
         "Nothing is sent in them except what is urgent (a stop price hit on a stock the user "
         "holds) and a daily summary at a time the user chose; the rest waits until they end."
+        + ("" if _covers_night(settings) else NIGHT_OPEN)
     )
 
 

@@ -34,6 +34,7 @@ async def test_a_workday_window_is_saved_and_the_result_says_what_was_saved(
     assert wrote
     assert text.startswith("Saved. Quiet hours are 9am to 6pm, every day of the week")
     assert "can't set different days" in text and "urgent" in text
+    assert "Nights are NOT quiet" in text  # the one window took the place of 11pm to 8am
     saved = await notify_cases.get_settings(uow(), user.id)
     assert (saved.quiet_start, saved.quiet_end) == (time(9), time(18))
 
@@ -44,6 +45,7 @@ async def test_with_nothing_given_it_shows_the_window_and_changes_nothing(
     user = await person(uow)
     text, wrote = await run(uow, user, {})
     assert not wrote and text.startswith("Quiet hours are 11pm to 8am, every day")
+    assert "Nights are NOT quiet" not in text
     await run(uow, user, {"quiet_start": "22:00"})  # only the start: the end is kept
     saved = await notify_cases.get_settings(uow(), user.id)
     assert (saved.quiet_start, saved.quiet_end) == (time(22), time(8))

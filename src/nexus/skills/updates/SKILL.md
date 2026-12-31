@@ -21,5 +21,6 @@ tools: [transaction_updates, set_quiet_hours]
   "my workday" without hours, ask for them (one short question) or offer 09:00 to 18:00.
   Say it is set only after the tool has returned, and then say what it returned: the window,
   that it is every day, and that urgent things (a stop price hit on a stock they hold) and a
-  summary at a time they chose still come through. If they want weekdays only, say plainly
+  summary at a time they chose still come through. A daytime window takes the place of quiet
+  nights: say so in the same reply, and offer to go back to quiet nights instead. If they want weekdays only, say plainly
   that isn't possible yet and offer the every-day window as the nearest thing.
