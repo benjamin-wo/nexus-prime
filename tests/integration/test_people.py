@@ -209,3 +209,23 @@ def test_every_tool_that_can_make_a_person_takes_new_person() -> None:
         field = tools[name].args.model_fields["new_person"]
         assert field.default is False, name
         assert field.description == "True only when the user said this is a different, new person"
+
+
+async def test_a_split_says_what_each_person_owes_in_all(uow: UowFactory, alice: UserId) -> None:
+    """Ann already owes 30 from an earlier dinner; changing this dinner's split to just her
+    must report her total, not leave the model to add the splits up."""
+    await knows_ann(uow, alice)
+    dinner = await bill(uow, alice, "84")
+    both = {
+        "transaction_id": str(dinner.id),
+        "participants": [{"name": "Ann"}, {"name": "Ben"}],
+    }
+    said = await run(uow, alice, "split_bill", **both)
+    assert "Ann owes 28.00 SGD, Ben owes 28.00 SGD; your share 28.00 SGD." in said
+    assert "Ann owes you 58.00 SGD in all" in said and "Ben owes you 28.00 SGD in all" in said
+
+    just_ann = {"transaction_id": str(dinner.id), "participants": [{"name": "Ann"}]}
+    said = await run(uow, alice, "split_bill", **just_ann)
+    assert "Ann owes 42.00 SGD; your share 42.00 SGD." in said
+    assert said.endswith("Ann owes you 72.00 SGD in all, counting every open split.")
+    assert "Ben" not in said.split("; your share")[1]  # Ben no longer owes anything

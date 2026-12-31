@@ -20,6 +20,7 @@ from nexus.domain.ledger import (
     ShareRequest,
     plan_split,
 )
+from nexus.domain.money import Money
 from nexus.domain.split_habits import parse_share
 
 
@@ -71,7 +72,28 @@ async def _split(ctx: ToolContext, a: SplitArgs) -> ToolResult:
         include_self=a.include_me,
     )
     owed = ", ".join(f"{s.participant_name} owes {s.share}" for s in result.splits)
-    return ToolResult(f"Split recorded: {owed}; your share {result.own_share}.", wrote=True)
+    totals = await _owed_in_all(ctx, [s.participant_name for s in result.splits])
+    return ToolResult(
+        f"Split recorded: {owed}; your share {result.own_share}. {totals}", wrote=True
+    )
+
+
+async def _owed_in_all(ctx: ToolContext, names: Iterable[str]) -> str:
+    """What each of these people owes the user in all, across every open split (this one
+    included), worked out here so the model never adds the splits up itself."""
+    ious = await split_cases.list_open_ious(ctx.uow(), ctx.user.id)
+    lines = []
+    for name in dict.fromkeys(names):
+        by_currency: dict[str, Money] = {}
+        for iou in ious:
+            if iou.split.participant_name == name:
+                money = iou.outstanding
+                by_currency[money.currency] = (
+                    by_currency.get(money.currency, Money.zero(money.currency)) + money
+                )
+        total = " + ".join(str(m) for m in by_currency.values()) or "nothing"
+        lines.append(f"{name} owes you {total} in all, counting every open split")
+    return "; ".join(lines) + "."
 
 
 class IousArgs(Args):
