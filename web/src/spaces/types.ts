@@ -190,7 +190,9 @@ export type BlockAction =
   | { name: "open_item"; itemId: string }
   | { name: "toggle_task"; itemId: string; done: boolean }
   /** Opens the page's form for a new result of this measure. */
-  | { name: "log_result"; itemId: string };
+  | { name: "log_result"; itemId: string }
+  /** Adds a result of 1 for this measure, today, with no sheet (Fill's "+1"; a count that adds up only). */
+  | { name: "quick_add"; itemId: string };
 
 /** Race: how far from my target? One timed measure along a course to a finish line. */
 export type RaceData = {

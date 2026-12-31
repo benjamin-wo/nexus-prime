@@ -129,6 +129,20 @@ export const examples: { name: string; heading: string; data: FillData }[] = [
     },
   },
   {
+    name: "quick add",
+    heading: "Books read",
+    data: {
+      itemId: "measure-11",
+      measure: "Books read",
+      done: { text: "7", value: 7 },
+      total: { text: "12", value: 12 },
+      remaining: { text: "5", value: 5 },
+      shape: "marks",
+      fraction: 7 / 12,
+      addsUp: true,
+    },
+  },
+  {
     name: "stand alone reached",
     heading: "Push-ups in one go",
     data: {

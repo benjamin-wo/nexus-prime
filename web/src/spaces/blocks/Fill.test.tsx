@@ -120,6 +120,29 @@ describe("Fill", () => {
     expect(onAction).toHaveBeenCalledWith({ name: "log_result", itemId: e.data.itemId });
   });
 
+  it("shows +1 beside Log when the count adds up, and hands up quick_add for the measure", async () => {
+    const onAction = vi.fn();
+    const e = byName("typical"); // its results add up (14 of 30 is a running total, not a best)
+    render(<Fill look="track" heading={e.heading} data={e.data} onAction={onAction} />);
+    const plusOne = screen.getByRole("button", { name: `Add 1 to ${e.data.measure}` });
+    expect(plusOne).toBeInTheDocument();
+    await userEvent.click(plusOne);
+    expect(onAction).toHaveBeenCalledWith({ name: "quick_add", itemId: e.data.itemId });
+  });
+
+  it("has no +1 when results stand alone: a tap could only mean a result of 1, not another unit of a best", () => {
+    const e = byName("stand alone");
+    render(<Fill look="track" heading={e.heading} data={e.data} onAction={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: `Add 1 to ${e.data.measure}` })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Log ${e.data.measure}` })).toBeInTheDocument();
+  });
+
+  it("has no +1 without a way to act, even when the count adds up", () => {
+    const e = byName("typical");
+    render(<Fill look="track" heading={e.heading} data={e.data} />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("keeps Log on a reached target and a bar", () => {
     for (const n of ["reached", "longest"]) {
       const e = byName(n);
