@@ -23,8 +23,10 @@ from nexus.domain.health import Goal, SampleKind
 from nexus.domain.health_texts import GATE_TEXT
 from nexus.domain.ledger import UserId
 from nexus.domain.spaces import (
+    Item,
     MeasureData,
     ResultData,
+    SpaceId,
     block_items,
     new_item,
     new_space,
@@ -77,6 +79,13 @@ async def profile(
     )  # fmt: skip
     if kg:
         await health_cases.log_sample(uow(), user, SampleKind.WEIGHT, Decimal(kg), now=NOW)
+
+
+async def stored(uow: UowFactory, user: UserId, space: SpaceId) -> list[Item]:
+    """The items as the database holds them, whatever the numbers-free setting shows."""
+    work = uow()
+    async with work:
+        return list(await work.spaces.items(user, space))
 
 
 async def weight_space(
@@ -154,7 +163,7 @@ async def test_a_loss_target_in_a_new_space_is_left_off_in_health_s_words(
     )
     assert GATE_TEXT[reason] in made[1]  # and so does the reply to Create
     (row,) = await spaces_of(uow, alice)
-    items = await items_of(uow, alice, row.space.id)
+    items = await stored(uow, alice, row.space.id)  # as stored: an ED history turns numbers off
     assert target_of(items) is None  # the measure and its result stay, the target does not
     assert [i.data.value for i in items if isinstance(i.data, ResultData)] == [Decimal(48)]
 

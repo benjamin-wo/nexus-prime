@@ -18,11 +18,20 @@ from pydantic import Field
 
 from nexus.agent.tools import space_common as common
 from nexus.agent.tools.core import Args, ToolContext, ToolResult
-from nexus.agent.tools.space_text import blocks_text, label, q, short, value_text
+from nexus.agent.tools.space_text import (
+    FIGURE_HIDDEN,
+    NUMBERS_FREE,
+    blocks_text,
+    label,
+    q,
+    short,
+    value_text,
+)
 from nexus.application import spaces as space_cases
 from nexus.domain.errors import InvalidInput, NexusError
 from nexus.domain.money import Money
 from nexus.domain.space_blocks import day_text
+from nexus.domain.space_body import hidden_ids
 from nexus.domain.spaces import (
     CostData,
     Item,
@@ -450,7 +459,9 @@ def needs_asking(c_list: list[ItemChange], items: list[Item]) -> bool:
     return isinstance(target.data, MeasureData) and _results_of(items, target) > 0
 
 
-def _shown(f: dict[str, Any], measure: MeasureData | None, today: date, adding: bool) -> list[str]:
+def _shown(
+    f: dict[str, Any], measure: MeasureData | None, today: date, adding: bool, quiet: bool = False
+) -> list[str]:
     """The values a change saves, as the page words them: a reply, a note, an amount in its
     currency, a figure and its day, a date, ticked or not, a goal."""
     parts: list[str] = []
@@ -466,7 +477,8 @@ def _shown(f: dict[str, Any], measure: MeasureData | None, today: date, adding: 
         parts.append("paid in full" if f["settled"] else "not paid in full")
     when = day_text(f["on"], today) if "on" in f else None
     if "value" in f and measure is not None:
-        parts.append(value_text(measure, f["value"]) + (f" on {when}" if when else ""))
+        figure = FIGURE_HIDDEN if quiet else value_text(measure, f["value"])
+        parts.append(figure + (f" on {when}" if when else ""))
     elif when:
         parts.append(when)
     if "due" in f and (f["due"] or not adding):
@@ -474,7 +486,8 @@ def _shown(f: dict[str, Any], measure: MeasureData | None, today: date, adding: 
     if "done" in f and (f["done"] or not adding):
         parts.append("done" if f["done"] else "not done")
     if "target" in f and measure is not None:
-        goal = "no target" if f["target"] is None else f"target {value_text(measure, f['target'])}"
+        goal = f"target {FIGURE_HIDDEN if quiet else value_text(measure, f['target'])}"
+        goal = "no target" if f["target"] is None else goal
         parts.append(goal)
     return parts
 
@@ -486,6 +499,16 @@ def _measure_of(data: Any, items: list[Item]) -> Item | None:
     if isinstance(data, ResultData):
         return next((i for i in items if i.id == data.measure_id), None)
     return None
+
+
+def _is_body(owner: Item | None, measure: MeasureData | None, view: space_cases.SpaceView) -> bool:
+    """Whether a change is to a figure of the body or of what is eaten (numbers-free hides it):
+    an item the page hides, or a measure that is about to be one."""
+    if owner is not None and owner.id in view.hidden:
+        return True
+    return measure is not None and bool(
+        hidden_ids([(uuid4(), measure)], tracks_body=view.space.tracks_body)
+    )
 
 
 def _describe(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> str:
@@ -506,7 +529,9 @@ def _describe(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> s
             of = _measure_of(data, items)
             measure = of.data if of and isinstance(of.data, MeasureData) else None
             text = f"add a result of {q(label(of), 40)}" if of else text
-        shown = _shown(raw, measure, today, adding=True)
+        owner = _measure_of(data, items)
+        quiet = view.numbers_hidden and _is_body(owner, measure, view)
+        shown = _shown(raw, measure, today, adding=True, quiet=quiet)
         return text + (": " + ", ".join(shown) if shown else "")
     target = common.by_ref(items, c.item or "")
     name = (
@@ -525,7 +550,8 @@ def _describe(c: ItemChange, view: space_cases.SpaceView, ctx: ToolContext) -> s
     measure = of.data if of and isinstance(of.data, MeasureData) else None
     if isinstance(target.data, CostData):
         out = {"currency": target.data.currency, **out}
-    shown = _shown(out, measure, today, adding=False)
+    quiet = view.numbers_hidden and _is_body(of, measure, view)
+    shown = _shown(out, measure, today, adding=False, quiet=quiet)
     shown += [f"now {q(out[k], 40)}" for k in ("label", "title", "name", "text") if k in out]
     return text + (": " + ", ".join(shown) if shown else "")
 
@@ -650,6 +676,8 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
             lines.append(text or "(no block shows it)")
         if hidden:
             lines.append(_unseen(len(hidden)))
+    if after.numbers_hidden:
+        lines.append(NUMBERS_FREE)
     if tokens and _sends_nothing(a.changes):
         lines.append(TASKS_SEND_NOTHING)
     link = common.link_text(ctx, space.id)

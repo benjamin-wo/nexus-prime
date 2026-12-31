@@ -508,6 +508,9 @@ def test_trend_with_no_results_yet_is_still_a_trend_with_an_empty_line() -> None
         "direction": None,
         "change": None,
         "lowerIsBetter": None,
+        "hidden": False,
+        "checkIns": 0,
+        "targetSet": True,
     }
 
 
@@ -551,6 +554,7 @@ def test_fill_counts_what_is_done_and_what_is_left_as_plain_numbers() -> None:
         "shape": "marks",
         "fraction": pytest.approx(16 / 30, abs=1e-4),
         "addsUp": True,
+        "hidden": False,
     }
 
 

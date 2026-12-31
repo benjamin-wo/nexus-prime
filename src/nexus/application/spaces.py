@@ -33,7 +33,7 @@ from zoneinfo import ZoneInfo
 
 from nexus.application.health_consent import require_consent
 from nexus.application.ports import UnitOfWork
-from nexus.application.space_body import Held, refuse_new_target, screen_items
+from nexus.application.space_body import LeftOff, refuse_new_target, screen_items
 from nexus.application.space_match import CLOSE, share, word_set
 from nexus.application.space_ports import ChangeRecord, SpaceUnitOfWork
 from nexus.application.space_undo import (
@@ -59,6 +59,8 @@ from nexus.domain.ledger import User, UserId
 from nexus.domain.money import Money
 from nexus.domain.space_block_shapes import PlanPay, RenderedBlock
 from nexus.domain.space_blocks import RenderContext, goal_text, render_space
+from nexus.domain.space_body import figure_ids
+from nexus.domain.space_hidden import censor, hide_blocks, redact
 from nexus.domain.space_plans import plan_pays
 from nexus.domain.space_progress import Finish, progress
 from nexus.domain.spaces import (
@@ -119,6 +121,10 @@ class SpaceView:
     plans: Mapping[str, PlanPay] = field(default_factory=dict)  # each plan that has payments
     pace: str | None = None  # "will I make it?", one finished sentence, or None (space_progress)
     finish: Finish | None = None  # reached, or the date passed (space_progress)
+    # Numbers-free: the items whose figures are hidden (their blocks and items are already
+    # drawn without them), and whether free text was cleared of figures too.
+    hidden: frozenset[UUID] = frozenset()
+    numbers_hidden: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +142,7 @@ class Change:
     view: SpaceView
     undo: Undo | None
     changed: tuple[ItemId, ...]
-    held: tuple[Held, ...] = ()  # loss targets left off a new space (Health's gates, space_body)
+    held: tuple[LeftOff, ...] = ()  # loss targets left off a new space (Health's gates, space_body)
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,18 +228,29 @@ async def _view(
     ctx = RenderContext(
         today=today, zone=zone, home_currency=user.home_currency, ledger=ledger, paid_on=paid_on
     )
-    # A space that tracks the body shows no figures about it in numbers-free mode.
-    profile = await work.health.get_profile(user.id) if space.tracks_body else None
-    outlook = progress(space, items, ctx, numbers_hidden=bool(profile and profile.numbers_free))
+    # In numbers-free mode a space shows no weight, measurement, calorie or macro figure: not
+    # in its blocks, items, pace or recap (``domain/space_hidden``).
+    profile = await work.health.get_profile(user.id)
+    free = bool(profile and profile.numbers_free)
+    quiet = free and space.tracks_body  # only a space about the body: health data
+    hidden = figure_ids(items, tracks_body=True) if quiet else frozenset()
+    outlook = progress(space, items, ctx, numbers_hidden=free)
+    blocks = render_space(space, items, ctx)
+    if quiet:
+        blocks = hide_blocks(blocks, hidden, redacting=True)
+        items = list(censor(items, hidden, redacting=True))
+        space = replace(space, title=redact(space.title))
     return SpaceView(
         space=space,
         items=tuple(items),
-        blocks=render_space(space, items, ctx),
+        blocks=blocks,
         today=today,
         goal_text=goal_text(space, today),
         plans=plan_pays(items, ctx),
         pace=outlook.pace,
         finish=outlook.finish,
+        hidden=hidden,
+        numbers_hidden=quiet,
     )
 
 
@@ -419,6 +436,9 @@ async def list_spaces(uow: UnitOfWork, user_id: UserId, *, now: datetime) -> lis
         spaces = await work.spaces.list_for(user_id)
         if any(s.tracks_body for s in spaces) and not await _has_consent(work, user_id):
             spaces = [s for s in spaces if not s.tracks_body]
+        profile = await work.health.get_profile(user_id)
+    if profile and profile.numbers_free:  # a body figure typed into a title stays off the list
+        spaces = [replace(s, title=redact(s.title)) if s.tracks_body else s for s in spaces]
     spaces.sort(key=lambda s: s.status is not SpaceStatus.ACTIVE)  # stable: order kept in a group
     return [SpaceRow(s, goal_text(s, today)) for s in spaces]
 

@@ -40,7 +40,7 @@ from nexus.channels.web.shapes import Model, MoneyOut
 from nexus.domain.blocks import Look
 from nexus.domain.errors import InvalidInput, NotFound
 from nexus.domain.money import Money
-from nexus.domain.spaces import SpaceId, item_to_json
+from nexus.domain.spaces import Item, SpaceId, item_to_json
 
 
 async def _switched_on(web: Runtime) -> None:
@@ -96,6 +96,7 @@ class SpaceDetailOut(SpaceSummaryOut):
     plans: dict[str, dict[str, Any]]  # each planned cost that has payments, by item id
     pace: str | None  # "will I make it?" as one finished sentence, or null: not enough to say
     finish: FinishOut | None  # the space is done (reached), or its date passed
+    numbers_hidden: bool  # numbers-free: body figures are left out of blocks and items
     items: list[SpaceItemOut]
 
 
@@ -136,6 +137,15 @@ def _summary(row: space_cases.SpaceRow) -> SpaceSummaryOut:
     )
 
 
+def _data(item: Item, view: space_cases.SpaceView) -> dict[str, Any]:
+    """An item as the page holds it; one whose figures are hidden (numbers-free) says so and has
+    null for its target or value."""
+    data = item_to_json(item.data)
+    if item.id in view.hidden:
+        data = {**data, "hidden": True, **{k: None for k in ("value", "target") if k in data}}
+    return data
+
+
 def _detail(view: space_cases.SpaceView) -> SpaceDetailOut:
     s = view.space
     base = _summary(space_cases.SpaceRow(s, view.goal_text))
@@ -151,9 +161,8 @@ def _detail(view: space_cases.SpaceView) -> SpaceDetailOut:
         plans={k: dict(v) for k, v in view.plans.items()},
         pace=view.pace,
         finish=FinishOut(**asdict(view.finish)) if view.finish else None,
-        items=[
-            SpaceItemOut(id=i.id, kind=i.data.kind, data=item_to_json(i.data)) for i in view.items
-        ],
+        numbers_hidden=view.numbers_hidden,
+        items=[SpaceItemOut(id=i.id, kind=i.data.kind, data=_data(i, view)) for i in view.items],
     )
 
 

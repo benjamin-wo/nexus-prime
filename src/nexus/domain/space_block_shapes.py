@@ -53,6 +53,9 @@ class TrendData(TypedDict):
     direction: Literal["up", "down", "flat"] | None
     change: str | None
     lowerIsBetter: bool | None
+    hidden: bool  # numbers-free: no figures, only the direction (``domain/space_hidden``)
+    checkIns: int  # how many results; the only count a hidden trend gives
+    targetSet: bool
 
 
 class FillData(TypedDict):
@@ -64,6 +67,7 @@ class FillData(TypedDict):
     shape: Literal["marks", "bar"]
     fraction: float
     addsUp: bool
+    hidden: bool  # numbers-free: a bar with no counts
 
 
 class TableRow(TypedDict):

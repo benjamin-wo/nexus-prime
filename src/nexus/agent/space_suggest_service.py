@@ -69,9 +69,12 @@ from nexus.application import gym as gym_cases
 from nexus.application import space_suggestions as cases
 from nexus.application.acting import as_actor
 from nexus.application.features import SPACES, feature_on
+from nexus.application.space_body import said as body_said
+from nexus.application.space_body import screen_draft
 from nexus.application.users import get_user
 from nexus.domain.errors import NexusError
 from nexus.domain.ledger import UserId
+from nexus.domain.space_body import hidden_ids
 from nexus.infra.llm.factory import build_space_suggester
 from nexus.settings import Settings
 
@@ -143,21 +146,26 @@ class Shelf:
 # --- wording ----------------------------------------------------------------------------------
 
 
-def added(plan: Plan) -> str:
+def added(plan: Plan, quiet: bool = False) -> str:
+    """What was filed. ``quiet`` (numbers-free, a body figure): the figure is not repeated."""
     title = plan.card.title
     match plan.do:
         case "tick":
             return f"Ticked off in {title}: {plan.item}."
         case "reply":
             return f"Noted in {title}: {plan.item} is {plan.status}."
+        case "result" if quiet:
+            return f"Added a check-in to {plan.item} in {title}."
         case _:
             return f"Added to {title}: {plan.summary()}."
 
 
-def asked(plan: Plan) -> str:
+def asked(plan: Plan, quiet: bool = False) -> str:
     """The question for a message that one space could hold: what would be added, and where."""
     title = plan.card.title
     match plan.do:
+        case "result" if quiet:
+            return f"Add this check-in to {plan.item} in {title}?"
         case "tick":
             return f"Mark {plan.item} as done in {title}?"
         case "reply":
@@ -319,7 +327,7 @@ class Suggesting:
                         [Button("Yes", f"{PREFIX}p:{key}:0"), Button("No", f"{PREFIX}x:{key}")],
                         [Button(NO_SUGGEST, f"{PREFIX}d:{key}")],
                     ]
-                    return [Reply(asked(plans[0]), rows)]
+                    return [Reply(asked(plans[0], await self._quiet(actor, plans[0])), rows)]
                 first, second = plans
                 rows = [
                     [
@@ -364,7 +372,20 @@ class Suggesting:
             return None if quiet_on_nothing else Reply(LEFT)
         rows = _rows(result.buttons or [])
         rows.append([Button(NO_SUGGEST, f"{PREFIX}f:{plan.card.id}")])
-        return Reply(added(plan), rows)
+        return Reply(added(plan, await self._quiet(actor, plan)), rows)
+
+    async def _quiet(self, actor: UserId, plan: Plan) -> bool:
+        """Whether the plan files a body figure for a user in numbers-free mode, so the chat
+        does not repeat it."""
+        if plan.do != "result" or plan.item_id is None:
+            return False
+        uow = self._uow()
+        async with uow:
+            profile = await uow.health.get_profile(actor)
+        if not (profile and profile.numbers_free):
+            return False
+        hidden = hidden_ids(plan.card.items, tracks_body=plan.card.body)
+        return plan.item_id in hidden
 
     # --- the buttons
 
@@ -453,8 +474,12 @@ class Suggesting:
             )
         if is_bare(found):
             return None
-        key = common.SHELF.hold(actor, common.Pending(made.space, made.items, now))
+        # Health's weight-loss gates: a target they refuse is left off before the preview.
+        kept, left = await screen_draft(self._uow(), actor, made.space, made.items, now=now)
+        key = common.SHELF.hold(actor, common.Pending(made.space, tuple(kept), now, left))
         card = summarize_draft(found, today=today, currency=user.home_currency)
+        if left:
+            card += f"\n{body_said(left)}"
         if missing := left_out(found, held.request, today):
             card += f"\nNot in it: {', '.join(missing)}. Tell me if it should be."
         rows = [[Button("Create", f"space:new:{key}"), Button("Not now", f"space:no:{key}")]]

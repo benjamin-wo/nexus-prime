@@ -33,7 +33,7 @@ from collections.abc import Iterable, Sequence
 from decimal import Decimal
 from uuid import UUID
 
-from nexus.domain.spaces import Better, Item, MeasureData, ResultData, UnitKind
+from nexus.domain.spaces import Better, Item, ItemData, MeasureData, ResultData, UnitKind
 
 _BODY_WORDS = re.compile(
     r"\b(?:weights?|weigh(?:ing|-?ins?)?|body ?weight|body ?fat|body mass|bmi|waist(?:line)?|"
@@ -97,22 +97,29 @@ def about_what_is_eaten(measure: MeasureData, *, tracks_body: bool) -> bool:
     return bool(_EATEN.search(measure.label)) or _label_unit(measure) in {"kcal", "cal", "calories"}
 
 
-def figure_ids(items: Sequence[Item], *, tracks_body: bool) -> frozenset[UUID]:
+def hidden_ids(pairs: Iterable[tuple[UUID, ItemData]], *, tracks_body: bool) -> frozenset[UUID]:
     """The ids of the measures whose figures Health keeps back in numbers-free mode (the body,
-    and calories and macros on a space that tracks the body), and of their results."""
+    and calories and macros on a space that tracks the body), and of their results. ``pairs``:
+    each item's id and data."""
+    found = list(pairs)
     measures = {
-        i.id
-        for i in items
-        if isinstance(i.data, MeasureData)
+        ident
+        for ident, data in found
+        if isinstance(data, MeasureData)
         and (
-            about_the_body(i.data, tracks_body=tracks_body)
-            or about_what_is_eaten(i.data, tracks_body=tracks_body)
+            about_the_body(data, tracks_body=tracks_body)
+            or about_what_is_eaten(data, tracks_body=tracks_body)
         )
     }
     results = {
-        i.id for i in items if isinstance(i.data, ResultData) and i.data.measure_id in measures
+        ident for ident, d in found if isinstance(d, ResultData) and d.measure_id in measures
     }
     return frozenset(measures | results)
+
+
+def figure_ids(items: Sequence[Item], *, tracks_body: bool) -> frozenset[UUID]:
+    """``hidden_ids`` of a space's items."""
+    return hidden_ids(((i.id, i.data) for i in items), tracks_body=tracks_body)
 
 
 def latest_result(measure_id: UUID, results: Iterable[ResultData]) -> ResultData | None:

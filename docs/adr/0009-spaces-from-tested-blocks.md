@@ -70,6 +70,17 @@ Decision 7 means a space cannot be a way round Health. Health refuses a weight-l
 - **Existing spaces.** Nothing is deleted or migrated. A target made before this rule stays stored and shown; in numbers-free mode it is hidden with the other body figures. Changing it to another figure, or putting it back after it was removed, goes through the gates.
 - **Limits.** Health has no floor for the BMI a goal would end at, only for the BMI today, and neither has a space. Intake and weight-rate signals need food logs, so a space cannot see them (`no_intake`). Only a plain-number measure whose label or unit says body is recognised: a body goal written only in a note or a task title is not, and a measure whose label is in another language than English may be missed. A space whose body tracking is switched on after its measures were made is checked again only when a target is next set.
 
+## Numbers-free mode on a space
+
+When the user has numbers-free on, a space that tracks the body shows words and shapes, never a body figure. This holds on every surface, because the page, the API and Prime's tools all start from the same finished blocks and items (`domain/space_hidden.py`, applied in `application/spaces.py`'s view), not from separate rules.
+
+- **What is hidden.** The measures about the body (weight, body fat, waist and the like, by label and unit, `domain/space_body.py`) and, on a space that tracks the body, what is eaten (calories, protein, carbs, fat), with their results and targets; the pace sentence and the recap of an ended space; and any figure in a body or food unit typed into a note, task, person's note or title.
+- **What is shown instead.** A trend says which way the line moved ("Heading down"), how many check-ins there are and whether a target is set, and keeps its Log button; a fill is a bar with a few words ("More than halfway"), no counts; a list row for a hidden result reads "Check-in". The API sends such an item with `hidden: true` and its figure as `null`. Prime's read and change results say the figures are hidden and tell the model not to say one.
+- **Workout figures are not hidden.** Reps, lifted weights and run times follow Gym, which keeps them in this mode (only the body and food are Health data there). A space with only workout measures is shown as usual.
+- **Not about the body, not hidden.** A space that does not track the body is not health data: the same figures on it are shown, as before.
+- **Turning it off restores everything.** Nothing is deleted or changed: the figures are only left out of what is shown.
+- **Limits.** Recognition is by English label and unit. A figure typed into free text is caught only with a body or food unit next to it ("78 kg", "1,850 kcal"), so a bare number in a note stays.
+
 ## Alternatives considered
 
 - **The model writes each page.** Every page can break in a new way, needs its own checking, and can invent figures.

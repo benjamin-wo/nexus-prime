@@ -51,6 +51,7 @@ from nexus.agent.tools.core import (
 from nexus.agent.tools.health import has_consent
 from nexus.agent.tools.space_text import (
     DATA_RULE,
+    NUMBERS_FREE,
     blocks_text,
     items_text,
     layout_text,
@@ -255,8 +256,9 @@ class SpaceTools:
         text = [
             space_head(view.space, view.goal_text, link),
             DATA_RULE,
+            *([NUMBERS_FREE] if view.numbers_hidden else []),
             "Items (use the short id to name one):",
-            items_text(view.items),
+            items_text(view.items, view.hidden),
             "Blocks, finished as the page shows them (quote these figures, never work one out):",
             blocks_text(view) or "(none)",
             progress_text(view),
@@ -356,6 +358,8 @@ def _reply(ctx: ToolContext, change: space_cases.Change, did: str, *, layout: bo
     else:
         said = f"{did} {q(space.title, 40)}."
     lines = [said, space_head(space, change.view.goal_text, common.link_text(ctx, space.id))]
+    if change.view.numbers_hidden:
+        lines.append(NUMBERS_FREE)
     if layout:
         lines += ["Layout now:", layout_text(space), blocks_text(change.view)]
     keys = [change.undo.token] if change.undo else []

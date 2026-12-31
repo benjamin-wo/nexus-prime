@@ -53,7 +53,7 @@ class BodyTargetRefused(InvalidInput):
 
 
 @dataclass(frozen=True, slots=True)
-class Held:
+class LeftOff:
     """A loss target left off a measure, and why (a ``ReasonCode`` value)."""
 
     label: str  # the measure's own label, for the page: never put in a refusal sentence
@@ -97,7 +97,7 @@ async def screen(
     tracks_body: bool,
     now: datetime,
     only: frozenset[ItemId] | None = None,
-) -> tuple[dict[ItemId, ItemData], tuple[Held, ...]]:
+) -> tuple[dict[ItemId, ItemData], tuple[LeftOff, ...]]:
     """The measures among ``pairs`` (an id and its data, results included) whose target aims to
     lose body weight, fat or size, when Health would refuse that goal: each comes back without its
     target, with the reason. Empty when everything may stand. ``only`` limits it to those ids."""
@@ -124,7 +124,7 @@ async def screen(
     reason = verdict.reason.value
     return (
         {ident: _without_target(data) for ident, data, _ in aiming},
-        tuple(Held(data.label, reason) for _, data, _ in aiming),
+        tuple(LeftOff(data.label, reason) for _, data, _ in aiming),
     )
 
 
@@ -139,7 +139,7 @@ async def screen_items(
     *,
     tracks_body: bool,
     now: datetime,
-) -> tuple[list[Item], tuple[Held, ...]]:
+) -> tuple[list[Item], tuple[LeftOff, ...]]:
     """``items`` with every refused loss target taken off, and what was left off."""
     changed, held = await screen(
         work, user_id, [(i.id, i.data) for i in items], tracks_body=tracks_body, now=now
@@ -195,14 +195,14 @@ async def restoring(
 
 async def screen_draft(
     uow: UnitOfWork, user_id: UserId, space: Space, items: Sequence[Item], *, now: datetime
-) -> tuple[list[Item], tuple[Held, ...]]:
+) -> tuple[list[Item], tuple[LeftOff, ...]]:
     """``screen_items`` for a draft being previewed, on its own unit of work."""
     work = cast(SpaceUnitOfWork, uow)
     async with work:
         return await screen_items(work, user_id, items, tracks_body=space.tracks_body, now=now)
 
 
-def said(held: Sequence[Held]) -> str:
+def said(held: Sequence[LeftOff]) -> str:
     """What the user is told when a target was left off: Health's own words for each reason."""
     reasons = dict.fromkeys(h.words for h in held)
     return "I left the weight-loss target off, so it is made without it. " + " ".join(reasons)
