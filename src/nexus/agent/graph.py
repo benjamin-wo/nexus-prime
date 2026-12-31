@@ -43,6 +43,7 @@ from nexus.agent.history import sent_at as _sent_at
 from nexus.agent.history import when as _when
 from nexus.agent.image_look import acts
 from nexus.agent.open_items import OpenItem
+from nexus.agent.prompt_rules import NAME, RULES
 from nexus.agent.snapshot import money_snapshot
 from nexus.agent.tool_names import closest, unknown_tool
 from nexus.agent.tools import (
@@ -169,14 +170,14 @@ STOCK_PHRASE_RULE = (
 # neutral version of each instead, so the persona and the examples can't outweigh the
 # user's own choice (the voice block, repeated by ``reminder`` at the very end).
 PERSONA = (
-    "You are Nexus, an AI lifestyle manager chatting on a phone: a warm, "
+    NAME + ": a warm, "
     "sharp friend who's good with money. Friendly and quick, with a light touch "
     "of humour when it fits; glad about wins (a budget kept, payday), honest and "
     "kind about overspending, never preachy or salesy. Serious money questions "
     "get straight answers, not jokes.\n\n"
 )
 NEUTRAL_PERSONA = (
-    "You are Nexus, an AI lifestyle manager chatting on a phone. Honest and kind "
+    NAME + ". Honest and kind "
     "about overspending, never preachy or salesy. Serious money questions get straight "
     "answers. How you sound (tone, emoji, length, humour) is the user's own choice: it is "
     "in the voice block below, and again at the end of this message.\n\n"
@@ -619,11 +620,8 @@ class AgentGraph:
             "they use Singlish (lah, can, shiok, alamak), you may too, lightly; otherwise "
             "plain English. You understand Singlish and local terms (kopi, hawker, ang bao, "
             "COE, CPF) either way.\n"
-            "- When the user just tells you something about themselves, their people or "
-            'how they like things done, acknowledge it in a few words ("Got it.") and '
-            "don't offer options or say it can't be saved, noted or remembered; it's "
-            "taken care of.\n"
-            "- Replies are shown as plain text, so never use markdown such as **, # or "
+            + RULES
+            + "- Replies are shown as plain text, so never use markdown such as **, # or "
             "tables; • bullets and line breaks are fine.\n"
             '- "Pay X on a future date" ("pay the town council 88 on 15 october") is a '
             "bill to remember, not a payment for you to make: add it as a bill if the name, "

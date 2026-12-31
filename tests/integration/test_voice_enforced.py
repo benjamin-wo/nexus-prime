@@ -74,8 +74,15 @@ pytestmark = pytest.mark.integration
 # Then the gym and coach skills stopped refusing over a mentioned pain: "no medical or injury
 # advice" in each index line became "works around what the user says bothers them, with no
 # diagnosis or medical claims" (54 characters each, the only difference): 17813 became 17921.
-DEFAULT_PREFIX_SHA256 = "ab383b0e6e9e09db2ba68093537045f01d27182be49720a3454d9ba671a10ec4"
-DEFAULT_PREFIX_LENGTH = 17921
+# Then the assistant got its name (Prime, the assistant in the Nexus app) in the persona, and the
+# rules gained four lines (a wish about what Nexus does is a setting and not a fact to
+# acknowledge; say something is set, saved or promised only if a tool did it this turn; answer
+# a feeling kindly with no figures or tasks; your name is Prime), and the updates skill's index
+# line now names quiet hours and its second tool, and the bills skill's names one-off reminders
+# by the day: 17921 became 19030.
+DEFAULT_PREFIX_SHA256 = "a127ad56daba9d777cf855aa432fe56bd6282544e67080159aa3e7f6c5e038f7"
+DEFAULT_PREFIX_LENGTH = 19030
+PRIME = "You are Prime, the assistant in the Nexus app: an AI lifestyle manager chatting on a phone"
 
 
 def prefix_of(prompt: str) -> str:
@@ -121,7 +128,7 @@ async def test_the_default_prompt_is_byte_for_byte_what_it_was(
     prefix = prefix_of(prompt)
     assert len(prefix) == DEFAULT_PREFIX_LENGTH
     assert hashlib.sha256(prefix.encode()).hexdigest() == DEFAULT_PREFIX_SHA256
-    assert prompt.startswith("You are Nexus, an AI lifestyle manager chatting on a phone: a")
+    assert prompt.startswith(f"{PRIME}: a")
     assert "a light touch of humour when it fits" in prompt
     assert '"4.50 at Kopi Corner ✅"' in prompt
     assert "(✅ done, ⚠️ near a limit, 🎉 a win)" in prompt
@@ -146,7 +153,7 @@ async def test_a_chosen_voice_gets_a_neutral_persona_and_no_emoji_examples(
     # Not one emoji anywhere in it, bar the end paragraph's example replies (which are in the
     # preset's own voice and follow its emoji dial).
     assert strip_emoji(without_reminder(prompt)) == without_reminder(prompt)
-    assert prompt.startswith("You are Nexus, an AI lifestyle manager chatting on a phone. ")
+    assert prompt.startswith(f"{PRIME}. ")
     assert '"4.50 at Kopi Corner"' in prompt
     assert "Emoji only as the voice block allows" in prompt
     assert prompt.count("How you talk") == 1
@@ -241,7 +248,7 @@ async def test_the_reminder_follows_a_voice_changed_in_the_turn(
     before, after = system_prompts(model)
     assert "Reply in the user's chosen voice" not in before
     assert "warm, encouraging friend" in after.rstrip().split("\n\n")[-1]
-    assert after.startswith("You are Nexus, an AI lifestyle manager chatting on a phone. ")
+    assert after.startswith(f"{PRIME}. ")
 
 
 # --- emoji, enforced on every reply -----------------------------------------------------------

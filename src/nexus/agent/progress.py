@@ -66,6 +66,7 @@ LABELS: dict[str, str] = {
     "cash_flow": "Working out your cash flow",
     "money_history": "Working out your savings by month",
     "transaction_updates": "Checking what changed",
+    "set_quiet_hours": "Setting your quiet hours",
     "what_moved_today": "Checking what moved today",
     # Categories and wallets
     "list_categories": "Checking your categories",

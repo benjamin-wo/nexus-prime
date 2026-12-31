@@ -117,6 +117,32 @@ async def set_market(
     return updated
 
 
+def parse_clock(raw: str | None) -> time | None:
+    """A 24-hour HH:MM from the chat, or None when none was given."""
+    if raw is None:
+        return None
+    try:
+        return time.fromisoformat(raw.strip())
+    except ValueError as exc:
+        raise InvalidInput("give the time as HH:MM, 24-hour, e.g. 22:30") from exc
+
+
+def describe_quiet_hours(settings: NotificationSettings) -> str:
+    """What is set, exactly, for the chat to repeat: the window, what still comes through,
+    and that it is the same every day of the week."""
+    if settings.quiet_start == settings.quiet_end:
+        return (
+            "Quiet hours are off: Nexus may message at any hour, within the daily limit "
+            f"of {settings.daily_cap} messages."
+        )
+    return (
+        f"Quiet hours are {describe_quiet(settings.quiet_start, settings.quiet_end)}, every day "
+        "of the week, weekends too (one window; I can't set different days or hours yet). "
+        "Nothing is sent in them except what is urgent (a stop price hit on a stock the user "
+        "holds) and a daily summary at a time the user chose; the rest waits until they end."
+    )
+
+
 def _minute(at: time) -> time:
     return at.replace(second=0, microsecond=0, tzinfo=None)
 

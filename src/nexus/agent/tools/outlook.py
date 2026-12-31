@@ -152,6 +152,31 @@ async def _updates(ctx: ToolContext, a: UpdatesArgs) -> ToolResult:
     return ToolResult("Done. " + notify_cases.describe(updated), wrote=True)
 
 
+class QuietHoursArgs(Args):
+    quiet_start: str | None = Field(
+        None,
+        description="When quiet hours start, 24-hour HH:MM in the user's timezone "
+        '("not after 10pm" is 22:00; "during my workday" 9 to 6 is 09:00). Leave empty to '
+        "keep it.",
+    )
+    quiet_end: str | None = Field(
+        None,
+        description="When quiet hours end, 24-hour HH:MM (7am is 07:00; 6pm is 18:00). "
+        "The same as quiet_start means no quiet hours. Leave empty to keep it.",
+    )
+
+
+async def _quiet_hours(ctx: ToolContext, a: QuietHoursArgs) -> ToolResult:
+    start, end = notify_cases.parse_clock(a.quiet_start), notify_cases.parse_clock(a.quiet_end)
+    if start is None and end is None:
+        current = await notify_cases.get_settings(ctx.uow(), ctx.user.id)
+        return ToolResult(notify_cases.describe_quiet_hours(current))
+    updated = await notify_cases.set_market(
+        ctx.uow(), ctx.user.id, now=ctx.now, quiet_start=start, quiet_end=end
+    )
+    return ToolResult("Saved. " + notify_cases.describe_quiet_hours(updated), wrote=True)
+
+
 SPECS: list[ToolSpec] = [
     ToolSpec(
         "cash_flow",
@@ -206,6 +231,18 @@ SPECS: list[ToolSpec] = [
         "day (the default), or off. Shows or changes the setting.",
         UpdatesArgs,
         _updates,
+    ),
+    ToolSpec(
+        "set_quiet_hours",
+        "Show or change when Nexus stays quiet on Telegram: one window, the same every day "
+        "of the week (it may cross midnight; 11pm to 8am until changed). Nothing is sent in "
+        "it except what is urgent and a daily summary at a time the user chose. Use it for "
+        "'don't message me after 10pm', 'no messages during my workday', 'be quiet 9 to 6', "
+        "'no quiet hours'. Weekdays only, or different hours on different days, can't be "
+        "set. With nothing given, shows the window. The result says exactly what is now set: "
+        "tell the user only that.",
+        QuietHoursArgs,
+        _quiet_hours,
     ),
 ]
 

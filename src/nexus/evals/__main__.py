@@ -67,6 +67,7 @@ from nexus.evals.live_web import live_lookup, live_settings
 from nexus.evals.memory_cases import MEMORY_CASES
 from nexus.evals.open_page_cases import OPEN_PAGE_CASES
 from nexus.evals.page_cases import PAGE_CASES
+from nexus.evals.promise_cases import PROMISE_CASES
 from nexus.evals.runner import CaseResult, Pricing, Summary, TurnLog, run_cases
 from nexus.evals.space_tool_cases import SPACE_CASES
 from nexus.evals.view_cases import LABELS, VIEW_CASES, expected_views
@@ -178,7 +179,15 @@ def _results_json(summary: Summary) -> str:
 def _pick(ids: list[str], areas: list[str]) -> list[Case]:
     cases = [
         c
-        for c in (*CASES, *MEMORY_CASES, *PAGE_CASES, *OPEN_PAGE_CASES, *SPACE_CASES, *VIEW_CASES)
+        for c in (
+            *CASES,
+            *MEMORY_CASES,
+            *PAGE_CASES,
+            *OPEN_PAGE_CASES,
+            *PROMISE_CASES,
+            *SPACE_CASES,
+            *VIEW_CASES,
+        )
         if (not ids or any(c.id.startswith(i) for i in ids)) and (not areas or c.area in areas)
     ]
     if not cases:
@@ -257,6 +266,7 @@ async def main(argv: list[str] | None = None) -> int:
                 *MEMORY_CASES,
                 *PAGE_CASES,
                 *OPEN_PAGE_CASES,
+                *PROMISE_CASES,
                 *SPACE_CASES,
                 *VIEW_CASES,
             )

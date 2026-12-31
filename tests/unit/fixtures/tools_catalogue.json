@@ -687,12 +687,12 @@
     },
     {
       "name": "set_market_alerts",
-      "description": "Show or change the stock market messages on Telegram: how big a move in a day is worth a message (1 to 20 percent), the 08:00 morning summary of the US market, and the user's quiet hours. With nothing given, shows the settings.",
+      "description": "Show or change the stock market messages on Telegram: how big a move in a day is worth a message (1 to 20 percent) and the 08:00 morning summary of the US market. Quiet hours are set_quiet_hours. With nothing given, shows the settings.",
       "schema": {
         "type": "function",
         "function": {
           "name": "set_market_alerts",
-          "description": "Show or change the stock market messages on Telegram: how big a move in a day is worth a message (1 to 20 percent), the 08:00 morning summary of the US market, and the user's quiet hours. With nothing given, shows the settings.",
+          "description": "Show or change the stock market messages on Telegram: how big a move in a day is worth a message (1 to 20 percent) and the 08:00 morning summary of the US market. Quiet hours are set_quiet_hours. With nothing given, shows the settings.",
           "parameters": {
             "properties": {
               "move_percent": {
@@ -3726,6 +3726,48 @@
                 ],
                 "default": null,
                 "description": "For daily only: the time the user wants it, 24-hour HH:MM in their own timezone (\"11:59pm\" is 23:59, \"7am\" is 07:00)"
+              }
+            },
+            "type": "object"
+          }
+        }
+      },
+      "exposed": true,
+      "confirms": false
+    },
+    {
+      "name": "set_quiet_hours",
+      "description": "Show or change when Nexus stays quiet on Telegram: one window, the same every day of the week (it may cross midnight; 11pm to 8am until changed). Nothing is sent in it except what is urgent and a daily summary at a time the user chose. Use it for 'don't message me after 10pm', 'no messages during my workday', 'be quiet 9 to 6', 'no quiet hours'. Weekdays only, or different hours on different days, can't be set. With nothing given, shows the window. The result says exactly what is now set: tell the user only that.",
+      "schema": {
+        "type": "function",
+        "function": {
+          "name": "set_quiet_hours",
+          "description": "Show or change when Nexus stays quiet on Telegram: one window, the same every day of the week (it may cross midnight; 11pm to 8am until changed). Nothing is sent in it except what is urgent and a daily summary at a time the user chose. Use it for 'don't message me after 10pm', 'no messages during my workday', 'be quiet 9 to 6', 'no quiet hours'. Weekdays only, or different hours on different days, can't be set. With nothing given, shows the window. The result says exactly what is now set: tell the user only that.",
+          "parameters": {
+            "properties": {
+              "quiet_start": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "When quiet hours start, 24-hour HH:MM in the user's timezone (\"not after 10pm\" is 22:00; \"during my workday\" 9 to 6 is 09:00). Leave empty to keep it."
+              },
+              "quiet_end": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "When quiet hours end, 24-hour HH:MM (7am is 07:00; 6pm is 18:00). The same as quiet_start means no quiet hours. Leave empty to keep it."
               }
             },
             "type": "object"

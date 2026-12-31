@@ -96,6 +96,7 @@
     "set_category_rule",
     "set_market_alerts",
     "set_pay_schedule",
+    "set_quiet_hours",
     "set_split_habit",
     "set_timezone",
     "set_usual_card",

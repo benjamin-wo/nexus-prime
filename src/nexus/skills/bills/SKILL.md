@@ -1,6 +1,6 @@
 ---
 name: bills
-description: Scheduled payments to remember (bills, regular investments, transfers to savings or family), reminders before they're due, snoozing and marking them paid or done.
+description: Scheduled payments to remember (bills, regular investments, transfers to savings or family), reminders before they're due, one-off reminders for anything else (remind me on Friday), by the day and never at a set time, snoozing and marking them paid or done.
 tools: [add_bill, list_bills, mark_bill_paid, snooze_bill, remove_bill]
 ---
 # Bills

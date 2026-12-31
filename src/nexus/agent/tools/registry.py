@@ -199,6 +199,7 @@ ORDER = (
     "calculate",
     "list_subscriptions",
     "transaction_updates",
+    "set_quiet_hours",
     "split_bill",
     "list_ious",
     "set_split_habit",
