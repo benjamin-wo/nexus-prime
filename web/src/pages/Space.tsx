@@ -75,9 +75,10 @@ export function SpacePage({ me }: { me: Me }) {
     [cache, toast, id],
   );
 
-  /** Sends one change. Resolves to null when it was made, or to the sentence for the person when it was not. */
+  /** Sends one change. Resolves to null when it was made, or to the sentence for the person when it was not.
+   * `keepOpen` leaves the sheet open (Save and add another) instead of closing it as usual. */
   const submit = useCallback(
-    async (request: SpaceRequest): Promise<string | null> => {
+    async (request: SpaceRequest, opts?: { keepOpen?: boolean }): Promise<string | null> => {
       if (!online) return "You're offline. Try again when you're back online.";
       let opId = ops.current.get(request.key);
       if (!opId) {
@@ -88,7 +89,7 @@ export function SpacePage({ me }: { me: Me }) {
         const change = await request.send(opId);
         ops.current.delete(request.key);
         cache.put(change.space);
-        setSheet(null);
+        if (!opts?.keepOpen) setSheet(null);
         const note = request.key.startsWith("add:") ? unseenNote(change.changed, change.space.blocks) : "";
         toast(request.message + note, change.undo ? { label: "Undo", run: () => void undo(change.undo!.token) } : undefined);
         return null;
@@ -122,7 +123,17 @@ export function SpacePage({ me }: { me: Me }) {
       if (!item) return;
       if (action.name === "open_item") setSheet({ id: next(), item: { mode: "edit", itemId: item.id } });
       else if (action.name === "log_result") setSheet({ id: next(), item: { mode: "log", measureId: item.id } });
-      else if (item.data.kind === "task") {
+      else if (action.name === "quick_add") {
+        if (item.data.kind !== "measure") return;
+        const label = labelOf(item, space.items);
+        // Each tap is its own change: a key that is different every time, so two fast taps make two results and
+        // only a retry of the very same one (Try again, on the same request) reuses its op_id.
+        void quick({
+          key: `quick_add:${item.id}:${next()}`,
+          message: `Logged 1 for ${label}.`,
+          send: (opId) => spacesApi.addItem(space.id, opId, { kind: "result", measure_id: item.id, value: "1", on: space.today }),
+        });
+      } else if (item.data.kind === "task") {
         const done = action.done;
         const title = labelOf(item, space.items);
         void quick({

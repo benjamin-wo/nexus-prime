@@ -1,10 +1,11 @@
-import { type FormEvent, useId, useMemo, useState } from "react";
+import { type FormEvent, useId, useMemo, useRef, useState } from "react";
 
 import { type NewItem, type SpaceDetail, type SpaceItemJson, spacesApi, type UnitKind } from "../../api/spaces";
 import { ConfirmBox } from "../../components/ConfirmBox";
 import { Icon } from "../../components/Icon";
 import { Sheet } from "../../components/Sheet";
 import { Button } from "../../components/ui";
+import { shiftDay } from "../../format";
 import type { ItemKind, PersonStatus } from "../../spaces/types";
 import { CostPayments } from "./CostPayments";
 import { Choice, FormError, Hint, type Submit } from "./fields";
@@ -14,6 +15,7 @@ import {
   KIND_WORDS,
   kindsToOffer,
   labelOf,
+  loggingSummary,
   type Measure,
   parseCount,
   parseKm,
@@ -230,6 +232,10 @@ const ADD_TITLE: Record<ItemKind, string> = {
   note: "Add a note",
 };
 
+/** Kinds that offer "Save and add another" while adding: every kind but the measure's own form, which sets up
+ * how a measure counts rather than something logged one at a time. */
+const CAN_ADD_ANOTHER = new Set<ItemKind>(["task", "person", "cost", "note", "result"]);
+
 type View = { name: "choose" } | { name: "form"; kind: ItemKind; fromChoice: boolean } | { name: "delete" };
 
 /**
@@ -279,25 +285,57 @@ export function ItemSheet({
   const kind = view.name === "form" ? view.kind : editing?.kind ?? "note";
   const label = editing ? labelOf(editing, space.items) : "";
 
-  async function send(request: Parameters<Submit>[0]) {
+  // The last result logged for this measure, and its best or running total, shown while logging a new one.
+  const measureResults = measure
+    ? space.items
+        .filter((i): i is SpaceItemJson & { data: Extract<SpaceItemJson["data"], { kind: "result" }> } => i.data.kind === "result" && i.data.measure_id === draft.measureId)
+        .map((i) => i.data)
+    : [];
+  const summary = !editing && measure ? loggingSummary(measure, measureResults) : null;
+
+  // The date, as a one-tap choice (Today, Yesterday, or a date typed in). "Today" happens to be the same value a
+  // custom date could take, so picking "A date" is its own flag: without it, that tap would show as "Today" again.
+  const yesterday = shiftDay(space.today, -1);
+  const [customDate, setCustomDate] = useState(false);
+  const dateChoice: "today" | "yesterday" | "custom" = customDate ? "custom" : draft.on === space.today ? "today" : draft.on === yesterday ? "yesterday" : "custom";
+
+  // The first field to put the cursor back in after "Save and add another"; whichever one a person would type
+  // into next (the value for a result, since its measure and date carry over).
+  const firstField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const setFirstField = (el: HTMLInputElement | HTMLTextAreaElement | null) => {
+    firstField.current = el;
+  };
+  const [announce, setAnnounce] = useState<{ id: number; text: string } | null>(null);
+  const announced = useRef(0);
+
+  async function send(request: Parameters<Submit>[0], opts?: { keepOpen?: boolean }): Promise<string | null> {
     setBusy(true);
     setError(null);
-    const problem = await submit(request);
-    // Saved: the page closes the sheet. A problem stays here, in words, with what was typed kept.
-    if (problem) {
-      setError(problem);
-      setBusy(false);
-    }
+    const problem = await submit(request, opts);
+    // Saved: the page closes the sheet, unless it is asked to stay open. A problem stays here, with what was typed.
+    if (problem) setError(problem);
+    setBusy(false);
+    return problem;
+  }
+
+  /** The item as typed, ready to add: the request to send and a short name for it, or the sentence to fix. Only
+   * for adding (never editing), which is all "Save and add another" ever does. */
+  function addRequest(): { request: Parameters<Submit>[0]; name: string } | { error: string } {
+    const built = build(kind, draft, measure, null);
+    if ("error" in built) return built;
+    const data = built.data;
+    const name = kind === "result" && measure ? valueText(measure, String(data.value)) : labelOf({ id: "", kind, data: data as unknown as SpaceItemJson["data"] }, space.items);
+    const message = kind === "result" ? `Logged ${name}.` : `Added ${name}.`;
+    return { request: { key: `add:${JSON.stringify(data)}`, message, send: (opId) => spacesApi.addItem(space.id, opId, data as NewItem) }, name };
   }
 
   function save(event: FormEvent) {
     event.preventDefault();
     if (busy || view.name !== "form") return;
-    const built = build(view.kind, draft, measure, editing);
-    if ("error" in built) return setError(built.error);
-    const data = built.data;
     if (editing) {
-      const changes = differences(data, editing.data);
+      const built = build(view.kind, draft, measure, editing);
+      if ("error" in built) return setError(built.error);
+      const changes = differences(built.data, editing.data);
       if (Object.keys(changes).length === 0) return onClose();
       const done = view.kind === "task" && "done" in changes && Object.keys(changes).length === 1;
       void send({
@@ -307,12 +345,29 @@ export function ItemSheet({
       });
       return;
     }
-    const name = view.kind === "result" && measure ? `Logged ${valueText(measure, String(data.value))}.` : `Added ${labelOf({ id: "", kind: view.kind, data: data as unknown as SpaceItemJson["data"] }, space.items)}.`;
-    void send({
-      key: `add:${JSON.stringify(data)}`,
-      message: name,
-      send: (opId) => spacesApi.addItem(space.id, opId, data as NewItem),
+    const built = addRequest();
+    if ("error" in built) return setError(built.error);
+    void send(built.request);
+  }
+
+  /** Save, keep the sheet open with a cleared form (the measure, its date and a cost's currency carried over),
+   * and put the cursor back where typing continues, for adding several in a row without reopening the sheet. */
+  async function saveAndAddAnother() {
+    if (busy || view.name !== "form" || editing) return;
+    const built = addRequest();
+    if ("error" in built) return setError(built.error);
+    const problem = await send(built.request, { keepOpen: true });
+    if (problem) return;
+    setDraft((d) => {
+      const base = blank(spaceCurrency(space, home), space.today, d.measureId);
+      if (view.kind === "result") return { ...base, measureId: d.measureId, on: d.on };
+      if (view.kind === "cost") return { ...base, currency: d.currency };
+      if (view.kind === "task") return { ...base, due: d.due };
+      return base;
     });
+    announced.current += 1;
+    setAnnounce({ id: announced.current, text: `Saved ${built.name}.` });
+    requestAnimationFrame(() => firstField.current?.focus());
   }
 
   function remove() {
@@ -393,6 +448,7 @@ export function ItemSheet({
   const pays = editing?.data.kind === "cost" ? editing.data.pays : null;
   const plan = pays ? space.items.find((i) => i.id === pays) : undefined;
   const unit = editing && editing.data.kind === "measure" ? editing.data.unit : draft.unit;
+  const canAddAnother = !editing && CAN_ADD_ANOTHER.has(k);
 
   return (
     <Sheet
@@ -410,12 +466,20 @@ export function ItemSheet({
               Delete
             </Button>
           )}
+          {canAddAnother && (
+            <Button variant="secondary" type="button" disabled={busy || noResultsYet} onClick={() => void saveAndAddAnother()}>
+              Save and add another
+            </Button>
+          )}
           <Button type="submit" variant="primary" disabled={busy || noResultsYet}>
             {busy ? "Saving…" : verb}
           </Button>
         </div>
       }
     >
+      <p className="sr-only" role="status" aria-live="polite">
+        {announce && <span key={announce.id}>{announce.text}</span>}
+      </p>
       <div className="space-form">
         {k === "measure" && (
           <>
@@ -501,18 +565,32 @@ export function ItemSheet({
               </label>
             )}
             {noResultsYet && <p className="state">Add a measure first, then log results against it.</p>}
+            {summary && <Hint>{summary}</Hint>}
             {result && (
               <label className="field">
                 {measure ? `${measure.label}: ${result.label.toLowerCase()}` : result.label}
-                <input className="input" inputMode={result.inputMode} autoComplete="off" {...text("value")} />
+                <input className="input" inputMode={result.inputMode} autoComplete="off" ref={setFirstField} {...text("value")} />
               </label>
             )}
             {result && <Hint>{result.hint}</Hint>}
-            {editing && (
-              <label className="field">
-                Date
-                <input className="input" type="date" max={space.today} {...text("on")} />
-              </label>
+            {result && (
+              <>
+                <Choice
+                  label="Date"
+                  value={dateChoice}
+                  options={[
+                    { value: "today", label: "Today" },
+                    { value: "yesterday", label: "Yesterday" },
+                    { value: "custom", label: "A date" },
+                  ]}
+                  onChange={(v) => {
+                    setCustomDate(v === "custom");
+                    if (v === "today") set("on", space.today);
+                    else if (v === "yesterday") set("on", yesterday);
+                  }}
+                />
+                {dateChoice === "custom" && <input className="input" type="date" aria-label="Date" max={space.today} {...text("on")} />}
+              </>
             )}
           </>
         )}
@@ -521,7 +599,7 @@ export function ItemSheet({
           <>
             <label className="field">
               Task
-              <input className="input" maxLength={80} autoComplete="off" {...text("title")} />
+              <input className="input" maxLength={80} autoComplete="off" ref={setFirstField} {...text("title")} />
             </label>
             <label className="field">
               Date (optional)
@@ -540,7 +618,7 @@ export function ItemSheet({
           <>
             <label className="field">
               Name
-              <input className="input" maxLength={60} autoComplete="off" {...text("name")} />
+              <input className="input" maxLength={60} autoComplete="off" ref={setFirstField} {...text("name")} />
             </label>
             <Choice
               label="Reply"
@@ -559,7 +637,7 @@ export function ItemSheet({
           <>
             <label className="field">
               What it is for
-              <input className="input" maxLength={80} autoComplete="off" {...text("label")} />
+              <input className="input" maxLength={80} autoComplete="off" ref={setFirstField} {...text("label")} />
             </label>
             {linked ? (
               <Hint>
@@ -585,7 +663,7 @@ export function ItemSheet({
         {k === "note" && (
           <label className="field">
             Note
-            <textarea className="input" rows={4} maxLength={2000} {...text("text")} />
+            <textarea className="input" rows={4} maxLength={2000} ref={setFirstField} {...text("text")} />
           </label>
         )}
 

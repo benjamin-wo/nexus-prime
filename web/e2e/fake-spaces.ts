@@ -289,6 +289,7 @@ export function seedSpaces(): Space[] {
       { block: "table", heading: "Who's coming?" },
       { block: "layers", heading: "Where the money goes" },
       { block: "flags", heading: "Jobs to do" },
+      { block: "fill", heading: "Chairs set up", items: ["m-chairs"] },
       { block: "notes", heading: "Notes" },
     ],
     items: [
@@ -300,6 +301,10 @@ export function seedSpaces(): Space[] {
       item("t-d1", "task", { title: "Send invitations", due: "2027-01-05", done: false }),
       item("t-d2", "task", { title: "Buy flowers", due: "2027-01-15", done: false }),
       item("n-1", "note", { text: "Nobody eats shellfish. Priya prefers no spice." }),
+      // A count that adds up (ADR 0009 plan step "+1"): each result adds to the total, so one tap on the
+      // block beside Log adds another today, with no sheet.
+      item("m-chairs", "measure", { label: "Chairs set up", unit: "count", better: "higher", target: "8.0000", distance_m: null, currency: null, adds_up: true, unit_label: null }),
+      item("r-chairs-1", "result", { measure_id: "m-chairs", value: "3.0000", on: "2026-12-28" }),
     ],
   };
   return [training, dinner];

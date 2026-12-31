@@ -148,6 +148,38 @@ export function targetText(measure: Measure): string {
   return isTime(measure) ? formatTime(measure.target) : plainNumber(measure.target);
 }
 
+/** Adds decimal-text amounts (up to four places, as the server sends them) without float error: a whole count
+ * or a sum of money, each kept as a fixed-point integer until the end. */
+function sumDecimal(values: string[]): string {
+  let total = 0n;
+  for (const raw of values) {
+    const t = raw.trim();
+    const negative = t.startsWith("-");
+    const [whole, frac = ""] = (negative ? t.slice(1) : t).split(".");
+    const scaled = BigInt(whole || "0") * 10000n + BigInt((frac + "0000").slice(0, 4));
+    total += negative ? -scaled : scaled;
+  }
+  const negative = total < 0n;
+  const abs = negative ? -total : total;
+  return `${negative ? "-" : ""}${abs / 10000n}.${String(abs % 10000n).padStart(4, "0")}`;
+}
+
+/** What to show while logging a new result for a measure: the one just before it and, by the measure's own rule,
+ * either the best so far (by its direction) or the running total (results that add up); for a number with no set
+ * direction, only the last; nothing at all with no results yet. */
+export function loggingSummary(measure: Measure, results: { value: string; on: string }[]): string | null {
+  if (results.length === 0) return null;
+  const sorted = [...results].sort((a, b) => b.on.localeCompare(a.on));
+  const last = `Last ${valueText(measure, sorted[0].value)}, ${weekdayDate(sorted[0].on)}`;
+  if (measure.adds_up) return `${last} · Total ${valueText(measure, plainNumber(sumDecimal(sorted.map((r) => r.value))))}`;
+  if (measure.better) {
+    const nums = sorted.map((r) => Number(r.value));
+    const best = measure.better === "lower" ? Math.min(...nums) : Math.max(...nums);
+    return `${last} · Best ${valueText(measure, String(best))}`;
+  }
+  return last;
+}
+
 // --- labels --------------------------------------------------------------------------------------
 
 /** The name a person knows an item by, for the toast and the list. */
@@ -184,6 +216,13 @@ const SHORT_DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "sh
 export function shortDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
   return Number.isFinite(y) ? SHORT_DATE.format(new Date(Date.UTC(y, m - 1, d))) : iso;
+}
+
+const WEEKDAY_DATE = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+/** "Tue 5 Jan" from "2027-01-05": with the weekday, for a result just logged. */
+export function weekdayDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return Number.isFinite(y) ? WEEKDAY_DATE.format(new Date(Date.UTC(y, m - 1, d))) : iso;
 }
 
 /** The goal date as the line under a space's title: "2 February", with the year when it is not this one. How far off

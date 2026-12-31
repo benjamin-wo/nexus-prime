@@ -14,8 +14,9 @@ export type SpaceRequest = {
 };
 
 /** What the page does with a request: it resolves to null when the change was made, or to the sentence to show
- * in the sheet when it was not. */
-export type Submit = (request: SpaceRequest) => Promise<string | null>;
+ * in the sheet when it was not. `keepOpen` leaves the sheet open on success (Save and add another), instead of
+ * the usual close. */
+export type Submit = (request: SpaceRequest, opts?: { keepOpen?: boolean }) => Promise<string | null>;
 
 /** A pick of one from a few, as one radio group of chips with the arrow keys. */
 export function Choice<T extends string>({
