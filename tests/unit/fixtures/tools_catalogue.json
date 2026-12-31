@@ -2,12 +2,12 @@
   "specs": [
     {
       "name": "log_expense",
-      "description": "Record money the user spent. Only when the amount is stated. Keep what was bought or where as the merchant or a note ('¥1200 ramen in tokyo' is merchant or notes 'ramen'). A city named in an expense says nothing about where the user is. If they say what paid ('on my citi card', 'with cash'), give paid_with; an unknown card comes back as an error: ask whether to add it, don't log yet.",
+      "description": "Record money the user spent. Only when the amount is stated: food they ate, with no price, is a meal (nutrition skill, log_food), never an expense of 0. Keep what was bought or where as the merchant or a note ('¥1200 ramen in tokyo' is merchant or notes 'ramen'). A city named in an expense says nothing about where the user is. If they say what paid ('on my citi card', 'with cash'), give paid_with; an unknown card comes back as an error: ask whether to add it, don't log yet.",
       "schema": {
         "type": "function",
         "function": {
           "name": "log_expense",
-          "description": "Record money the user spent. Only when the amount is stated. Keep what was bought or where as the merchant or a note ('¥1200 ramen in tokyo' is merchant or notes 'ramen'). A city named in an expense says nothing about where the user is. If they say what paid ('on my citi card', 'with cash'), give paid_with; an unknown card comes back as an error: ask whether to add it, don't log yet.",
+          "description": "Record money the user spent. Only when the amount is stated: food they ate, with no price, is a meal (nutrition skill, log_food), never an expense of 0. Keep what was bought or where as the merchant or a note ('¥1200 ramen in tokyo' is merchant or notes 'ramen'). A city named in an expense says nothing about where the user is. If they say what paid ('on my citi card', 'with cash'), give paid_with; an unknown card comes back as an error: ask whether to add it, don't log yet.",
           "parameters": {
             "properties": {
               "amount": {
@@ -6825,12 +6825,12 @@
     },
     {
       "name": "update_space_items",
-      "description": "Change what a space holds: log a result, tick a task, set someone's reply, add a cost or a note, change a target, remove an item. Name the space by id or title, or leave it out for the one open in the app. Clear single changes apply at once, with Undo; removing a measure that has results, or several changes in one call, asks the user first. Only for what the space tracks. Money already spent on it is logged as an expense first, then added here as a cost with its transaction_id.",
+      "description": "Change what a space holds: log a result, tick a task, set someone's reply, add a cost or a note, change a target, remove an item. Name the space by id or title, or leave it out for the one open in the app. Clear single changes apply at once, with Undo; removing a measure that has results, or several changes in one call, asks the user first. Only for what the space tracks. Money already spent on it is logged as an expense first, then added here as a cost with its transaction_id. A task or date here sends no reminder or message: never use one to stand in for one.",
       "schema": {
         "type": "function",
         "function": {
           "name": "update_space_items",
-          "description": "Change what a space holds: log a result, tick a task, set someone's reply, add a cost or a note, change a target, remove an item. Name the space by id or title, or leave it out for the one open in the app. Clear single changes apply at once, with Undo; removing a measure that has results, or several changes in one call, asks the user first. Only for what the space tracks. Money already spent on it is logged as an expense first, then added here as a cost with its transaction_id.",
+          "description": "Change what a space holds: log a result, tick a task, set someone's reply, add a cost or a note, change a target, remove an item. Name the space by id or title, or leave it out for the one open in the app. Clear single changes apply at once, with Undo; removing a measure that has results, or several changes in one call, asks the user first. Only for what the space tracks. Money already spent on it is logged as an expense first, then added here as a cost with its transaction_id. A task or date here sends no reminder or message: never use one to stand in for one.",
           "parameters": {
             "properties": {
               "space": {

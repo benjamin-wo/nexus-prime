@@ -650,6 +650,8 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
             lines.append(text or "(no block shows it)")
         if hidden:
             lines.append(_unseen(len(hidden)))
+    if tokens and _sends_nothing(a.changes):
+        lines.append(TASKS_SEND_NOTHING)
     link = common.link_text(ctx, space.id)
     if link:
         lines.append(f"Link: {link}")
@@ -661,6 +663,20 @@ async def run(ctx: ToolContext, a: ItemsArgs) -> ToolResult:
         own_undo=True,
         said=said,
     )
+
+
+TASKS_SEND_NOTHING = (
+    "(A task on a space's page sends no reminder or message to anyone: it only shows on the page. "
+    "It is not a reminder, so never call it one. If the user asked to be reminded, say plainly "
+    "that the page will not remind them; what does remind is a bill: load the bills skill and "
+    "add_bill a one-off, due on the date, which goes out 7, 3 and 1 days before it, by the day "
+    "and never at a time. Offer that only if they asked to be reminded.)"
+)
+
+
+def _sends_nothing(changes: list[ItemChange]) -> bool:
+    """Whether a call added or dated a task: the model is then told what a task does not do."""
+    return any(c.due or c.kind == "task" for c in changes if c.action != "remove")
 
 
 def _group(space_id: UUID, tokens: list[str], ctx: ToolContext) -> str:

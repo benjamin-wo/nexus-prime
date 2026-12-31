@@ -200,6 +200,12 @@ class SpaceTools:
                 "\n(Say plainly that those were not saved, and offer to add them once the space "
                 "is made; never claim they were.)"
             )
+        if found.recurring:
+            card += (
+                f"\nNot set as a budget: {q(found.recurring, 80)} repeats, and a budget here is "
+                "one total; plans that repeat are not supported yet. It is kept as a note in "
+                "their words. Say so plainly, and never call it a budget."
+            )
         if missing := left_out(found, request, today):
             card += (
                 f"\nNot in it: {', '.join(missing)}. Tell me if it should be. "
@@ -546,7 +552,8 @@ def specs(model: BaseChatModel | None) -> tuple[ToolSpec, ...]:
             "leave it out for the one open in the app. Clear single changes apply at once, with "
             "Undo; removing a measure that has results, or several changes in one call, asks the "
             "user first. Only for what the space tracks. Money already spent on it is "
-            "logged as an expense first, then added here as a cost with its transaction_id.",
+            "logged as an expense first, then added here as a cost with its transaction_id. A "
+            "task or date here sends no reminder or message: never use one to stand in for one.",
             space_items.ItemsArgs,
             tools.items,
             confirm=tools.items_card,
