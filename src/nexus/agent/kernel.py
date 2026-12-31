@@ -7,7 +7,6 @@ from enum import StrEnum
 
 from nexus.domain.errors import InvalidInput
 from nexus.domain.money import Money
-from nexus.infra.llm.factory import text_of
 
 _CURRENCIES = "SGD|USD|EUR|GBP|JPY|MYR|AUD|NZD|CAD|CHF|CNY|HKD|TWD|KRW|THB|IDR|PHP|VND|INR"
 _SYMBOLS = {"S$": "SGD", "US$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "RM": "MYR"}
@@ -219,40 +218,3 @@ def parse_income(text: str, home_currency: str) -> IncomeIntent | None:
         days_ago = _DAY_WORDS.get((when or "").casefold(), 0)
         return IncomeIntent(IncomeKind(kind), amount, name, note, days_ago)
     return None
-
-
-# --- an eating-disorder disclosure that comes with a request -------------------------------------
-# "Make me a space for eating better... i used to have an eating disorder" got only the support
-# message and nothing for the request. The support message still goes first, in the same reply,
-# and the request is then answered by the model under Health's rules.
-
-_ASKS = re.compile(
-    r"\b(?:make|create|build|set ?up|start|track|plan|help|show|add|log|write|give|suggest|page|"
-    r"space|goal|habits?|how|what|can|could|please)\b|\?",
-    re.I,
-)
-_ED_NOTE = (
-    "\n\nThe user has just been given an eating-disorder support message, which is shown before "
-    "your reply: do not repeat its contacts or comment on it. They also asked for something. "
-    "Help with it, warmly and briefly, within Health's rules: no weight, calorie, macro or body "
-    "figures, no goal or target to lose weight or eat less, no counting, no diet advice. Gentle "
-    "habits they choose themselves (regular meals, cooking, shopping, water, sleep) are fine, "
-    "and make_space may make a space for those, with no body figure in it."
-)
-
-
-def carries_on(is_eating_disorder: bool, text: str) -> bool:
-    """Whether a message that tells of an eating disorder also asks for something."""
-    return is_eating_disorder and bool(_ASKS.search(text))
-
-
-def ed_note(support: str) -> str:
-    """What the model is told when a support message is going out ahead of its reply."""
-    return _ED_NOTE if support else ""
-
-
-def support_first(support: str, content: str | list[str | dict[str, object]]) -> str:
-    """The reply to the request with the support message ahead of it, once; the reply itself
-    when there is no support message."""
-    text = content if isinstance(content, str) else text_of(content)
-    return f"{support}\n\n{text}".strip() if support and support not in text else text

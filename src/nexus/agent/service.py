@@ -17,7 +17,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 
-from nexus.agent import kernel, meal_photo, open_page, progress, tap_notes, undo_buttons
+from nexus.agent import ed_support, kernel, meal_photo, open_page, progress, tap_notes, undo_buttons
 from nexus.agent.card_privacy import _hidden, _hidden_caption, _hidden_look
 from nexus.agent.entry_undo import entry_logged, needs_shared_undo
 from nexus.agent.graph import (
@@ -568,7 +568,8 @@ class AgentService:
                 content=text,
                 additional_kwargs={REF: ref, SENT_AT: self._sent(), **open_page.carried(page)},
             )
-            replies = await self._run(actor, {"messages": [message]}, on_step, on_view)
+            turn = self._run(actor, {"messages": [message]}, on_step, on_view)
+            replies = await ed_support.ahead(turn, text)
             await self._remember(actor, ref)
             return replies
 

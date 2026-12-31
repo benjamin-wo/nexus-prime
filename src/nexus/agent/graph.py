@@ -35,6 +35,7 @@ from langgraph.types import Command, interrupt
 
 from nexus.agent import kernel, meal_photo, open_items, open_page, progress, view_data, views
 from nexus.agent.confirmation import combine
+from nexus.agent.ed_support import carries_on, ed_note
 from nexus.agent.history import HISTORY_LIMIT as HISTORY_LIMIT
 from nexus.agent.history import SENT_AT as SENT_AT
 from nexus.agent.history import day as _day
@@ -798,7 +799,7 @@ class AgentGraph:
             except Exception:  # the referral must go out whatever else fails
                 log.exception("recording the eating-disorder flag failed")
         said = safety_cases.referral(flag)
-        if kernel.carries_on(eating, text):
+        if carries_on(eating, text):
             return Command(goto="agent", update={"steps": 0, "memories": "", "ed_support": said})
         return _reply(said)
 
@@ -1052,7 +1053,7 @@ class AgentGraph:
                 "Sorry, that's taking too many steps. Could you break it into smaller requests?"
             )
         ctx = await self._context(config)
-        system = await self._prompt(ctx, state) + kernel.ed_note(state.get("ed_support", ""))
+        system = await self._prompt(ctx, state) + ed_note(state.get("ed_support", ""))
         prompt = [SystemMessage(content=system), *_history(state["messages"], ctx.now, ctx.tz)]
         model = self._model(self.offered(state))
         # An empty reply (no text, no tool calls) is a model hiccup: ask once more, in this
@@ -1091,7 +1092,6 @@ class AgentGraph:
             mistakes.empty_reply(recovered=True)
         if response.tool_calls:
             return Command(goto="confirm", update={"messages": [response], "steps": steps})
-        response.content = kernel.support_first(state.get("ed_support", ""), response.content)
         return Command(goto=_END, update={"messages": [response], "steps": steps})
 
     async def confirm_node(
