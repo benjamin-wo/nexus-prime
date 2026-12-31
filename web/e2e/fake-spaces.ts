@@ -34,6 +34,10 @@ type Space = {
   tracks_body: boolean;
   layout: Layout;
   items: Item[];
+  /** What the server would say about the goal date and how the space has ended; a spec sets them (the rules are
+   * tested in the server's own tests). An archived space gets neither, as on the server. */
+  pace?: string | null;
+  finish?: { state: "reached" | "passed"; title: string; recap: string | null; ask: boolean; measure_id: string | null } | null;
 };
 
 export const SPACES_TODAY = "2026-12-29";
@@ -224,6 +228,8 @@ const detail = (space: Space) => ({
   tracks_body: space.tracks_body,
   blocks: render(space),
   plans: {},
+  pace: space.status === "active" ? (space.pace ?? null) : null,
+  finish: space.status === "active" ? (space.finish ?? null) : null,
   items: space.items.map((i) => ({ id: i.id, kind: i.kind, data: i.data })),
 });
 const summary = (space: Space) => ({
@@ -283,6 +289,7 @@ export function seedSpaces(): Space[] {
       { block: "table", heading: "Who's coming?" },
       { block: "layers", heading: "Where the money goes" },
       { block: "flags", heading: "Jobs to do" },
+      { block: "fill", heading: "Chairs set up", items: ["m-chairs"] },
       { block: "notes", heading: "Notes" },
     ],
     items: [
@@ -294,6 +301,10 @@ export function seedSpaces(): Space[] {
       item("t-d1", "task", { title: "Send invitations", due: "2027-01-05", done: false }),
       item("t-d2", "task", { title: "Buy flowers", due: "2027-01-15", done: false }),
       item("n-1", "note", { text: "Nobody eats shellfish. Priya prefers no spice." }),
+      // A count that adds up (ADR 0009 plan step "+1"): each result adds to the total, so one tap on the
+      // block beside Log adds another today, with no sheet.
+      item("m-chairs", "measure", { label: "Chairs set up", unit: "count", better: "higher", target: "8.0000", distance_m: null, currency: null, adds_up: true, unit_label: null }),
+      item("r-chairs-1", "result", { measure_id: "m-chairs", value: "3.0000", on: "2026-12-28" }),
     ],
   };
   return [training, dinner];

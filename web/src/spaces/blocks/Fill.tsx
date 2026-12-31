@@ -20,9 +20,11 @@ import "./fill.css";
  * block first comes into view all of them do; the bar slides to its new length; the figure is a RollingText; a target
  * newly reached, with the page open, bursts once from the figure. Nothing of it under reduced motion.
  *
- * With an `onAction`, a "Log" pill sits beside the figure and hands up `log_result` for the measure.
- * Without one the block shows no control. When results stand alone (`addsUp` false: push-ups in one go)
- * the figure is the best one and says "Best", so it never reads as a running total. A long name or a wide figure puts the words under the figure.
+ * With an `onAction`, a "Log" pill sits beside the figure and hands up `log_result` for the measure. When results
+ * add up (`addsUp`, always a count: results that stand alone have no single unit to add) a "+1" pill sits beside
+ * it too, for `quick_add`: one more today, no sheet. Without an `onAction` the block shows no control. When
+ * results stand alone (`addsUp` false: push-ups in one go) the figure is the best one and says "Best", so it
+ * never reads as a running total. A long name or a wide figure puts the words under the figure.
  */
 
 const MAX_MARKS = BLOCKS.fill.limits.maxUnits;
@@ -118,14 +120,26 @@ export function Fill({ heading, data, onAction }: BlockProps<"fill">) {
           </>
         )}
         {onAction && (
-          <button
-            type="button"
-            className="fill-log"
-            aria-label={`Log ${measure}`}
-            onClick={() => onAction({ name: "log_result", itemId })}
-          >
-            Log
-          </button>
+          <div className="fill-actions">
+            {addsUp && (
+              <button
+                type="button"
+                className="fill-add"
+                aria-label={`Add 1 to ${measure}`}
+                onClick={() => onAction({ name: "quick_add", itemId })}
+              >
+                +1
+              </button>
+            )}
+            <button
+              type="button"
+              className="fill-log"
+              aria-label={`Log ${measure}`}
+              onClick={() => onAction({ name: "log_result", itemId })}
+            >
+              Log
+            </button>
+          </div>
         )}
       </div>
 

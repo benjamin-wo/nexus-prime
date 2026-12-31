@@ -11,6 +11,7 @@ import { useRevealChangedBlock } from "../spaceChat";
 import { SpaceFrame, type FrameBlock } from "../spaces/SpaceFrame";
 import type { BlockAction } from "../spaces/types";
 import { DrawBlock, Measured } from "./space/blocks";
+import { Finish } from "./space/Finish";
 import type { SpaceRequest } from "./space/fields";
 import { ItemSheet, type ItemTarget, spaceCurrency } from "./space/ItemSheet";
 import { fallbackBlock, goalLine, labelOf, unseenNote } from "./space/items";
@@ -45,6 +46,15 @@ export function SpacePage({ me }: { me: Me }) {
   const next = () => (counter.current += 1);
   const toast = useCallback((message: string, action?: ToastAction) => setSay({ id: next(), message, action }), []);
   const closeToast = useCallback(() => setSay(null), []);
+  // What "Save and add another" last saved: the sheet says it, and its toast (with Undo) waits until the sheet closes,
+  // since it would lie over the fields being typed in.
+  const held = useRef<{ message: string; action?: ToastAction } | null>(null);
+  const closeSheet = useCallback(() => {
+    setSheet(null);
+    const last = held.current;
+    held.current = null;
+    if (last) toast(last.message, last.action);
+  }, [toast]);
   // A sheet that opens takes the last toast with it: it would lie over the sheet's own fields.
   const opened = sheet?.id;
   useEffect(() => {
@@ -74,9 +84,10 @@ export function SpacePage({ me }: { me: Me }) {
     [cache, toast, id],
   );
 
-  /** Sends one change. Resolves to null when it was made, or to the sentence for the person when it was not. */
+  /** Sends one change. Resolves to null when it was made, or to the sentence for the person when it was not.
+   * `keepOpen` leaves the sheet open (Save and add another) instead of closing it as usual. */
   const submit = useCallback(
-    async (request: SpaceRequest): Promise<string | null> => {
+    async (request: SpaceRequest, opts?: { keepOpen?: boolean }): Promise<string | null> => {
       if (!online) return "You're offline. Try again when you're back online.";
       let opId = ops.current.get(request.key);
       if (!opId) {
@@ -87,9 +98,15 @@ export function SpacePage({ me }: { me: Me }) {
         const change = await request.send(opId);
         ops.current.delete(request.key);
         cache.put(change.space);
-        setSheet(null);
         const note = request.key.startsWith("add:") ? unseenNote(change.changed, change.space.blocks) : "";
-        toast(request.message + note, change.undo ? { label: "Undo", run: () => void undo(change.undo!.token) } : undefined);
+        const message = request.message + note;
+        const action = change.undo ? { label: "Undo", run: () => void undo(change.undo!.token) } : undefined;
+        if (opts?.keepOpen) held.current = { message, action };
+        else {
+          held.current = null;
+          setSheet(null);
+          toast(message, action);
+        }
         return null;
       } catch (e) {
         const status = e instanceof ApiError ? e.status : 0;
@@ -121,7 +138,17 @@ export function SpacePage({ me }: { me: Me }) {
       if (!item) return;
       if (action.name === "open_item") setSheet({ id: next(), item: { mode: "edit", itemId: item.id } });
       else if (action.name === "log_result") setSheet({ id: next(), item: { mode: "log", measureId: item.id } });
-      else if (item.data.kind === "task") {
+      else if (action.name === "quick_add") {
+        if (item.data.kind !== "measure") return;
+        const label = labelOf(item, space.items);
+        // Each tap is its own change: a key that is different every time, so two fast taps make two results and
+        // only a retry of the very same one (Try again, on the same request) reuses its op_id.
+        void quick({
+          key: `quick_add:${item.id}:${next()}`,
+          message: `Logged 1 for ${label}.`,
+          send: (opId) => spacesApi.addItem(space.id, opId, { kind: "result", measure_id: item.id, value: "1", on: space.today }),
+        });
+      } else if (item.data.kind === "task") {
         const done = action.done;
         const title = labelOf(item, space.items);
         void quick({
@@ -257,6 +284,24 @@ export function SpacePage({ me }: { me: Me }) {
   return (
     <>
       <SpaceFrame
+        pace={space.pace}
+        finish={
+          space.finish && !archived
+            ? {
+                state: space.finish.state,
+                node: (
+                  <Finish
+                    finish={space.finish}
+                    look={space.look}
+                    disabled={!online}
+                    onNewTarget={(itemId) => setSheet({ id: next(), item: { mode: "edit", itemId } })}
+                    onAsk={() => setSheet({ id: next(), item: { mode: "add", kind: "note" } })}
+                    onArchive={() => void quick({ key: "archive", message: `Archived ${space.title}.`, send: (opId) => spacesApi.archive(space.id, opId) })}
+                  />
+                ),
+              }
+            : null
+        }
         look={space.look}
         title={space.title}
         goal={goalLine(space.goal_date, space.today)}
@@ -275,7 +320,7 @@ export function SpacePage({ me }: { me: Me }) {
         }
       />
       {sheet && "item" in sheet && (
-        <ItemSheet key={sheet.id} space={space} target={sheet.item} home={home} onClose={() => setSheet(null)} submit={submit} />
+        <ItemSheet key={sheet.id} space={space} target={sheet.item} home={home} onClose={closeSheet} submit={submit} />
       )}
       {sheet && "page" in sheet && (
         <PageSheet

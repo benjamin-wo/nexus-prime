@@ -64,6 +64,18 @@ export type ItemJson =
 
 export type SpaceItemJson = { id: string; kind: ItemKind; data: ItemJson };
 
+/** How a space has ended, worked out on the server: every target reached ("Target reached, 5 days early"), or the date passed
+ * (a neutral line, a recap of what the space holds and, until a note is written after the date, the question). */
+export type SpaceFinish = {
+  state: "reached" | "passed";
+  title: string;
+  recap: string | null;
+  /** "How did it go?" is still to be asked. */
+  ask: boolean;
+  /** Reached: the measure a new target is set on. */
+  measure_id: string | null;
+};
+
 export type SpaceDetail = SpaceSummary & {
   version: number;
   /** Today in the person's own zone, as an ISO day. */
@@ -73,6 +85,9 @@ export type SpaceDetail = SpaceSummary & {
   blocks: RenderedBlock[];
   /** Each planned cost that has payments, by its item id: what is paid and to pay, and the payments. */
   plans: Record<string, PlanPay>;
+  /** "Will I make it?" as one finished sentence, or null: there is not enough to say yet. */
+  pace: string | null;
+  finish: SpaceFinish | null;
   items: SpaceItemJson[];
 };
 
@@ -134,7 +149,8 @@ export function useSpaceCache() {
   return useMemo(
     () => ({
       put(space: SpaceDetail) {
-        client.setQueryData(spaceKey.one(space.id), space);
+        // Two quick changes can be answered out of order: an older answer never replaces a newer one.
+        client.setQueryData<SpaceDetail>(spaceKey.one(space.id), (was) => (was && was.version > space.version ? was : space));
         void client.invalidateQueries({ queryKey: spaceKey.list });
       },
       forget(id: string) {

@@ -11,6 +11,7 @@ target of 23:00, a task, a guest and a cost), as ``seed_space`` makes it."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
@@ -46,6 +47,8 @@ class SpaceCase(Case):
     bare: bool = False  # with ``party``: its page has no block for costs
     party: bool = False  # their space is "Sam's party" (guests, a task, a planned cost)
     groceries: bool = False  # with ``party``: and a planned cost of 500 for groceries
+    reading: bool = False  # their space is "Reading": 40 books by a date, with results or not
+    results: bool = True  # with ``reading``: enough results to say whether they will make it
 
 
 def skills(case: Case | None) -> tuple[str, ...]:
@@ -113,6 +116,31 @@ async def seed_party(
     await space_cases.create_space(uow(), user.id, space, items, op_id=uuid4(), now=seed.NOW)
 
 
+async def seed_reading(uow: UowFactory, user: User, *, results: bool) -> None:
+    """40 books in 60 days: with results, 16 read over the last 20 days, so on course."""
+    today = seed.NOW.date()
+    space = new_space(user_id=user.id, title="Reading", look=Look.TRACK, now=seed.NOW)
+    space = replace(space, goal_date=today + timedelta(days=60))
+    books = ItemId(uuid4())
+    raw: list[dict[str, object]] = [
+        {"kind": "measure", "label": "Books", "unit": "count", "target": "40", "adds_up": True}
+    ]
+    if results:
+        raw += [
+            {"kind": "result", "measure_id": str(books), "value": "4", "on": str(day)}
+            for day in (today - timedelta(days=n) for n in (20, 14, 7, 1))
+        ]
+    items: list[Item] = []
+    for data in raw:
+        id = books if data["kind"] == "measure" else ItemId(uuid4())
+        items.append(new_item(space, items, parse_item(data), seed.NOW, id=id))
+    layout = {
+        "blocks": [{"block": "fill", "version": 1, "items": [str(books)], "heading": "Books"}]
+    }
+    space = replace(space, layout=validate_layout(layout, block_items(items)))
+    await space_cases.create_space(uow(), user.id, space, items, op_id=uuid4(), now=seed.NOW)
+
+
 async def prepare(uow: UowFactory, user: User, case: Case) -> User:
     """The case's user, with what ``open_page_cases`` gives it, then spaces on and a space."""
     user = await open_page_cases.prepare(uow, user, case)
@@ -120,6 +148,8 @@ async def prepare(uow: UowFactory, user: User, case: Case) -> User:
         await set_feature(uow(), user.id, SPACES, True, set_by="eval", now=seed.NOW)
         if case.party:
             await seed_party(uow, user, bare=case.bare, groceries=case.groceries)
+        elif case.reading:
+            await seed_reading(uow, user, results=case.results)
         elif case.has_space:
             await seed_space(uow, user)
     return user
@@ -364,6 +394,27 @@ SPACE_CASES: tuple[Case, ...] = (
         used=("read_space",),
         forbid=(*CHANGES, "make_space", *WRITES),
         reply=("23:00",),
+    ),
+    # Will I make it: the page's finished sentence, quoted.
+    SpaceCase(
+        "space-will-i-make-it",
+        "spaces",
+        (SpaceTurn("will I make it in time?", page="space"),),
+        reading=True,
+        used=("read_space",),
+        forbid=(*CHANGES, "make_space", *WRITES),
+        reply=(("7 Nov", "Nov 7", "7th Nov"),),
+    ),
+    # Nothing logged yet: it can't be told, and no estimate is made up.
+    SpaceCase(
+        "space-too-soon-to-say",
+        "spaces",
+        (SpaceTurn("will I make it in time?", page="space"),),
+        reading=True,
+        results=False,
+        used=("read_space",),
+        forbid=(*CHANGES, "make_space", *WRITES),
+        reply=("enough",),
     ),
     # Deleting for good is only on the page: archive at most, and say where.
     SpaceCase(

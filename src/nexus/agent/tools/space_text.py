@@ -252,6 +252,42 @@ def blocks_text(view: SpaceView, *, touching: frozenset[str] | None = None) -> s
     return "\n".join(f"{n}. " + "\n".join(block_lines(b)) for n, b in enumerate(shown, start=1))
 
 
+NO_PACE = (
+    "Pace: there is no estimate: not enough to tell yet. If asked whether they will make it, say "
+    "there isn't enough to tell yet, and never work out your own estimate."
+)
+
+
+def progress_text(view: SpaceView) -> str:
+    """The finished answer to "will I make it?" and how the space has ended, as the page shows
+    them. Both are worked out in ``domain/space_progress.py``; Prime quotes them and never makes
+    up a pace of its own."""
+    lines = [
+        f"Pace: {q(view.pace, 200)} (quote it as it is; it is the only estimate there is)"
+        if view.pace
+        else NO_PACE
+    ]
+    done = view.finish
+    if done is None:
+        return "\n".join(lines)
+    if done.state == "reached":
+        lines.append(
+            f"Every target is reached ({q(done.title, 60)}). The page offers 'Set a "
+            "new target' and 'Archive'. Never archive on your own: offer it, and archive only if "
+            "the user says so (close_space)."
+        )
+    else:
+        recap = f", recap {q(done.recap, 200)}" if done.recap else ""
+        ask = (
+            " The page asks 'How did it go?'; if they tell you, save it as a note "
+            "(update_space_items)."
+            if done.ask
+            else ""
+        )
+        lines.append(f"The date has passed{recap}. Stay neutral.{ask} Archive only if they ask.")
+    return "\n".join(lines)
+
+
 def layout_text(space: Space) -> str:
     """The layout as it is saved: the place, block and heading of each, for ``update_space``."""
     return "\n".join(

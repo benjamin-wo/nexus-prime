@@ -41,6 +41,8 @@ function space(plans: Record<string, PlanPay>): SpaceDetail {
     tracks_body: false,
     blocks: [],
     plans,
+    pace: null,
+    finish: null,
     items: [cost("c1", {}), cost("p1", { label: "Deposit", amount: null, currency: null, linked: true, transaction_id: "t1", pays: "c1" })],
   };
 }

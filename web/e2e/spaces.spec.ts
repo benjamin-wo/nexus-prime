@@ -137,6 +137,39 @@ test.describe("a training space", () => {
     await expect(page.getByRole("region", { name: "Push-ups" })).toContainText("27");
   });
 
+  test("shows the last and best result while logging, and the date is a one-tap choice", async ({ page }) => {
+    const state = await fakeApi(page, { spaces: true });
+    await page.goto(TRAIN);
+    await page.getByRole("button", { name: "Log 10 km time" }).click();
+    const sheet = page.getByRole("dialog", { name: "Log a result" });
+    // Its two earlier results are 1:02:30 (1 Dec) and 59:40 (15 Dec, also its best so far).
+    await expect(sheet.getByText("Last 59:40, Tue 15 Dec · Best 59:40")).toBeVisible();
+    await expect(sheet.getByRole("radio", { name: "Today" })).toHaveAttribute("aria-checked", "true");
+    await expect(sheet.locator('input[type="date"]')).toHaveCount(0);
+    await sheet.getByRole("textbox").fill("52:30");
+    await sheet.getByRole("radio", { name: "Yesterday" }).click();
+    await sheet.getByRole("button", { name: "Log result" }).click();
+    await expect(toast(page)).toContainText("Logged 52:30.");
+    const added = state.spaces.spaces[0].items.find((i) => i.kind === "result" && i.data.value === "3150")!;
+    expect(added.data.on).toBe("2026-12-28"); // the day before SPACES_TODAY
+  });
+
+  test("picks a date beyond today or yesterday", async ({ page }) => {
+    const state = await fakeApi(page, { spaces: true });
+    await page.goto(TRAIN);
+    await page.getByRole("button", { name: "Log Push-ups" }).click();
+    const sheet = page.getByRole("dialog", { name: "Log a result" });
+    await sheet.getByRole("radio", { name: "A date" }).click();
+    const date = sheet.getByRole("textbox", { name: "Date" });
+    await expect(date).toBeVisible();
+    await date.fill("2026-12-10");
+    await sheet.getByRole("textbox", { name: /how many/ }).fill("20");
+    await sheet.getByRole("button", { name: "Log result" }).click();
+    await expect(toast(page)).toContainText("Logged 20.");
+    const added = state.spaces.spaces[0].items.find((i) => i.kind === "result" && i.data.value === "20")!;
+    expect(added.data.on).toBe("2026-12-10");
+  });
+
   test("ticks a job at once, with Undo", async ({ page }) => {
     const state = await fakeApi(page, { spaces: true });
     await page.goto(TRAIN);
@@ -302,6 +335,119 @@ test.describe("a dinner space", () => {
   });
 });
 
+test.describe("the +1 on a Fill block", () => {
+  test("adds a result of 1 for today, with no sheet, and Undo", async ({ page }) => {
+    const state = await fakeApi(page, { spaces: true });
+    await page.goto(DINNER);
+    const block = page.getByRole("region", { name: "Chairs set up" });
+    await expect(block).toContainText("3 of 8");
+    await block.getByRole("button", { name: "Add 1 to Chairs set up" }).click();
+    await expect(toast(page)).toContainText("Logged 1 for Chairs set up.");
+    await expect(block).toContainText("4 of 8");
+    expect(state.spaces.changes).toBe(1);
+    await toast(page).getByRole("button", { name: "Undo" }).click();
+    await expect(toast(page)).toContainText("Undone.");
+    await expect(block).toContainText("3 of 8");
+  });
+
+  test("two fast taps make two results, not one", async ({ page }) => {
+    const state = await fakeApi(page, { spaces: true });
+    await page.goto(DINNER);
+    const plusOne = page.getByRole("region", { name: "Chairs set up" }).getByRole("button", { name: "Add 1 to Chairs set up" });
+    await Promise.all([plusOne.click(), plusOne.click()]);
+    await expect(page.getByRole("region", { name: "Chairs set up" })).toContainText("5 of 8");
+    expect(state.spaces.changes).toBe(2);
+    expect(new Set(state.spaces.opIds)).toEqual(new Set(state.spaces.opIds)); // op_ids are tracked below
+    expect(state.spaces.opIds.length).toBe(2);
+    expect(new Set(state.spaces.opIds).size).toBe(2);
+  });
+
+  test("a dropped answer is retried with the same op_id, and made once", async ({ page }) => {
+    const state = await fakeApi(page, { spaces: true });
+    state.spaces.dropNextAnswer = true;
+    await page.goto(DINNER);
+    const plusOne = page.getByRole("region", { name: "Chairs set up" }).getByRole("button", { name: "Add 1 to Chairs set up" });
+    await plusOne.click();
+    await expect(toast(page)).toContainText("Couldn't reach Nexus");
+    await toast(page).getByRole("button", { name: "Try again" }).click();
+    await expect(toast(page)).toContainText("Logged 1 for Chairs set up.");
+    expect(state.spaces.changes).toBe(1);
+    expect(new Set(state.spaces.opIds).size).toBe(1);
+  });
+
+  test("a tap while offline says so", async ({ page, context }) => {
+    const state = await fakeApi(page, { spaces: true });
+    await page.goto(DINNER);
+    const plusOne = page.getByRole("region", { name: "Chairs set up" }).getByRole("button", { name: "Add 1 to Chairs set up" });
+    await expect(plusOne).toBeVisible();
+    await context.setOffline(true);
+    await plusOne.click();
+    await expect(toast(page)).toContainText("offline");
+    expect(state.spaces.changes).toBe(0);
+    await context.setOffline(false);
+  });
+
+  test("is not offered in a read-only, archived space", async ({ page }) => {
+    const state = await fakeApi(page, { spaces: true });
+    state.spaces.spaces.find((s) => s.id === "sp-dinner")!.status = "archived";
+    await page.goto(DINNER);
+    await expect(page.getByRole("region", { name: "Chairs set up" }).getByRole("button", { name: "Add 1 to Chairs set up" })).toHaveCount(0);
+  });
+});
+
+test.describe("Save and add another", () => {
+  test("stays open, clears the form, and keeps the measure and date for another result", async ({ page }) => {
+    const state = await fakeApi(page, { spaces: true });
+    await page.goto(TRAIN);
+    await page.getByRole("button", { name: "Log Push-ups" }).click();
+    const sheet = page.getByRole("dialog", { name: "Log a result" });
+    await sheet.getByRole("textbox").fill("10");
+    await sheet.getByRole("button", { name: "Save and add another" }).click();
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByText("Saved 10.")).toBeVisible();
+    await expect(sheet.getByRole("textbox")).toHaveValue("");
+    await expect(sheet.getByRole("radio", { name: "Today" })).toHaveAttribute("aria-checked", "true");
+    await expect(sheet.getByRole("textbox")).toBeFocused();
+    // Nothing lies over the form while it is open: the toast waits for the sheet to close.
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
+    // Typing the same value twice on purpose records two results.
+    await sheet.getByRole("textbox").fill("10");
+    await sheet.getByRole("button", { name: "Log result" }).click();
+    await expect(sheet).toBeHidden();
+    expect(state.spaces.spaces[0].items.filter((i) => i.kind === "result" && i.data.measure_id === "m-push" && i.data.value === "10")).toHaveLength(2);
+    expect(state.spaces.changes).toBe(2);
+  });
+
+  test("the last one can still be undone once the sheet is closed", async ({ page }) => {
+    const state = await fakeApi(page, { spaces: true });
+    await page.goto(TRAIN);
+    const results = () => state.spaces.spaces[0].items.filter((i) => i.kind === "result" && i.data.measure_id === "m-push").length;
+    const before = results();
+    await page.getByRole("button", { name: "Log Push-ups" }).click();
+    const sheet = page.getByRole("dialog", { name: "Log a result" });
+    await sheet.getByRole("textbox").fill("10");
+    await sheet.getByRole("button", { name: "Save and add another" }).click();
+    await expect(sheet.getByText("Saved 10.")).toBeVisible();
+    expect(results()).toBe(before + 1);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(results).toBe(before);
+  });
+
+  test("is not offered on the measure's own form, or while editing", async ({ page }) => {
+    await fakeApi(page, { spaces: true });
+    await page.goto(TRAIN);
+    // The measure's own settings form (changing its target, not logging a result).
+    await page.getByRole("region", { name: "Everything" }).getByRole("button", { name: /10 km time/ }).first().click();
+    await expect(page.getByRole("dialog", { name: "Change measure" }).getByRole("button", { name: "Save and add another" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    // Editing an existing task: there is nothing sensible to add another of.
+    await page.getByRole("region", { name: "Sessions" }).getByRole("button", { name: "Rest day" }).click();
+    await expect(page.getByRole("dialog", { name: "Change task" }).getByRole("button", { name: "Save and add another" })).toHaveCount(0);
+  });
+});
+
 test.describe("chat over a space", () => {
   test("scrolls to the block a chat reply changed", async ({ page }) => {
     const state = await fakeApi(page, { spaces: true });
@@ -320,7 +466,7 @@ test.describe("chat over a space", () => {
     await page.getByRole("dialog", { name: "Rename" }).getByRole("button", { name: "Save" }).click();
     await expect(notes).toContainText("Prime wrote this one down.");
     await expect(notes).toBeInViewport();
-    await expect(page.locator("[data-space-block]")).toHaveCount(4);
+    await expect(page.locator("[data-space-block]")).toHaveCount(5);
   });
 });
 
@@ -568,5 +714,33 @@ test.describe("pictures", () => {
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${SHOTS}/form-measure-320-2x.png` });
     await context.close();
+  });
+
+  test("logging a result: its sheet, the +1 on a block, and Save and add another", async ({ browser }) => {
+    for (const [label, width, height] of [["320", 320, 760], ["phone", 390, 844], ["wide", 1280, 800]] as const) {
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: width < 600, hasTouch: width < 600 });
+      const page = await context.newPage();
+      await fakeApi(page, { spaces: true });
+      await page.goto(DINNER);
+      const chairs = page.getByRole("region", { name: "Chairs set up" });
+      await chairs.waitFor();
+      await chairs.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: `${SHOTS}/logging-plusone-${label}.png` });
+
+      await page.goto(TRAIN);
+      await page.getByRole("button", { name: "Log Push-ups" }).click();
+      const sheet = page.getByRole("dialog", { name: "Log a result" });
+      await expect(sheet).toBeVisible();
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: `${SHOTS}/logging-sheet-${label}.png` });
+
+      await sheet.getByRole("textbox").fill("10");
+      await sheet.getByRole("button", { name: "Save and add another" }).click();
+      await expect(sheet.getByText("Saved 10.")).toBeVisible();
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: `${SHOTS}/logging-addanother-${label}.png` });
+      await context.close();
+    }
   });
 });

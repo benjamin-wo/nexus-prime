@@ -4,6 +4,7 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Button } from "../components/ui";
 import type { Look } from "./types";
 
+import "./finish.css";
 import "./looks.css";
 import "./motion/motion.css";
 import "./spaces.css";
@@ -81,6 +82,11 @@ export type SpaceFrameProps = {
   blocks: FrameBlock[];
   /** The action row (buttons), drawn in the hero band under the first block. */
   actions?: ReactNode;
+  /** One sentence on whether the goal date will be made, worked out by the server; drawn under the goal line. */
+  pace?: string | null;
+  /** How the space ended (the finish panel), drawn in the hero band under the title. Its `state` marks the hero;
+   * a space whose target was reached stops counting once its day has passed. */
+  finish?: { state: "reached" | "passed"; node: ReactNode } | null;
 };
 
 function BlockBody({ heading, children }: { heading: string; children: ReactNode }) {
@@ -118,17 +124,20 @@ function BlockSection({ block, index }: { block: FrameBlock; index: number }) {
   );
 }
 
-export function SpaceFrame({ look, title, goal, goalDate, today, blocks, actions }: SpaceFrameProps) {
-  const countdown = countdownFor(goalDate, today);
+export function SpaceFrame({ look, title, goal, goalDate, today, blocks, actions, pace, finish }: SpaceFrameProps) {
+  const days = countdownFor(goalDate, today);
+  // A target reached before the day keeps its countdown: the day itself is still to come.
+  const countdown = finish?.state === "reached" && days?.kind === "passed" ? null : days;
   const [first, ...rest] = blocks;
   return (
     <article className="space-frame" data-look={look}>
-      <div className="space-band space-hero" data-band={1}>
+      <div className="space-band space-hero" data-band={1} data-finish={finish?.state}>
         <div className="space-inner">
           <header className="space-head">
             <div className="space-head-text">
               <h1 className="space-title">{title}</h1>
               {goal && <p className="space-goal">{goal}</p>}
+              {pace && <p className="space-pace">{pace}</p>}
             </div>
             {countdown && (
               <p className="space-countdown" data-kind={countdown.kind}>
@@ -137,6 +146,7 @@ export function SpaceFrame({ look, title, goal, goalDate, today, blocks, actions
               </p>
             )}
           </header>
+          {finish?.node}
           {first && <BlockSection block={first} index={0} />}
           {actions && (
             <div className="space-actions" role="group" aria-label="Actions">

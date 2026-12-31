@@ -116,3 +116,32 @@ describe("SpaceFrame", () => {
     expect(screen.queryAllByRole("region")).toHaveLength(0);
   });
 });
+
+describe("SpaceFrame: pace and finish", () => {
+  it("draws the pace under the goal line, in the head", () => {
+    render(<SpaceFrame look="track" title="Reading" goal="20 January" pace="At this pace you reach 12 around 9 Jan." blocks={[]} />);
+    const pace = screen.getByText("At this pace you reach 12 around 9 Jan.");
+    expect(pace.closest("header")).toContainElement(screen.getByRole("heading", { level: 1 }));
+  });
+
+  it("draws the finish in the hero before the first block, and keeps the countdown until the day has passed", () => {
+    const node = <p>The finish</p>;
+    const { rerender, container } = render(
+      <SpaceFrame look="track" title="Reading" goalDate="2027-01-20" today="2026-12-28" blocks={[block("a", "Books")]} finish={{ state: "reached", node }} />,
+    );
+    const hero = container.querySelector(".space-hero")!;
+    expect(hero).toHaveAttribute("data-finish", "reached");
+    expect(within(hero as HTMLElement).getByText("The finish")).toBeInTheDocument();
+    expect(screen.getByText(/days left/)).toBeInTheDocument();
+    expect(screen.getByText("The finish").compareDocumentPosition(screen.getByRole("heading", { level: 2, name: "Books" }))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    rerender(<SpaceFrame look="track" title="Reading" goalDate="2026-12-20" today="2026-12-28" blocks={[]} finish={{ state: "reached", node }} />);
+    expect(screen.queryByText(/Passed/)).toBeNull();
+    rerender(<SpaceFrame look="track" title="Reading" goalDate="2026-12-20" today="2026-12-28" blocks={[]} finish={{ state: "passed", node }} />);
+    expect(screen.getByText(/Passed/).closest("p")).toHaveTextContent("Passed 8 days ago");
+    expect(container.querySelector(".space-hero")).toHaveAttribute("data-finish", "passed");
+    rerender(<SpaceFrame look="track" title="Reading" blocks={[]} />);
+    expect(container.querySelector(".space-hero")).not.toHaveAttribute("data-finish");
+  });
+});

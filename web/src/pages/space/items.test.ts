@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SpaceItemJson } from "../../api/spaces";
 import type { RenderedBlock } from "../../spaces/types";
 import { canDraw } from "./blocks";
-import { fallbackBlock, formatKm, formatTime, goalLine, kindsToOffer, parseCount, parseKm, parseNumber, parseTime, plainNumber, readResult, resultField, unseenNote, valueText, type Measure } from "./items";
+import { fallbackBlock, formatKm, formatTime, goalLine, kindsToOffer, loggingSummary, parseCount, parseKm, parseNumber, parseTime, plainNumber, readResult, resultField, unseenNote, valueText, type Measure } from "./items";
 
 const run: Measure = { kind: "measure", label: "10 km time", unit: "distance_time", better: "lower", target: "3300.0000", distance_m: 10000, currency: null, adds_up: null, unit_label: null };
 const item = (id: string, data: SpaceItemJson["data"]): SpaceItemJson => ({ id, kind: data.kind, data });
@@ -86,6 +86,55 @@ describe("a result for a measure", () => {
     expect(readResult(amount, "12.5")).toEqual({ value: "12.5" });
     expect(valueText(amount, "12.5000")).toBe("SGD 12.5");
     expect(valueText(run, "1450.0000")).toBe("24:10");
+  });
+});
+
+describe("the summary shown while logging a result", () => {
+  it("is nothing with no results yet", () => {
+    expect(loggingSummary(run, [])).toBeNull();
+  });
+
+  it("says only the last for a number with no set direction", () => {
+    const weight: Measure = { ...run, unit: "number", better: null, distance_m: null, target: null, adds_up: null, unit_label: "kg" };
+    const results = [
+      { value: "70.0000", on: "2026-12-20" },
+      { value: "68.5000", on: "2027-01-05" },
+    ];
+    expect(loggingSummary(weight, results)).toBe("Last 68.5 kg, Tue 5 Jan");
+  });
+
+  it("says the last and the best, by the measure's own direction", () => {
+    const results = [
+      { value: "3750.0000", on: "2026-12-01" },
+      { value: "3580.0000", on: "2026-12-15" },
+    ];
+    expect(loggingSummary(run, results)).toBe("Last 59:40, Tue 15 Dec · Best 59:40");
+    const higher: Measure = { ...run, unit: "number", better: "higher", distance_m: null, target: null, adds_up: null, unit_label: "kg" };
+    expect(loggingSummary(higher, results.map((r) => ({ ...r, value: "68.0000" })))).toBe("Last 68 kg, Tue 15 Dec · Best 68 kg");
+  });
+
+  it("says the last and the running total, for a measure that adds up, without float drift", () => {
+    const books: Measure = { ...run, unit: "count", better: "higher", distance_m: null, target: "30.0000", adds_up: true };
+    const results = [
+      { value: "1.0000", on: "2026-12-01" },
+      { value: "1.0000", on: "2026-12-10" },
+      { value: "1.0000", on: "2026-12-20" },
+    ];
+    expect(loggingSummary(books, results)).toBe("Last 1, Sun 20 Dec · Total 3");
+    const money: Measure = { ...run, unit: "amount", better: "higher", distance_m: null, currency: "SGD", target: "500.0000", adds_up: true };
+    const paid = [
+      { value: "0.10", on: "2026-12-01" },
+      { value: "0.20", on: "2026-12-02" },
+    ];
+    expect(loggingSummary(money, paid)).toBe("Last SGD 0.2, Wed 2 Dec · Total SGD 0.3");
+  });
+
+  it("picks the most recent by date, not by the order given", () => {
+    const results = [
+      { value: "2.0000", on: "2027-01-01" },
+      { value: "1.0000", on: "2026-12-01" },
+    ];
+    expect(loggingSummary({ ...run, unit: "count", better: "higher", distance_m: null, target: "10.0000", adds_up: false }, results)).toBe("Last 2, Fri 1 Jan · Best 2");
   });
 });
 

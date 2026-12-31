@@ -1,0 +1,87 @@
+/*
+ * The pace line and the finish of a space (SpaceFrame.tsx, pages/space/Finish.tsx, DESIGN.md "Spaces").
+ *
+ * Role tokens only, like the rest of spaces/. The hero band is already the loudest colour of the look, so a space that
+ * is done does not change it: it hangs a strip of its look over the title (a chequered flag for track, bunting for
+ * party), sets the title in the biggest type the page has and underlines it in the look's first mark colour. A space
+ * whose date passed is plain: a hairline, a short heading, a line of facts. The blocks have already celebrated, so
+ * none of this bursts: what moves is the strip dropping in and the title settling, once, and not at all under
+ * reduced motion.
+ */
+
+/* ---- the pace: one sentence, under the goal line --------------------------------------------------------- */
+.space-pace {
+  margin: var(--space-3) 0 0;
+  max-width: 34rem;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 4px solid var(--look-mark-1);
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  line-height: 1.35;
+  text-wrap: pretty;
+}
+
+/* ---- the finish ------------------------------------------------------------------------------------------ */
+.space-finish {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  min-width: 0;
+}
+.space-finish-title {
+  margin: 0;
+  color: inherit;
+  font-family: var(--font-ui);
+  font-optical-sizing: auto;
+  font-weight: 700;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.space-finish-recap {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+.space-finish-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* done: the strip, then a title set as big as the page's own */
+.space-finish[data-state="reached"] .space-finish-title {
+  font-size: clamp(2.25rem, 13cqi, 4.25rem);
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+  text-decoration: underline;
+  text-decoration-color: var(--look-mark-1);
+  text-decoration-thickness: 0.1em;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 0.14em;
+  margin-block-end: var(--space-3); /* the underline sits low: keep the buttons clear of it */
+}
+.space-finish-art { display: block; width: 100%; height: 44px; overflow: hidden; }
+.space-finish-art .fin-ink { fill: var(--look-ink); }
+.space-finish-art .fin-1 { fill: var(--look-mark-1); }
+.space-finish-art .fin-2 { fill: var(--look-mark-2); }
+.space-finish-art .fin-3 { fill: var(--look-mark-3); }
+.space-finish-art .fin-line { fill: none; stroke: var(--look-ink); stroke-width: 2; }
+
+/* the date passed: plain */
+.space-finish[data-state="passed"] {
+  padding-top: var(--space-4);
+  border-top: 1.5px solid var(--look-quiet);
+}
+.space-finish[data-state="passed"] .space-finish-title {
+  font-size: clamp(1.5rem, 7cqi, 1.875rem);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+/* ---- motion: once, and not at all under reduced motion -------------------------------------------------- */
+@keyframes space-finish-drop { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+@keyframes space-finish-settle { from { opacity: 0; transform: translateY(16px) scale(0.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .space-finish[data-state="reached"] .space-finish-art { animation: space-finish-drop var(--mo-dur-normal) var(--mo-ease-out) both; }
+  .space-finish[data-state="reached"] .space-finish-title {
+    animation: space-finish-settle var(--mo-dur-figure) var(--mo-ease-spring) var(--mo-dur-quick) both;
+    transform-origin: left center;
+  }
+}

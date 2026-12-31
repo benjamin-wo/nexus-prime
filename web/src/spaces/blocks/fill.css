@@ -128,10 +128,16 @@
   .fill[data-celebrate] .fill-tick { animation: mo-pop var(--mo-dur-normal) var(--mo-ease-spring) backwards; }
 }
 
-/* The Log pill: 44px, an outline in ink so it never depends on a mark colour. */
-.fill-log {
+/* Log, and when results add up, +1 above it: both pills, 44px, in the "log" grid area. */
+.fill-actions {
   grid-area: log;
   align-self: start;
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* The Log pill: an outline in ink so it never depends on a mark colour. */
+.fill-log {
   box-sizing: border-box;
   min-width: 44px;
   min-height: 44px;
@@ -149,3 +155,23 @@
 .fill-log:hover { background: color-mix(in srgb, var(--look-ink) 12%, transparent); }
 .fill-log:active { background: color-mix(in srgb, var(--look-ink) 20%, transparent); }
 .fill-log:focus-visible { outline: 3px solid var(--look-ink); outline-offset: 3px; }
+
+/* The +1 pill: filled in a mark colour, the one-tap way to add today's result without a sheet. */
+.fill-add {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 var(--space-4);
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--look-mark-1);
+  color: var(--look-on-mark-1);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.fill-add:hover { background: color-mix(in srgb, var(--look-mark-1) 85%, var(--look-ink)); }
+.fill-add:active { background: color-mix(in srgb, var(--look-mark-1) 70%, var(--look-ink)); }
+.fill-add:focus-visible { outline: 3px solid var(--look-ink); outline-offset: 3px; }
