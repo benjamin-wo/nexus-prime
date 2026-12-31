@@ -160,11 +160,13 @@ function render(space: Space): RenderedBlock[] {
         const total = sums.reduce((a, b) => a + b, 0);
         const budget = space.budget ? Number(space.budget.amount) : null;
         const layers = costs
-          .map((c, i) => ({ itemIds: [c.id], label: d(c).label as string, amount: money(sums[i], currency), share: total ? sums[i] / total : 0, spent: Boolean(d(c).linked) }))
+          .map((c, i) => ({ itemIds: [c.id], label: d(c).label as string, amount: money(sums[i], currency), share: total ? sums[i] / total : 0, spent: Boolean(d(c).linked), paid: money(d(c).linked ? sums[i] : 0, currency), toPay: money(d(c).linked ? 0 : sums[i], currency), paidShare: d(c).linked ? 1 : 0, words: null }))
           .sort((a, b) => b.amount.value - a.amount.value);
         const data: LayersData = {
           layers,
           total: money(total, currency),
+          paid: money(layers.reduce((n, l) => n + l.paid.value, 0), currency),
+          toPay: money(layers.reduce((n, l) => n + l.toPay.value, 0), currency),
           budget: budget === null ? null : money(budget, currency),
           left: budget === null ? null : money(Math.abs(budget - total), currency),
           over: budget !== null && total > budget,
@@ -221,6 +223,7 @@ const detail = (space: Space) => ({
   budget: space.budget,
   tracks_body: space.tracks_body,
   blocks: render(space),
+  plans: {},
   items: space.items.map((i) => ({ id: i.id, kind: i.kind, data: i.data })),
 });
 const summary = (space: Space) => ({

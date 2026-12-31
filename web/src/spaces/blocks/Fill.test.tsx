@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type Call, allowMotion, stubAnimate } from "../motion/testing";
 
+import { repeatsHeading } from "./names";
 import { Fill } from "./Fill";
 import { examples } from "./fill.examples";
 
@@ -26,16 +27,26 @@ describe("Fill", () => {
   it("draws every example", () => {
     for (const e of examples) {
       const { container, unmount } = render(<Fill look="party" heading={e.heading} data={e.data} />);
-      expect(container.textContent).toContain(e.data.measure);
+      // The frame draws the heading; when that is the measure's name the block does not say it again.
+      if (!repeatsHeading(e.heading, e.data.measure)) expect(container.textContent).toContain(e.data.measure);
       unmount();
     }
   });
 
   it("writes the facts as text: what is left, the measure, done of total", () => {
-    show("typical");
+    const e = byName("typical");
+    render(<Fill look="party" heading="Training" data={e.data} />);
     expect(screen.getByText("16")).toBeInTheDocument();
     expect(screen.getByText("to go")).toBeInTheDocument();
     expect(screen.getByText("Push-ups")).toBeInTheDocument();
+    expect(screen.getByText("14 of 30")).toBeInTheDocument();
+  });
+
+  it("does not say the measure again under a heading that is its name, and Log still names it", () => {
+    const e = byName("typical"); // its heading is "Push-ups", the measure's name
+    const { container } = render(<Fill look="track" heading={e.heading} data={e.data} onAction={vi.fn()} />);
+    expect(container.querySelector(".fill-measure")).toBeNull();
+    expect(screen.getByRole("button", { name: "Log Push-ups" })).toBeInTheDocument();
     expect(screen.getByText("14 of 30")).toBeInTheDocument();
   });
 

@@ -11,7 +11,9 @@ import "./layers.css";
  *
  * Each cost is a layer that is at least as tall as its words and grows with its share, so one huge cost
  * and nine tiny ones both stay readable and tappable. A cost already spent is a solid layer, a planned one
- * is outlined, and both say "Spent" or "Planned" in words. Against a budget, what is left is a dashed layer
+ * is outlined, and both say "Spent" or "Planned" in words. A plan that is part paid (a deposit on a quote) is
+ * one layer in two parts sized by what is paid: the paid part solid, the part still to pay outlined, each with
+ * its own figure; paid in full it is solid and says so in the server's words. Against a budget, what is left is a dashed layer
  * at the bottom, and what is over is a dark one. The summary above the stack says the same in words, and
  * the shapes are decoration: the list is the real content. Layers made of several costs ("Other") name
  * them in their label and open nothing; a single cost opens its item. Money is only ever shown as the
@@ -48,9 +50,50 @@ function Icon({ kind }: { kind: "spent" | "planned" }) {
   );
 }
 
+/** Part paid: some of it is paid and some is not. A layer paid in full, or with nothing paid, is drawn whole. */
+function isSplit(layer: Layer): boolean {
+  return layer.paidShare > 0 && layer.paidShare < 1 && layer.toPay.value > 0 && layer.words !== null;
+}
+
+function stateOf(layer: Layer): string {
+  if (layer.words !== null) return layer.words;
+  if (layer.itemIds.length > 1) return layer.spent ? "Several costs, all spent" : "Several costs, not all spent";
+  return layer.spent ? "Spent" : "Planned";
+}
+
 function LayerBody({ layer }: { layer: Layer }) {
-  const several = layer.itemIds.length > 1;
-  const state = several ? (layer.spent ? "Several costs, all spent" : "Several costs, not all spent") : layer.spent ? "Spent" : "Planned";
+  if (isSplit(layer)) {
+    // Two parts, so the words on each sit on their own colour: solid is paid, outlined is still to pay.
+    const paid = { flexGrow: Math.max(layer.paidShare, 0.001) } as CSSProperties;
+    const open = { flexGrow: Math.max(1 - layer.paidShare, 0.001) } as CSSProperties;
+    return (
+      <>
+        <span className="ly-part" data-part="paid" style={paid}>
+          <span className="ly-label" dir="auto">
+            {layer.label}
+          </span>
+          <span className="ly-state">
+            <Icon kind="spent" />
+            Paid
+          </span>
+          <span className="ly-amount">
+            <RollingText text={layer.paid.text} />
+          </span>
+        </span>
+        <span className="ly-part" data-part="open" style={open}>
+          <span className="ly-label">To pay</span>
+          <span className="ly-state">
+            <Icon kind="planned" />
+            of {layer.amount.text}
+          </span>
+          <span className="ly-amount">
+            <RollingText text={layer.toPay.text} />
+          </span>
+        </span>
+        <span className="sr-only">{layer.words}</span>
+      </>
+    );
+  }
   return (
     <>
       <span className="ly-label" dir="auto">
@@ -58,7 +101,7 @@ function LayerBody({ layer }: { layer: Layer }) {
       </span>
       <span className="ly-state">
         <Icon kind={layer.spent ? "spent" : "planned"} />
-        {state}
+        {stateOf(layer)}
       </span>
       <span className="ly-amount">
         <RollingText text={layer.amount.text} />
@@ -68,7 +111,8 @@ function LayerBody({ layer }: { layer: Layer }) {
 }
 
 export function Layers({ data, onAction }: BlockProps<"layers">) {
-  const { layers, total, budget, left, over, unavailable } = data;
+  const { layers, total, paid, toPay, budget, left, over, unavailable } = data;
+  const payments = layers.some((l) => l.words !== null);
   const hasBudget = budget !== null && left !== null;
   const empty = layers.length === 0;
   const rest = hasBudget && !over && left.value > 0;
@@ -88,6 +132,7 @@ export function Layers({ data, onAction }: BlockProps<"layers">) {
             <p className="ly-sub">
               {empty ? "Nothing counted yet" : `${total.text} in costs`} · {budget.text} budget
             </p>
+            {payments && <p className="ly-sub ly-paid">{`${paid.text} paid · ${toPay.text} to pay`}</p>}
           </>
         ) : (
           <>
@@ -96,6 +141,7 @@ export function Layers({ data, onAction }: BlockProps<"layers">) {
               <span className="ly-words">in costs</span>
             </p>
             <p className="ly-sub">No budget set</p>
+            {payments && <p className="ly-sub ly-paid">{`${paid.text} paid · ${toPay.text} to pay`}</p>}
           </>
         )}
       </div>
@@ -103,7 +149,7 @@ export function Layers({ data, onAction }: BlockProps<"layers">) {
       <ul className="ly-stack" aria-label="Costs" style={{ "--ly-n": rows } as CSSProperties}>
         {layers.map((layer, i) => {
           const single = layer.itemIds.length === 1;
-          const kind = layer.spent ? "spent" : "planned";
+          const kind = isSplit(layer) ? "split" : layer.spent ? "spent" : "planned";
           const style = { flexGrow: grow(layer.share), "--ly-i": i } as CSSProperties;
           return (
             <li key={layer.itemIds.join(",") || i} className="ly-layer" data-flip={layer.itemIds.join(",") || i} data-kind={kind} data-c={(i % MARKS) + 1} style={style}>

@@ -6,6 +6,7 @@ import { RollingText } from "../motion/RollingText";
 import { useEnter, useNewlyReached } from "../motion/hooks";
 import { canAnimate, ms, reduced, token } from "../motion/tokens";
 import { BLOCKS, type BlockProps } from "../types";
+import { repeatsHeading } from "./names";
 import "./fill.css";
 
 /**
@@ -38,7 +39,7 @@ function whole(value: number): number {
   return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
 }
 
-export function Fill({ data, onAction }: BlockProps<"fill">) {
+export function Fill({ heading, data, onAction }: BlockProps<"fill">) {
   const { itemId, measure, done, total, remaining, shape, fraction, addsUp } = data;
   const doneCount = whole(done.value);
   const totalCount = whole(total.value);
@@ -83,7 +84,8 @@ export function Fill({ data, onAction }: BlockProps<"fill">) {
   // A long measure name or a wide figure would be squeezed into a narrow column beside the figure, so
   // the words go under it instead. The "Log" pill takes room too, so the name may be shorter with it.
   const figure = reached ? done.text : remaining.text;
-  const stacked = measure.length > (onAction ? 14 : 20) || figure.length > 4 || (reached && Boolean(onAction));
+  const named = repeatsHeading(heading, measure); // the heading already says it, so the block does not
+  const stacked = (!named && measure.length > (onAction ? 14 : 20)) || figure.length > 4 || (reached && Boolean(onAction));
   const barFraction = Math.round(Math.min(1, Math.max(0, fraction)) * 1000) / 1000;
 
   return (
@@ -108,7 +110,7 @@ export function Fill({ data, onAction }: BlockProps<"fill">) {
               ) : (
                 <p className="fill-togo">to go</p>
               )}
-              <p className="fill-measure">{measure}</p>
+              {!named && <p className="fill-measure">{measure}</p>}
               <p className="fill-of">
                 <RollingText text={`${addsUp ? "" : "Best "}${done.text} of ${total.text}`} />
               </p>

@@ -217,6 +217,47 @@ async def test_a_task_a_reply_and_a_cost_are_filed_the_same_way(
     assert "cake" in [c.casefold() for c in await costs_of(uow, alice, mine.id)]
 
 
+async def test_a_cost_the_user_already_paid_is_filed_as_spent_not_planned(
+    uow: UowFactory, alice: UserId
+) -> None:
+    """In the general chat the turn logs "bought the cake, 45" as an expense; the cost filed in
+    the party must be that expense, as it is on the party's own page, not a second, planned 45."""
+    await on(uow, alice)
+    mine = await seed(uow, alice, "Sam's party")
+    rig = Rig(
+        uow,
+        suggester=scripted(
+            verdict("file", picks=[{"do": "cost", "space": "s1", "figure": "45", "label": "cake"}])
+        ),
+        extra=[call("log_expense", amount="45", merchant="cake"), say("Logged.")],
+        turns=0,
+    )
+    replies = await rig.say(alice, "Bought the cake, 45")
+    assert replies[1].text == "Added to Sam's party: Cake 45."
+    (cake,) = [i.data for i in await items_of(uow, alice, mine.id) if i.data.kind == "cost"][1:]
+    assert isinstance(cake, CostData)
+    assert (cake.linked, cake.transaction_id is not None, cake.amount) == (True, True, None)
+
+
+async def test_a_cost_nobody_logged_stays_planned_and_another_amount_is_not_linked(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice, "Sam's party")
+    rig = Rig(
+        uow,
+        suggester=scripted(
+            verdict("file", picks=[{"do": "cost", "space": "s1", "figure": "45", "label": "cake"}])
+        ),
+        extra=[call("log_expense", amount="12", merchant="coffee"), say("Logged.")],
+        turns=0,
+    )
+    await rig.say(alice, "Bought the cake, 45")
+    (cake,) = [i.data for i in await items_of(uow, alice, mine.id) if i.data.kind == "cost"][1:]
+    assert isinstance(cake, CostData)
+    assert (cake.linked, str(cake.amount)) == (False, "45")
+
+
 async def test_a_figure_not_in_the_users_words_is_never_filed(
     uow: UowFactory, alice: UserId
 ) -> None:
@@ -358,6 +399,24 @@ async def test_yes_adds_it_once_with_undo_and_undo_takes_it_back(
     assert await costs_of(uow, alice, mine.id) == ["Hall"]
 
 
+async def test_yes_to_a_question_about_a_paid_cost_also_files_it_as_spent(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice, "Sam's party")
+    rig = Rig(
+        uow,
+        suggester=scripted(ask_one()),
+        extra=[call("log_expense", amount="30", merchant="flowers"), say("Logged.")],
+        turns=0,
+    )
+    question = (await rig.say(alice, "Bought flowers for 30"))[1]
+    done = await rig.tap(alice, tapped(question, "Yes"))
+    assert done.text == "Added to Sam's party: Flowers 30."
+    (flowers,) = [i.data for i in await items_of(uow, alice, mine.id) if i.data.kind == "cost"][1:]
+    assert isinstance(flowers, CostData) and flowers.linked and flowers.amount is None
+
+
 async def test_no_to_the_question_adds_nothing_and_dont_suggest_stops_that_space(
     uow: UowFactory, alice: UserId
 ) -> None:
@@ -433,6 +492,19 @@ def bread_draft() -> Any:
     )
 
 
+def full_bread_draft() -> Any:
+    """A draft with enough in it that nothing needs asking: three things to do."""
+    return composed(
+        title="Learn to bake bread",
+        items=[
+            {"id": "t1", "kind": "task", "title": "Buy flour"},
+            {"id": "t2", "kind": "task", "title": "Buy yeast"},
+            {"id": "t3", "kind": "task", "title": "Bake bread"},
+        ],
+        blocks=[{"block": "list", "version": 1, "items": ["t1", "t2", "t3"], "heading": "To do"}],
+    )
+
+
 def offer_bread() -> Any:
     return verdict("offer", goal="learn to bake bread")
 
@@ -441,7 +513,7 @@ async def test_a_lasting_goal_is_offered_and_nothing_is_made_until_create(
     uow: UowFactory, alice: UserId
 ) -> None:
     await on(uow, alice)
-    rig = Rig(uow, suggester=scripted(offer_bread()), composer=scripted(bread_draft()))
+    rig = Rig(uow, suggester=scripted(offer_bread()), composer=scripted(full_bread_draft()))
     replies = await rig.say(alice, BREAD)
     assert replies[1].text == "Want a space for this?"
     assert labels(replies[1]) == ["Yes", "Not now", "Don't suggest this"]
@@ -454,6 +526,78 @@ async def test_a_lasting_goal_is_offered_and_nothing_is_made_until_create(
     assert len(await spaces_of(uow, alice)) == 1
     again = await rig.tap(alice, tapped(replies[1], "Yes"))  # the offer was used
     assert "expired" in again.text
+
+
+async def test_accepting_an_offer_that_holds_little_asks_the_same_starter_questions(
+    uow: UowFactory, alice: UserId
+) -> None:
+    """Yes on an offer whose draft would open nearly empty goes the way "make me a space" does:
+    Prime asks a few short questions first, and the user's own first words stay in the request."""
+    await on(uow, alice)
+    answer = f"{BREAD}\nSaturdays, a loaf a week"
+    rig = Rig(
+        uow,
+        suggester=scripted(offer_bread()),
+        composer=scripted(bread_draft(), bread_draft(), bread_draft()),
+        extra=[
+            say("Nice one."),
+            LOAD,
+            call("make_space", request=BREAD),
+            say("When do you want to start, and how often?"),
+            call("make_space", request=answer, asked=True),
+            say("Here is the preview."),
+        ],
+        turns=0,
+    )
+    offer = (await rig.say(alice, BREAD))[1]
+    asking = await rig.tap(alice, tapped(offer, "Yes"))
+    assert asking.text == "When do you want to start, and how often?"
+    assert labels(asking) == []  # nothing to create yet
+    told = " ".join(str(m.content) for m in rig.chat.seen[-1])
+    assert "Ask the user first" in told and "or say skip" in told  # what make_space itself says
+    assert BREAD in " ".join(str(m.content) for m in rig.chat.seen[1][-1:])  # their words, as typed
+    assert await spaces_of(uow, alice) == []
+    preview = (await rig.say(alice, "Saturdays, a loaf a week"))[0]
+    assert labels(preview) == ["Create", "Not now"]
+    assert "already been asked" in str(rig.composer.seen[-1][-1].content)
+    assert await spaces_of(uow, alice) == []  # still nothing until Create
+
+
+async def test_the_questions_after_an_accepted_offer_can_be_skipped(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    rig = Rig(
+        uow,
+        suggester=scripted(offer_bread()),
+        composer=scripted(bread_draft(), bread_draft(), bread_draft()),
+        extra=[
+            say("Nice one."),
+            LOAD,
+            call("make_space", request=BREAD),
+            say("When do you want to start, and how often? Or say skip."),
+            call("make_space", request=BREAD, asked=True),
+            say("Here is the preview."),
+        ],
+        turns=0,
+    )
+    offer = (await rig.say(alice, BREAD))[1]
+    await rig.tap(alice, tapped(offer, "Yes"))
+    preview = (await rig.say(alice, "skip"))[0]
+    assert labels(preview) == ["Create", "Not now"]  # made as it is: nothing more is asked
+    assert "Preview only" in " ".join(str(m.content) for m in rig.chat.seen[-1])
+    assert await spaces_of(uow, alice) == []
+
+
+async def test_an_offer_with_enough_in_it_gets_its_preview_without_questions(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    rig = Rig(uow, suggester=scripted(offer_bread()), composer=scripted(full_bread_draft()))
+    offer = (await rig.say(alice, BREAD))[1]
+    preview = await rig.tap(alice, tapped(offer, "Yes"))
+    assert labels(preview) == ["Create", "Not now"] and "Tasks" not in preview.text
+    assert len(rig.chat.seen) == 1  # the turn's own call only: the agent was not asked again
 
 
 async def test_not_now_quiets_that_offer_for_fourteen_days(uow: UowFactory, alice: UserId) -> None:

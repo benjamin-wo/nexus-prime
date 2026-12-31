@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { SpaceItemJson } from "../../api/spaces";
 import type { RenderedBlock } from "../../spaces/types";
 import { canDraw } from "./blocks";
-import { fallbackBlock, formatKm, formatTime, goalLine, kindsToOffer, parseCount, parseKm, parseNumber, parseTime, plainNumber, readResult, resultField, valueText, type Measure } from "./items";
+import { fallbackBlock, formatKm, formatTime, goalLine, kindsToOffer, parseCount, parseKm, parseNumber, parseTime, plainNumber, readResult, resultField, unseenNote, valueText, type Measure } from "./items";
 
 const run: Measure = { kind: "measure", label: "10 km time", unit: "distance_time", better: "lower", target: "3300.0000", distance_m: 10000, currency: null, adds_up: null, unit_label: null };
 const item = (id: string, data: SpaceItemJson["data"]): SpaceItemJson => ({ id, kind: data.kind, data });
@@ -96,6 +96,15 @@ describe("kinds to offer", () => {
     expect(offer.used).toEqual(["person", "note"]);
     expect(offer.rest).toEqual(["task", "cost", "measure"]);
     expect(kindsToOffer([item("m", run)]).used).toEqual(["result", "measure"]);
+  });
+});
+
+describe("an item no block shows", () => {
+  const block = (itemIds: string[]) => ({ block: "list", version: 1, heading: "Everything", itemIds, fellBackFrom: null, data: { rows: [], visible: 8 } }) as unknown as RenderedBlock;
+  it("is said plainly, and an item some block shows says nothing", () => {
+    expect(unseenNote(["tom"], [block(["m"])])).toMatch(/nothing on this page shows it/);
+    expect(unseenNote(["tom"], [block(["m"]), block(["tom"])])).toBe("");
+    expect(unseenNote([], [block([])])).toBe("");
   });
 });
 

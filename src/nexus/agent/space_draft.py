@@ -12,14 +12,16 @@ that says which item and which rule, in sentences, without repeating what the us
 the title, goal date, budget, the measures' titles and the blocks' headings.
 """
 
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_EVEN, Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
-from nexus.agent.space_composer import DraftItem, Shape, SpaceDraft
+from nexus.agent.space_composer import MAX_ITEMS, DraftItem, Shape, SpaceDraft
+from nexus.agent.space_cut import Cut
 from nexus.domain.blocks import ItemKind, Layout, LayoutError, validate_layout
 from nexus.domain.errors import Conflict, InvalidInput
 from nexus.domain.ledger import UserId
@@ -36,6 +38,7 @@ from nexus.domain.spaces import (
     new_item,
     new_space,
     parse_item,
+    stated_currency,
 )
 
 _FOUR = Decimal("0.0001")
@@ -93,7 +96,11 @@ def _measure(item: DraftItem, currency: str) -> dict[str, Any]:
         case Shape.COUNT_UP:
             data |= {"unit": "count", "adds_up": adds_up_of(item)}
         case Shape.AMOUNT:
-            data |= {"unit": "amount", "currency": currency, "adds_up": adds_up_of(item)}
+            data |= {
+                "unit": "amount",
+                "currency": stated_currency(item.currency) or currency,
+                "adds_up": adds_up_of(item),
+            }
         case Shape.OTHER:
             data |= {"unit": "number", "unit_label": _unit_label(item.unit)}
     return {k: v for k, v in data.items() if v is not None}
@@ -127,11 +134,21 @@ def _data(item: DraftItem, ids: Mapping[str, ItemId], currency: str, today: date
                 "kind": "cost",
                 "label": item.title,
                 "amount": _figure(item.amount),
-                "currency": currency,
+                "currency": stated_currency(item.currency) or currency,
             }
         case ItemKind.NOTE:
             raw = {"kind": "note", "text": item.title}
     return parse_item(raw)
+
+
+def _own_currency(draft: SpaceDraft, home: str) -> str:
+    """The currency the space's money is in: the budget's (the user's, unless one was written),
+    else the first cost's that was written, else the user's. A cost written in another currency
+    is left for the domain to refuse."""
+    if draft.budget is not None:
+        return stated_currency(draft.budget_currency) or home
+    costs = (i for i in draft.items if i.kind is ItemKind.COST)
+    return next((c for i in costs if (c := stated_currency(i.currency))), home)
 
 
 def _refused(where: str, exc: Exception) -> DraftRefused:
@@ -166,11 +183,18 @@ def draft_to_space(
     """The ``Space`` and ``Item`` s a draft stands for, ready to be stored by a later step.
 
     ``currency`` is the user's (ISO code); it goes on the budget, planned costs and amount
-    measures. ``today`` dates a result the user gave no date for. Raises ``DraftRefused`` for
-    anything the domain refuses: a person's name too long, a count that is not a whole number, a
-    time past 100 hours, a layout that does not fit the items, and so on.
+    measures the request gave no other currency for. One it did give (a budget of €5,000, a cost
+    of 300 USD) is kept as written, never relabelled and never converted: the space keeps its
+    costs in one currency, so a cost in another than the budget's is refused. ``today`` dates a
+    result the user gave no date for. Raises ``DraftRefused`` for anything the domain refuses: a
+    person's name too long, a count that is not a whole number, a time past 100 hours, a layout
+    that does not fit the items, and so on.
     """
     code = currency.strip().upper()
+    try:
+        code = _own_currency(draft, code)
+    except InvalidInput as exc:
+        raise _refused("The space", exc) from None
     ids: dict[str, ItemId] = {i.id: ItemId(new_id()) for i in draft.items}
     if len(ids) != len(draft.items):
         raise DraftRefused("The draft uses an item id twice.")
@@ -233,15 +257,42 @@ def is_bare(draft: SpaceDraft) -> bool:
     return facts < ENOUGH_FACTS
 
 
-def name_contents(draft: SpaceDraft) -> str:
-    """What the space would start with, a line for each kind of item, so the user can see that
-    what they said is in it; "" when there is nothing to name. Titles are the draft's own."""
+_KINDS = {
+    ItemKind.PERSON: "people",
+    ItemKind.TASK: "to do items",
+    ItemKind.COST: "costs",
+    ItemKind.NOTE: "notes",
+    ItemKind.MEASURE: "measures",
+    ItemKind.RESULT: "results",
+}
+_NAMEABLE = re.compile(r"^[^<>\n\r]{1,40}$")  # a title cut before it was checked, safe to show
+
+
+def _left_out(cut: Sequence[Cut]) -> str:
+    """What did not fit, by name when it is a few and clean, else by kind and count."""
+    named = len(cut) <= MAX_NAMED and all(
+        _NAMEABLE.match(title) and "://" not in title for _, title in cut
+    )
+    parts = []
+    for kind, label in _KINDS.items():
+        titles = [t for k, t in cut if k is kind]
+        if titles:
+            parts.append(f"{label} " + ", ".join(titles) if named else f"{label} ({len(titles)})")
+    return f"Not included (a new space starts with at most {MAX_ITEMS} items): " + "; ".join(parts)
+
+
+def name_contents(draft: SpaceDraft, cut: Sequence[Cut] = ()) -> str:
+    """What the space would start with, a line for each kind of item and how many there are, so
+    the user can see that what they said is in it, then what ``cut`` left out; "" when there is
+    nothing to name. Titles are the draft's own."""
     lines = []
     for kind, heading in _NAMED:
         titles = [i.title for i in draft.items if i.kind is kind]
         if titles:
-            more = " and more" if len(titles) > MAX_NAMED else ""
-            lines.append(f"{heading}: " + ", ".join(titles[:MAX_NAMED]) + more)
+            more = f" and {len(titles) - MAX_NAMED} more" if len(titles) > MAX_NAMED else ""
+            lines.append(f"{heading} ({len(titles)}): " + ", ".join(titles[:MAX_NAMED]) + more)
+    if cut:
+        lines.append(_left_out(cut))
     return "\n".join(lines)
 
 
@@ -250,13 +301,16 @@ def summarize_draft(draft: SpaceDraft, *, today: date, currency: str | None = No
     tracks 5k time, push-ups · shows: Race to the target, Push-ups to go``.
 
     Only what the draft holds: no total, no count, no figure worked out. A goal date in another
-    year says the year; the measures are named, not their targets.
+    year says the year; the measures are named, not their targets. A budget the request wrote in
+    its own currency shows that one; ``currency`` is the user's, for one it did not.
     """
     parts = [draft.title]
     if draft.goal_date is not None:
         parts.append(_day(draft.goal_date, today))
     if draft.budget is not None:
-        parts.append("budget " + _amount(draft.budget, currency))
+        parts.append(
+            "budget " + _amount(draft.budget, stated_currency(draft.budget_currency) or currency)
+        )
     tracked = [i.title for i in draft.items if i.kind is ItemKind.MEASURE]
     if tracked:
         more = " and more" if len(tracked) > MAX_TRACKED_SHOWN else ""

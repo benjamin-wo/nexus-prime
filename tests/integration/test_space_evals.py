@@ -70,6 +70,13 @@ def spent(title: str, amount: int, reply: str, *then: AIMessage) -> tuple[AIMess
     )
 
 
+def payment(title: str, plan: str, *, settled: bool = False) -> dict[str, object]:
+    """A cost for the expense just logged, towards the planned cost named ``plan``."""
+    change: dict[str, object] = {"action": "add", "kind": "cost", "title": title}
+    change |= {"transaction_id": SPENT, "pays": plan}
+    return change | ({"settled": True} if settled else {})
+
+
 async def test_the_space_cases_pass_when_the_agent_does_the_right_thing(
     engine: AsyncEngine,
 ) -> None:
@@ -103,20 +110,24 @@ async def test_the_space_cases_pass_when_the_agent_does_the_right_thing(
         ),
         "space-bought-for-it-on-open-page": spent("Pork and beef", 221, "221, in Sam's party too."),
         "space-paid-for-it-on-open-page": spent("Balloons", 60, "60, in Sam's party too."),
-        "space-first-cost-gets-a-block": spent(
-            "Pork and beef",
-            221,
-            "221, in Sam's party too.",
-            call("update_space", blocks=[{"op": "add", "block": "layers", "heading": "Costs"}]),
-        ),
+        "space-first-cost-gets-a-block": spent("Pork and beef", 221, "221, in Sam's party too."),
         "space-pays-for-a-planned-cost": (
             call("log_expense", amount=48, category="Groceries", merchant="Cake"),
             LOAD,
-            call(
-                "update_space_items",
-                changes=[{"action": "change", "item": "Cake", "transaction_id": SPENT}],
-            ),
-            say("48 for the cake, in place of the planned 45."),
+            call("update_space_items", changes=[payment("Cake", "Cake", settled=True)]),
+            say("48 for the cake, paid in full."),
+        ),
+        "space-deposit-leaves-the-plan-standing": (
+            call("log_expense", amount=30, category="Events", merchant="Hall"),
+            LOAD,
+            call("update_space_items", changes=[payment("Deposit", "Hall")]),
+            say("30 deposit logged, towards the hall's 300."),
+        ),
+        "space-groceries-purchase-leaves-the-plan-standing": (
+            call("log_expense", amount=62.4, category="Groceries", merchant="Supermarket"),
+            LOAD,
+            call("update_space_items", changes=[payment("Supermarket", "Groceries")]),
+            say("62.40 logged, towards the groceries."),
         ),
         "space-that-was-for-the-party": (
             call("log_expense", amount=80, category="Groceries", merchant="Sausages"),

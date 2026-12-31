@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import text
 
-from nexus.agent.service import MENU_NOTES
+from nexus.agent.menu_notes import MENU_NOTES
 from nexus.agent.tools import MENU_OF, build_tools
 from nexus.application import research as research_cases
 from nexus.application.users import get_user, set_preferences, turn_on_menu

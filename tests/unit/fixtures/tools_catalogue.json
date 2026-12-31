@@ -2602,12 +2602,12 @@
     },
     {
       "name": "undo_last_change",
-      "description": "Undo the user's most recent change.",
+      "description": "Undo the user's most recent change, whatever it was (an entry, a trip item, a change to one of their pages). Say what it says was undone. If it says that cannot be undone, say why and stop: do not undo anything else.",
       "schema": {
         "type": "function",
         "function": {
           "name": "undo_last_change",
-          "description": "Undo the user's most recent change.",
+          "description": "Undo the user's most recent change, whatever it was (an entry, a trip item, a change to one of their pages). Say what it says was undone. If it says that cannot be undone, say why and stop: do not undo anything else.",
           "parameters": {
             "properties": {},
             "type": "object"
@@ -3991,12 +3991,12 @@
     },
     {
       "name": "add_bill",
-      "description": "Remember a bill or another scheduled payment (a regular investment or a transfer to savings, family or another account) and remind the user before it's due. With to_wallet it is a scheduled transfer to one of the user's wallets. Nothing is paid or moved.",
+      "description": "Remember a bill or another scheduled payment (a regular investment or a transfer to savings, family or another account) and remind the user before it's due, by the day only: never at a time of day, so it can't remind at 10am. The result says on which days. With to_wallet it is a scheduled transfer to one of the user's wallets. Nothing is paid or moved.",
       "schema": {
         "type": "function",
         "function": {
           "name": "add_bill",
-          "description": "Remember a bill or another scheduled payment (a regular investment or a transfer to savings, family or another account) and remind the user before it's due. With to_wallet it is a scheduled transfer to one of the user's wallets. Nothing is paid or moved.",
+          "description": "Remember a bill or another scheduled payment (a regular investment or a transfer to savings, family or another account) and remind the user before it's due, by the day only: never at a time of day, so it can't remind at 10am. The result says on which days. With to_wallet it is a scheduled transfer to one of the user's wallets. Nothing is paid or moved.",
           "parameters": {
             "properties": {
               "name": {
@@ -6991,6 +6991,18 @@
                       "default": null,
                       "description": "cost: the planned amount, as text ('1200')"
                     },
+                    "currency": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "cost, amount measure: the currency code the user stated ('USD' for '300 USD', 'EUR' for €); leave out when they gave none or a bare $. Never convert"
+                    },
                     "transaction_id": {
                       "anyOf": [
                         {
@@ -7002,6 +7014,30 @@
                       ],
                       "default": null,
                       "description": "cost: link to a ledger transaction (the id log_expense or find_transactions gave) instead of an amount, for money spent on what the space is about"
+                    },
+                    "pays": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "cost with transaction_id: the planned cost (its id, or exact title) this payment is towards. The plan keeps its amount; the payment is its own cost"
+                    },
+                    "settled": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "cost: true when the planned cost is paid in full. On an add with pays: this payment settles its plan. On a change of the planned cost: mark it paid in full (true) or open again (false)"
                     },
                     "due": {
                       "anyOf": [
@@ -7066,7 +7102,7 @@
                         }
                       ],
                       "default": null,
-                      "description": "add measure: a time over a distance, a whole-number count, money, or a number"
+                      "description": "add measure: a time over a distance, a whole-number count (never hours or a score), money, or a number. change measure: only count to number, so it can hold fractions"
                     },
                     "distance_km": {
                       "anyOf": [
@@ -7102,7 +7138,7 @@
                         }
                       ],
                       "default": null,
-                      "description": "add measure, number: 'kg'; 'seconds' for a time"
+                      "description": "add measure, or a count made a number: 'kg', 'hours'; 'seconds' for a time"
                     }
                   },
                   "required": [

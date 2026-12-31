@@ -354,6 +354,7 @@ class SpaceItem:
     units: int | None = None  # how many a counting measure counts to
     dated: bool = False  # a task that has a date
     measure: str | None = None  # a result's measure: the id of the measure it belongs to
+    pays: str | None = None  # a payment's plan: the id of the planned cost it pays towards
 
 
 def _has(items: Sequence[SpaceItem], kind: ItemKind, **facts: bool) -> bool:
@@ -575,7 +576,8 @@ def resolve_items(entry: LayoutBlock, items: Sequence[SpaceItem]) -> list[SpaceI
     """The items ``entry`` shows right now, from the space's current ``items``.
 
     A collection block with no ids shows every item of its kinds, in the space's order; with ids
-    it shows those that still exist, in the order named. A measure block shows its measure and
+    it shows those that still exist, in the order named; layers also shows the payments of the
+    plans it names, whether or not the layout names them. A measure block shows its measure and
     that measure's results, oldest first as the space lists them, or nothing when the measure is
     gone. Never raises: a missing id is simply not there.
     """
@@ -588,7 +590,11 @@ def resolve_items(entry: LayoutBlock, items: Sequence[SpaceItem]) -> list[SpaceI
         results = [i for i in items if i.kind is ItemKind.RESULT and i.measure == measure.id]
         return [measure, *results]
     if entry.items:
-        return [by_id[i] for i in entry.items if i in by_id]
+        named = [by_id[i] for i in entry.items if i in by_id]
+        if block.name is not BlockName.LAYERS:
+            return named
+        paying = {i.id for i in named}
+        return [*named, *(i for i in items if i.pays in paying and i.id not in entry.items)]
     kinds = _effective_kinds(entry, block)
     return [i for i in items if i.kind in kinds]
 

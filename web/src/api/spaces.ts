@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import type { ItemKind, Look, PersonStatus, RenderedBlock } from "../spaces/types";
+import type { ItemKind, Look, PersonStatus, PlanPay, RenderedBlock } from "../spaces/types";
 import { api, ApiError } from "./core";
 
 /**
@@ -48,7 +48,18 @@ export type ItemJson =
   | { kind: "result"; measure_id: string; value: string; on: string }
   | { kind: "task"; title: string; due: string | null; done: boolean }
   | { kind: "person"; name: string; status: PersonStatus; note: string | null }
-  | { kind: "cost"; label: string; amount: string | null; currency: string | null; linked: boolean; transaction_id: string | null }
+  | {
+      kind: "cost";
+      label: string;
+      amount: string | null;
+      currency: string | null;
+      linked: boolean;
+      transaction_id: string | null;
+      /** A payment: the id of the planned cost it pays towards (a payment is a linked cost). */
+      pays: string | null;
+      /** A planned cost paid in full, whatever was planned. */
+      settled: boolean;
+    }
   | { kind: "note"; text: string };
 
 export type SpaceItemJson = { id: string; kind: ItemKind; data: ItemJson };
@@ -60,6 +71,8 @@ export type SpaceDetail = SpaceSummary & {
   budget: SpaceMoney | null;
   tracks_body: boolean;
   blocks: RenderedBlock[];
+  /** Each planned cost that has payments, by its item id: what is paid and to pay, and the payments. */
+  plans: Record<string, PlanPay>;
   items: SpaceItemJson[];
 };
 

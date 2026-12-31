@@ -1,19 +1,24 @@
-"""Undo: reverses whichever of the user's last two kinds of change is newest, a ledger
-write or a change to a trip's itinerary made from chat.
+"""Undo: reverses whichever of the user's last three kinds of change is newest, a ledger
+write, a change to a trip's itinerary made from chat, or a change to a space.
 
-Repeated Undo walks further back, mixing both by time. An itinerary change is undone
-with the rest of its batch (everything one chat message changed). An undo is not itself
-undoable.
+Repeated Undo walks further back, mixing all three by time. An itinerary change is undone
+with the rest of its batch (everything one chat message changed); changes to a space made in
+one reply likewise, with the expense that reply logged into it (``undo_spaces``). When the
+newest change cannot be undone, nothing is, and it says why: an older one is never taken
+instead. An undo is not itself undoable.
 """
 
 from dataclasses import dataclass, replace
 from datetime import datetime
+from typing import cast
 
-from nexus.application import mistakes
+from nexus.application import mistakes, undo_spaces
 from nexus.application import transactions as tx_cases
 from nexus.application.clock import utcnow
 from nexus.application.ports import UnitOfWork
-from nexus.domain.errors import NothingToUndo
+from nexus.application.space_ports import SpaceUnitOfWork
+from nexus.application.undo_spaces import SpaceUndo as SpaceUndo
+from nexus.domain.errors import NexusError, NothingToUndo
 from nexus.domain.ledger import UserId
 from nexus.domain.trip_changes import ChangeKind, TripChange, from_snapshot, title_of
 
@@ -70,14 +75,31 @@ def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-async def undo_latest(uow: UnitOfWork, actor: UserId) -> tx_cases.UndoResult | TripUndo:
-    """Reverses this user's newest change that hasn't been undone, whichever kind. At
-    the same instant the itinerary change counts as the newer."""
+def said(exc: NexusError) -> str:
+    """An error as a sentence for the user, which keeps the capitals and full stops it has."""
+    text = str(exc).rstrip(".")
+    return text[:1].upper() + text[1:] + "."
+
+
+async def undo_latest(
+    uow: UnitOfWork, actor: UserId, *, now: datetime | None = None
+) -> tx_cases.UndoResult | TripUndo | SpaceUndo:
+    """Reverses this user's newest change that hasn't been undone, whichever kind. At the same
+    instant a change to a space counts as newer than an itinerary change, and that as newer
+    than a ledger write. ``now`` is the chat's own clock, which the 24 hours of a space's Undo
+    are counted from."""
+    now = now or utcnow()
     async with uow:
         revision = await uow.ledger.latest_open_revision(actor)
         change = await uow.trips.latest_open_change(actor)
-        result: tx_cases.UndoResult | TripUndo
-        if change is not None and (revision is None or change.created_at >= revision.created_at):
+        work = cast(SpaceUnitOfWork, uow)
+        group = await undo_spaces.newest_group(work, actor, now)
+        stamps = [c.created_at for c in (revision, change) if c is not None]
+        result: tx_cases.UndoResult | TripUndo | SpaceUndo
+        if group and (not stamps or group[0].created_at >= max(stamps)):
+            result = await undo_spaces.undo_group(work, actor, group, revision, now)
+            changed_at = group[0].created_at
+        elif change is not None and (revision is None or change.created_at >= revision.created_at):
             result = await _undo_batch(uow, actor, change)
             changed_at = change.created_at
         elif revision is not None:
@@ -90,12 +112,14 @@ async def undo_latest(uow: UnitOfWork, actor: UserId) -> tx_cases.UndoResult | T
     return result
 
 
-def _record(result: tx_cases.UndoResult | TripUndo, changed_at: datetime) -> None:
+def _record(result: tx_cases.UndoResult | TripUndo | SpaceUndo, changed_at: datetime) -> None:
     """An Undo is a sign the change was wrong: which tool's, and how long after."""
     if isinstance(result, TripUndo):
         done = {mistakes.TRIP_TOOLS[i.kind] for i in result.items if i.skipped is None}
         if done:
             mistakes.undo(sorted(done), changed_at)
+    elif isinstance(result, SpaceUndo):
+        mistakes.undo(list(result.tools), changed_at)
     else:
         tx = result.transaction
         mistakes.undo([mistakes.revision_tool(result.undone, tx.direction)], changed_at)

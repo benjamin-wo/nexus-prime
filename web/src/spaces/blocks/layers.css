@@ -61,6 +61,7 @@
 .ly-layer[data-c="3"] { --ly-mark: var(--look-mark-3); --ly-on: var(--look-on-mark-3); }
 
 .ly-fill {
+  position: relative;
   flex: 1 1 auto;
   box-sizing: border-box;
   display: grid;
@@ -129,6 +130,36 @@ button.ly-fill:focus-visible { outline: 3px solid var(--look-ink); outline-offse
 .ly-layer[data-kind="planned"] .ly-fill {
   background: color-mix(in srgb, var(--ly-mark) 8%, transparent);
 }
+/* Part paid: one layer in two parts, solid for what is paid and outlined for what is still to pay. */
+.ly-layer[data-kind="split"] .ly-fill {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden;
+}
+.ly-part {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: center;
+  column-gap: var(--space-3);
+  row-gap: 2px;
+  flex-basis: auto;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+}
+.ly-part[data-part="paid"] {
+  background: var(--ly-mark);
+  color: var(--ly-on);
+}
+.ly-part[data-part="open"] {
+  background: color-mix(in srgb, var(--ly-mark) 8%, transparent);
+  border-top: 2px dashed var(--ly-mark);
+}
+.ly-paid { font-weight: 700; }
+
 /* What is left: dashed and empty. What is over: dark, like a lid. */
 .ly-layer[data-kind="left"] .ly-fill {
   border: 2.5px dashed var(--look-ink);

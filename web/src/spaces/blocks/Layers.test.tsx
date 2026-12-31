@@ -137,3 +137,56 @@ describe("Layers costs that were not counted", () => {
     expect(screen.queryByText("$0")).not.toBeInTheDocument();
   });
 });
+
+describe("Layers a plan and its payments", () => {
+  it("draws a part-paid plan as one layer of two parts: the paid part solid, the rest still to pay", () => {
+    const { container } = render(<Layers look="track" heading="" data={byName("part paid")} onAction={vi.fn()} />);
+    const quote = screen.getByRole("button", { name: /Cabinet maker's quote/ });
+    expect(quote).toHaveTextContent("Paid");
+    expect(quote).toHaveTextContent("$800");
+    expect(quote).toHaveTextContent("To pay");
+    expect(quote).toHaveTextContent("$7,200");
+    expect(quote).toHaveTextContent("of $8,000");
+    // the server's words are there for a screen reader, whole
+    expect(quote).toHaveTextContent("$800 paid, $7,200 to pay");
+    const layer = quote.closest("li");
+    expect(layer).toHaveAttribute("data-kind", "split");
+    const parts = layer?.querySelectorAll<HTMLElement>(".ly-part") ?? [];
+    expect(parts).toHaveLength(2);
+    expect(Number(parts[0].style.flexGrow)).toBeCloseTo(0.1);
+    expect(Number(parts[1].style.flexGrow)).toBeCloseTo(0.9);
+    expect(container.querySelectorAll('[data-kind="split"]')).toHaveLength(2); // the quote and the groceries
+  });
+
+  it("says paid in full in the server's words, as one solid layer", () => {
+    render(<Layers look="track" heading="" data={byName("part paid")} onAction={vi.fn()} />);
+    const worktop = screen.getByRole("button", { name: /Worktop/ });
+    expect(worktop).toHaveTextContent("paid in full");
+    expect(worktop.closest("li")).toHaveAttribute("data-kind", "spent");
+  });
+
+  it("opens the plan, not a payment, when it is tapped", async () => {
+    const onAction = vi.fn();
+    render(<Layers look="track" heading="" data={byName("part paid")} onAction={onAction} />);
+    await userEvent.click(screen.getByRole("button", { name: /Cabinet maker's quote/ }));
+    expect(onAction).toHaveBeenCalledWith({ name: "open_item", itemId: "c1" });
+  });
+
+  it("puts what is paid and what is still to pay in the headline, only when something has payments", () => {
+    const first = render(<Layers look="track" heading="" data={byName("part paid")} />);
+    expect(screen.getByText("$1,662 paid · $7,638 to pay")).toBeInTheDocument();
+    expect(screen.getByText("$9,300 in costs · $12,000 budget")).toBeInTheDocument();
+    first.unmount();
+    for (const name of ["typical", "no budget", "empty"]) {
+      const { unmount } = render(<Layers look="track" heading="" data={byName(name)} />);
+      expect(screen.queryByText(/ paid · /)).not.toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("keeps a long name whole and still names what could not be counted", () => {
+    render(<Layers look="track" heading="" data={byName("part paid")} onAction={vi.fn()} />);
+    expect(screen.getByText(/Cabinet maker's quote for the units, the doors and the fitting/)).toBeInTheDocument();
+    expect(screen.getByText(/Deposit, removed from your ledger/)).toBeInTheDocument();
+  });
+});

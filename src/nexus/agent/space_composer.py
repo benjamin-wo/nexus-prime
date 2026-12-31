@@ -37,6 +37,8 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, WithJsonSchema
 
+from nexus.agent.space_cut import Cut, Longest
+from nexus.agent.space_fractions import has_fractions
 from nexus.agent.space_trace import RequestFacts
 from nexus.agent.structured import parse_reply, structured, unreadable
 from nexus.domain.blocks import (
@@ -124,8 +126,9 @@ class DraftItem(BaseModel):
     shape: Shape | None = Field(
         None,
         description=(
-            "measure only: time_over_distance, count_up (a whole number counted up to a target), "
-            "amount (money) or other (any other number, with its unit)"
+            "measure only: time_over_distance, count_up (a whole number of things counted up to a "
+            "target, never hours, minutes, a score or a weight), amount (money) or other (any "
+            "other number, with its unit: hours slept, a mock test score, a weight)"
         ),
     )
     adds_up: bool | None = Field(
@@ -153,6 +156,7 @@ class DraftItem(BaseModel):
     done: bool = Field(False, description="task only: already done")
     status: str | None = Field(None, description="person only: invited, yes, no or maybe")
     amount: Figure | None = Field(None, description="cost only: the amount the user stated")
+    currency: str | None = Field(None, description="cost: its code if written (€ is EUR); no $")
 
 
 class ModelBlock(BaseModel):
@@ -179,6 +183,7 @@ class ModelReply(BaseModel):
     look: str | None = Field(None, description="track or party")
     goal_date: date | None = Field(None, description="only a date the request gives")
     budget: Figure | None = Field(None, description="only an amount the request gives")
+    budget_currency: str | None = Field(None, description="budget: its code if written; no $")
     tracks_body: bool = False
     items: list[DraftItem] = Field(default_factory=list)
     blocks: list[ModelBlock] = Field(default_factory=list)
@@ -196,6 +201,7 @@ class SpaceDraft:
     tracks_body: bool
     items: tuple[DraftItem, ...]
     layout: Layout
+    budget_currency: str | None = None  # the code the request wrote; None: the user's own
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +224,7 @@ class Composition:
     invented: tuple[str, ...]  # what the model proposed that the request does not give
     removed: tuple[str, ...]  # what code took out of the final draft for that or another fault
     problems: tuple[str, ...]  # the last refusal, empty when the answer was accepted
+    cut: tuple[Cut, ...] = ()  # items the model gave that did not fit in MAX_ITEMS, left out
 
     @property
     def retries(self) -> int:
@@ -296,6 +303,8 @@ YYYY-MM-DD only when the request gives a date; the line "Dates in the request" g
 resolved dates, use exactly those.
 - Titles: sentence case, only names of people, places and brands capitalised, no figures the \
 user did not write. A person's title is their name as written.
+- Hours, minutes, a score or a weight can have a fraction (5.5 hours): that is other, never \
+count_up, which is only for whole things (books, push-ups, tickets).
 - A count or an amount measure always says whether its results add up. Ask what the next result \
 would be. More to add to the ones before (tickets sold): adds_up is true. The whole figure \
 measured afresh (a test score, the most sit-ups in one go, the amount in a jar right now): it \
@@ -441,12 +450,8 @@ def _vet_item(item: DraftItem, facts: RequestFacts, v: Vetted) -> DraftItem | No
                 v.problems.append(
                     f"{label} is a time over a distance but has no distance. Say other"
                 )
-            if (
-                item.shape is Shape.COUNT_UP
-                and item.target is not None
-                and item.target != item.target.to_integral()
-            ):
-                soft["shape"] = Shape.OTHER
+            if item.shape is Shape.COUNT_UP and has_fractions(item.title, item.unit, item.target):
+                soft["shape"] = Shape.OTHER  # hours, a score, a goal with a fraction: no count
         case ItemKind.RESULT:
             if item.value is None:
                 hard("has no value")
@@ -659,6 +664,13 @@ def left_out(draft: SpaceDraft, request: str, today: date) -> list[str]:
     return facts.left_out([*figures, *([draft.budget] if draft.budget else [])], texts)
 
 
+def _draft(reply: ModelReply, v: Vetted, look: Look, layout: Layout) -> SpaceDraft:
+    return SpaceDraft(
+        v.title, look, v.goal_date, v.budget, reply.tracks_body, tuple(v.items), layout,
+        reply.budget_currency,
+    )  # fmt: skip
+
+
 class SpaceComposer:
     """Asks the model for a draft and checks it. ``model`` is any chat model that takes tools,
     such as ``build_chat_models(settings).primary``."""
@@ -684,6 +696,7 @@ class SpaceComposer:
         first_try_ok = False
         problems: list[str] = []
         reply: ModelReply | None = None
+        longest = Longest(MAX_ITEMS)
         for attempt in range(MAX_RETRIES + 1):
             reply = None
             try:
@@ -692,6 +705,7 @@ class SpaceComposer:
                 problems = unreadable(exc)
                 log.warning("space composer: unreadable answer on try %d", attempt + 1)
             if reply is not None:
+                longest.see(reply.items)
                 done, problems, layout_ok, bad = self._review(reply, facts, text)
                 invented += bad
                 if attempt == 0:
@@ -699,7 +713,7 @@ class SpaceComposer:
                 if done is not None:
                     return Composition(
                         done, attempt + 1, first_layout_ok, first_try_ok, False,
-                        tuple(dict.fromkeys(invented)), (), (),
+                        tuple(dict.fromkeys(invented)), (), (), longest.left_out(done),
                     )  # fmt: skip
                 messages += [AIMessage(reply.model_dump_json()), HumanMessage(_feedback(problems))]
             else:
@@ -707,7 +721,7 @@ class SpaceComposer:
                     first_layout_ok = False
                 messages.append(HumanMessage(_feedback(problems)))
         return self._give_up(
-            reply, facts, text, problems, tuple(dict.fromkeys(invented)), first_layout_ok
+            reply, facts, text, problems, tuple(dict.fromkeys(invented)), first_layout_ok, longest
         )
 
     def _review(
@@ -735,9 +749,7 @@ class SpaceComposer:
         problems += layout_problems
         draft = None
         if not problems and layout is not None and look is not None:
-            draft = SpaceDraft(
-                v.title, look, v.goal_date, v.budget, reply.tracks_body, tuple(v.items), layout
-            )
+            draft = _draft(reply, v, look, layout)
         return draft, problems, not layout_problems, v.invented
 
     def _give_up(
@@ -748,6 +760,7 @@ class SpaceComposer:
         problems: list[str],
         invented: tuple[str, ...],
         first_layout_ok: bool | None,
+        longest: Longest,
     ) -> Composition:
         """After the last retry: the model's draft with what failed taken out, and a list and
         notes when its layout still fails. Nothing the checks refused is kept."""
@@ -757,15 +770,9 @@ class SpaceComposer:
                 _title_from(request), Look.TRACK, None, None, False, (), fallback_layout()
             )
             return Composition(
-                draft,
-                calls,
-                first_layout_ok,
-                False,
-                True,
-                invented,
-                ("the whole answer",),
+                draft, calls, first_layout_ok, False, True, invented, ("the whole answer",),
                 tuple(problems),
-            )
+            )  # fmt: skip
         if reply.outcome is not Outcome.SPACE:
             # It never produced a usable question or reason; a space is not made from that.
             return Composition(
@@ -777,14 +784,12 @@ class SpaceComposer:
         if layout is None:
             layout = fallback_layout()
             removed.append("the layout")
-        draft = SpaceDraft(
-            v.title, _look(reply.look) or Look.TRACK, v.goal_date, v.budget, reply.tracks_body,
-            tuple(v.items), layout,
-        )  # fmt: skip
+        draft = _draft(reply, v, _look(reply.look) or Look.TRACK, layout)
         fell = bool(layout_problems)
         return Composition(
-            draft, calls, first_layout_ok, False, fell, invented, tuple(removed), tuple(problems)
-        )
+            draft, calls, first_layout_ok, False, fell, invented, tuple(removed), tuple(problems),
+            longest.left_out(draft),
+        )  # fmt: skip
 
 
 def configured_composer(settings: Any) -> SpaceComposer:

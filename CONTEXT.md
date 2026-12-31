@@ -24,7 +24,7 @@ The shared language for code, tests and docs. The product and the code share one
 - **Source**: where a transaction came from: `text`, `photo`, `email`, `import` or `manual`.
 - **Transaction source record**: the `(user, source, external_id)` key for anything ingested from outside (an email message, a statement row). It outlives a deleted transaction, so it doubles as the **tombstone** that stops the same item being imported again.
 - **Revision**: a snapshot taken on create, edit, delete or restore. Undo and history are built from revisions.
-- **Trip change**: an itinerary entry added, removed or changed from chat, kept with the entry as it was. Undo reverses the newest revision or trip change, and a whole chat message's trip changes (its **batch**) together.
+- **Trip change**: an itinerary entry added, removed or changed from chat, kept with the entry as it was. Undo reverses the newest revision, trip change or space change, a whole chat message's trip changes (its **batch**) together, and the space changes of one reply (made within 30 seconds of each other) together with the expense that reply logged into the space. When the newest cannot be undone it says why and changes nothing.
 - **Picked time**: the time Nexus gives a plan the chat adds to a day without one: the first free gap that fits it, clear of the day's timed entries and with room to travel between places, rather than leaving it last in the day. A time the user gives always wins.
 - **Soft delete**: setting `deleted_at` instead of removing the row, so a delete can be restored.
 - **Split**: one participant's share of a transaction paid by the user. An unpaid split is an **IOU**.

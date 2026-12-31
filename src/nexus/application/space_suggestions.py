@@ -21,12 +21,13 @@ subject for 14 days.
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from typing import cast
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from nexus.application import spaces as space_cases
-from nexus.application.ports import UnitOfWork
+from nexus.application.ports import LedgerQuery, UnitOfWork
 from nexus.application.space_match import CLOSE, share, word_set
 from nexus.application.space_ports import SpaceUnitOfWork
 from nexus.application.space_suggestion_ports import (
@@ -38,7 +39,7 @@ from nexus.application.space_suggestion_ports import (
     SuggestionUnitOfWork,
 )
 from nexus.domain.errors import NotFound
-from nexus.domain.ledger import User, UserId
+from nexus.domain.ledger import Direction, User, UserId
 from nexus.domain.spaces import ItemData, ItemId, SpaceId, SpaceStatus
 
 type UowFactory = Callable[[], UnitOfWork]
@@ -47,6 +48,8 @@ DAILY_LIMIT = 2  # suggestions shown in the user's own day
 NOT_NOW_DAYS = 14  # a "Not now" quiets its subject this long
 MAX_CARDS = 6  # active spaces a suggestion looks at, the most recently changed
 MAX_SUBJECT = 40  # characters of a subject key
+PAID_WITHIN = timedelta(minutes=5)  # an expense this recent, said in the same breath, is the one
+PAID_LOOKED_AT = 10  # of the latest expenses
 SHOWN_KEPT = timedelta(days=2)  # a ``shown`` row is only needed for the day it was shown on
 
 
@@ -176,6 +179,22 @@ async def cards(
                 )
             )
     return found
+
+
+async def just_paid(
+    uow: UnitOfWork, user_id: UserId, amount: Decimal, *, now: datetime
+) -> UUID | None:
+    """The expense of exactly ``amount`` that the user's chat turn has just logged, if it did:
+    what a cost they said they paid is linked to, so it counts once and as spent. None when no
+    such expense was logged then; the cost is then only planned."""
+    async with uow:
+        page = await uow.ledger.list_transactions(
+            user_id, LedgerQuery(direction=Direction.OUT, limit=PAID_LOOKED_AT)
+        )
+    found = [
+        t for t in page.items if t.amount.amount == amount and now - t.created_at <= PAID_WITHIN
+    ]
+    return max(found, key=lambda t: t.created_at).id if found else None
 
 
 async def settings(uow: UowFactory, user: User, *, now: datetime) -> Switch:

@@ -7,9 +7,10 @@ items, a linked transaction) is in the repository. What lives here:
 
 - **No model call.** Opening a space reads rows and draws them in code.
 - **Every change returns an Undo that restores exactly that change.** The recipe is kept under a
-  single-use token for 24 hours (``space_changes``). Undo checks that the thing it would restore
-  is still as the change left it, and refuses with a plain sentence when it is not, so it never
-  overwrites a later change. A change to a title does not stop Undo of an earlier new task.
+  single-use token for 24 hours (``space_changes``). Several changes made in one go are undone
+  together, all or none, in one transaction (``undo_group``). Undo checks that the thing it would
+  restore is still as the change left it, and refuses with a plain sentence when it is not, so it
+  never overwrites a later change. A change to a title does not stop Undo of an earlier new task.
 - **The same ``op_id`` changes things once**, also when two requests arrive at the same moment:
   the id is held (an advisory lock) until the transaction ends, so the second request finds the
   first's record and answers with it.
@@ -24,7 +25,7 @@ The Undo recipes hold copies of what changed, so they stay out of ``repr``.
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -36,12 +37,15 @@ from nexus.application.space_match import CLOSE, share, word_set
 from nexus.application.space_ports import ChangeRecord, SpaceUnitOfWork
 from nexus.application.space_undo import (
     CANT_UNDO,
+    CANT_UNDO_START,
     EDITABLE,
     FIELD_WORD,
+    NOTHING_UNDONE,
     data_json,
     field_recipe,
     field_value,
     find,
+    restore_added_layout,
     restore_fields,
     snapshot,
     undo_added,
@@ -52,8 +56,9 @@ from nexus.domain.blocks import Layout, LayoutError, Look, validate_layout
 from nexus.domain.errors import Conflict, ConsentRequired, InvalidInput, NotFound
 from nexus.domain.ledger import User, UserId
 from nexus.domain.money import Money
-from nexus.domain.space_block_shapes import RenderedBlock
+from nexus.domain.space_block_shapes import PlanPay, RenderedBlock
 from nexus.domain.space_blocks import RenderContext, goal_text, render_space
+from nexus.domain.space_plans import plan_pays
 from nexus.domain.spaces import (
     CostData,
     Item,
@@ -67,6 +72,7 @@ from nexus.domain.spaces import (
     edit_item,
     edit_space,
     ids_removed_with,
+    layout_showing,
     new_item,
     parse_item,
     unarchive,
@@ -108,6 +114,7 @@ class SpaceView:
     blocks: list[RenderedBlock]
     today: date  # the user's own day
     goal_text: str | None
+    plans: Mapping[str, PlanPay] = field(default_factory=dict)  # each plan that has payments
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,13 +212,18 @@ async def _view(
         if isinstance(i.data, CostData) and i.data.transaction_id is not None
     }
     ledger = await work.spaces.linked_amounts(user.id, linked)
-    ctx = RenderContext(today=today, zone=zone, home_currency=user.home_currency, ledger=ledger)
+    times = await work.spaces.linked_times(user.id, linked)
+    paid_on = {k: v.astimezone(zone).date() for k, v in times.items()}
+    ctx = RenderContext(
+        today=today, zone=zone, home_currency=user.home_currency, ledger=ledger, paid_on=paid_on
+    )
     return SpaceView(
         space=space,
         items=tuple(items),
         blocks=render_space(space, items, ctx),
         today=today,
         goal_text=goal_text(space, today),
+        plans=plan_pays(items, ctx),
     )
 
 
@@ -545,14 +557,24 @@ async def add_item(
     now: datetime,
 ) -> Change:
     """Add an item (``raw`` has its ``kind`` and fields). A linked cost needs a live money-out
-    transaction of the user's."""
+    transaction of the user's. When no block of the page shows the new item, the block for its
+    kind is added in the same change, and the same Undo takes both away; when the page already
+    has 8 blocks the item is still saved and nothing shows it (the caller says so)."""
 
     async def core(work: SpaceUnitOfWork, user: User, space: Space, items: list[Item]) -> _Done:
         item = new_item(space, items, parse_item(raw), now)
         stored = await work.spaces.add_item(user.id, item)
-        recipe = {"kind": "added", "items": [{"id": str(stored.id), "data": data_json(stored)}]}
+        recipe: dict[str, Any] = {
+            "kind": "added",
+            "items": [{"id": str(stored.id), "data": data_json(stored)}],
+        }
+        after = _touch(space, now)
+        layout = layout_showing(space.layout, [*items, stored], stored)
+        if layout is not None and layout != space.layout:
+            after = replace(after, layout=layout)
+            recipe["layout"] = field_recipe(space, after, ["layout"])
         label = f"Undo adding the {stored.data.kind}"
-        return _Done(_touch(space, now), label, (stored.id,), recipe)
+        return _Done(after, label, (stored.id,), recipe)
 
     return await _change(uow, user_id, space_id, op_id, now, core)
 
@@ -620,55 +642,97 @@ async def remove_item(
 # --- undo -------------------------------------------------------------------------------------
 
 
+def _key(token: str) -> UUID:
+    try:
+        return UUID(token)
+    except ValueError:
+        raise NotFound("That Undo was not found.") from None
+
+
+async def _undo_one(
+    work: SpaceUnitOfWork, user_id: UserId, token: str, now: datetime
+) -> Space | None:
+    """Put back what the change behind ``token`` did and mark it used, inside the caller's
+    transaction (which commits, or rolls all of it back). The space as it is now, or None when
+    Undo removed the space itself (the change was creating it)."""
+    record = await work.space_changes.get(user_id, _key(token), lock=True)
+    if record is None:
+        raise NotFound("That Undo was not found.")
+    if record.used_at is not None:
+        raise Conflict("That Undo was already used.")
+    if now - record.created_at > UNDO_WINDOW:
+        raise Conflict("That Undo has expired. Undo works for 24 hours.")
+    if record.undo is None:
+        raise Conflict("There was nothing to undo.")
+    space = await _own_space(work, user_id, record.space_id, lock=True)
+    await _gate(work, user_id, space)
+    items = await work.spaces.items(user_id, space.id)
+    recipe = record.undo
+    after = space
+    match recipe["kind"]:
+        case "created":
+            if space.version != recipe["version"]:
+                raise Conflict(CANT_UNDO.format(what="the space"))
+            await work.spaces.delete(user_id, space.id)
+            return None
+        case "fields":
+            after = await restore_fields(work, user_id, space, items, recipe, now)
+        case "added":
+            await undo_added(work, user_id, space, items, recipe)
+            after = restore_added_layout(space, items, recipe, now)
+        case "edited":
+            await undo_edited(work, user_id, space, items, recipe, now)
+            after = _touch(space, now)
+        case "removed":
+            await undo_removed(work, user_id, space, items, recipe, now)
+            after = _touch(space, now)
+        case _:
+            raise Conflict("That Undo can't be used any more.")
+    await work.spaces.save(after, expected_version=space.version)
+    await work.space_changes.mark_used(user_id, record.id, now)
+    return after
+
+
 async def undo(uow: UnitOfWork, user_id: UserId, token: str, *, now: datetime) -> SpaceView | None:
     """Put back exactly what the change behind ``token`` did, once. Someone else's or an unknown
     token reads as not found; a used or expired one, or a change made since to the very thing
     Undo would restore, is ``Conflict`` with a plain sentence, and nothing is overwritten.
     Returns the space as it is now, or None when Undo removed the space itself (the change was
     creating it)."""
+    return await undo_group(uow, user_id, [token], now=now)
+
+
+async def undo_tokens(
+    work: SpaceUnitOfWork, user_id: UserId, tokens: Sequence[str], now: datetime
+) -> Space | None:
+    """The changes behind ``tokens`` put back, newest first, inside the caller's transaction
+    (which commits, or rolls all of it back): the last space put back, or None when the last
+    change undone was creating it. ``Conflict`` as for ``undo_group``."""
+    after: Space | None = None
     try:
-        key = UUID(token)
-    except ValueError:
-        raise NotFound("That Undo was not found.") from None
+        for token in tokens:
+            after = await _undo_one(work, user_id, token, now)
+    except Conflict as exc:
+        if len(tokens) > 1 and str(exc).startswith(CANT_UNDO_START):
+            raise Conflict(f"{exc} {NOTHING_UNDONE}") from None
+        raise
+    return after
+
+
+async def undo_group(
+    uow: UnitOfWork, user_id: UserId, tokens: Sequence[str], *, now: datetime
+) -> SpaceView | None:
+    """Undo several changes, in the order given (newest first), in one transaction: all of them
+    or none. When one cannot be undone, ``Conflict`` says why and ends "Nothing was undone."; no
+    token is used up, so the same Undo works once the cause is put right. The result is as for
+    ``undo``."""
     work = _work(uow)
     async with work:
         user = await _user(work, user_id)
-        record = await work.space_changes.get(user_id, key, lock=True)
-        if record is None:
-            raise NotFound("That Undo was not found.")
-        if record.used_at is not None:
-            raise Conflict("That Undo was already used.")
-        if now - record.created_at > UNDO_WINDOW:
-            raise Conflict("That Undo has expired. Undo works for 24 hours.")
-        if record.undo is None:
-            raise Conflict("There was nothing to undo.")
-        space = await _own_space(work, user_id, record.space_id, lock=True)
-        await _gate(work, user_id, space)
-        items = await work.spaces.items(user_id, space.id)
-        recipe = record.undo
-        after = space
-        match recipe["kind"]:
-            case "created":
-                if space.version != recipe["version"]:
-                    raise Conflict(CANT_UNDO.format(what="the space"))
-                await work.spaces.delete(user_id, space.id)
-                await work.commit()
-                return None
-            case "fields":
-                after = await restore_fields(work, user_id, space, items, recipe, now)
-            case "added":
-                await undo_added(work, user_id, space, items, recipe)
-                after = _touch(space, now)
-            case "edited":
-                await undo_edited(work, user_id, space, items, recipe, now)
-                after = _touch(space, now)
-            case "removed":
-                await undo_removed(work, user_id, space, items, recipe, now)
-                after = _touch(space, now)
-            case _:
-                raise Conflict("That Undo can't be used any more.")
-        await work.spaces.save(after, expected_version=space.version)
-        await work.space_changes.mark_used(user_id, record.id, now)
-        view = await _view(work, user, after, await work.spaces.items(user_id, space.id), now)
+        after = await undo_tokens(work, user_id, tokens, now)
+        if after is None:
+            await work.commit()
+            return None
+        view = await _view(work, user, after, await work.spaces.items(user_id, after.id), now)
         await work.commit()
         return view

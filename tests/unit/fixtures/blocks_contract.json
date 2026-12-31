@@ -233,7 +233,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -243,7 +244,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -253,7 +255,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -263,7 +266,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -273,7 +277,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -283,7 +288,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -293,7 +299,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "valid, a measure block and a collection with no ids",
@@ -327,7 +334,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -337,7 +345,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -347,7 +356,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -357,7 +367,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -367,7 +378,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -377,7 +389,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -387,7 +400,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "valid, every block once",
@@ -467,7 +481,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -477,7 +492,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -487,7 +503,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -497,7 +514,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -507,7 +525,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -517,7 +536,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -527,7 +547,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "valid, a heading with a bracket that is not a tag",
@@ -553,7 +574,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -563,7 +585,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -573,7 +596,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -583,7 +607,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -593,7 +618,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -603,7 +629,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -613,7 +640,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "unknown block",
@@ -643,7 +671,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -653,7 +682,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -663,7 +693,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -673,7 +704,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -683,7 +715,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -693,7 +726,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -703,7 +737,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "unknown version",
@@ -733,7 +768,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -743,7 +779,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -753,7 +790,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -763,7 +801,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -773,7 +812,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -783,7 +823,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -793,7 +834,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "someone else's item",
@@ -823,7 +865,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -833,7 +876,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -843,7 +887,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -853,7 +898,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -863,7 +909,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -873,7 +920,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -883,7 +931,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "a measure block with no measure",
@@ -911,7 +960,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -921,7 +971,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -931,7 +982,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -941,7 +993,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -951,7 +1004,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -961,7 +1015,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -971,7 +1026,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "a result listed in a measure block",
@@ -1003,7 +1059,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -1013,7 +1070,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -1023,7 +1081,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -1033,7 +1092,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -1043,7 +1103,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -1053,7 +1114,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -1063,7 +1125,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "heading too long",
@@ -1093,7 +1156,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -1103,7 +1167,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -1113,7 +1178,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -1123,7 +1189,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -1133,7 +1200,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -1143,7 +1211,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -1153,7 +1222,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "repeated block and data",
@@ -1191,7 +1261,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -1201,7 +1272,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -1211,7 +1283,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -1221,7 +1294,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -1231,7 +1305,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -1241,7 +1316,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -1251,7 +1327,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "kinds on a block that is not list",
@@ -1282,7 +1359,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -1292,7 +1370,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -1302,7 +1381,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -1312,7 +1392,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -1322,7 +1403,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -1332,7 +1414,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -1342,7 +1425,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "unknown field",
@@ -1373,7 +1457,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "m-count",
@@ -1383,7 +1468,8 @@
           "counts_up": true,
           "units": 20,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "r-1",
@@ -1393,7 +1479,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": "m-time"
+          "measure": "m-time",
+          "pays": null
         },
         {
           "id": "t-1",
@@ -1403,7 +1490,8 @@
           "counts_up": false,
           "units": null,
           "dated": true,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "p-1",
@@ -1413,7 +1501,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "c-1",
@@ -1423,7 +1512,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         },
         {
           "id": "n-1",
@@ -1433,7 +1523,8 @@
           "counts_up": false,
           "units": null,
           "dated": false,
-          "measure": null
+          "measure": null,
+          "pays": null
         }
       ],
       "name": "no blocks",

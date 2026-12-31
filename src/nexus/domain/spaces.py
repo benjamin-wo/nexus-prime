@@ -40,11 +40,18 @@ from pydantic import (
 )
 
 from nexus.domain.blocks import (
+    MAX_BLOCKS,
+    BlockName,
     ItemKind,
     Layout,
     LayoutBlock,
     Look,
     SpaceItem,
+    check_layout,
+    limit_problem,
+    live_blocks,
+    resolve_items,
+    spec,
     validate_layout,
 )
 from nexus.domain.errors import Conflict, InvalidInput
@@ -276,6 +283,9 @@ class CostData(_Data):
     A linked cost holds no amount: it is read from the ledger every time. When the transaction is
     deleted for good the link is cleared and ``linked`` stays true, so the page can say the cost
     was removed instead of breaking. A new link needs its ``transaction_id`` (``new_item``).
+
+    A linked cost can be a payment towards a planned one (``pays``: the plan's id); the plan keeps
+    its amount and ``settled`` says no more is to be paid (``domain/space_costs.py``).
     """
 
     kind: Literal["cost"] = "cost"
@@ -284,9 +294,15 @@ class CostData(_Data):
     currency: Currency | None = None  # planned
     linked: StrictBool = False
     transaction_id: UUID | None = None
+    pays: UUID | None = None  # a payment: the planned cost it pays towards
+    settled: StrictBool = False  # a planned cost: paid in full, whatever was planned
 
     @model_validator(mode="after")
     def _planned_or_linked(self) -> "CostData":
+        if self.pays is not None and not self.linked:
+            raise ValueError("pays goes with linked: true, a payment is a linked cost")
+        if self.settled and self.linked:
+            raise ValueError("settled is for a planned cost, not a linked one")
         if self.linked:
             if self.amount is not None or self.currency is not None:
                 raise ValueError("a cost linked to a transaction has no amount of its own")
@@ -452,6 +468,22 @@ def space_currency(space: Space, items: Sequence[Item]) -> str | None:
     return None
 
 
+_SIGNS = {"S$": "SGD", "US$": "USD", "€": "EUR", "£": "GBP"}  # only those that mean one thing
+
+
+def stated_currency(text: str | None) -> str | None:
+    """The currency someone stated ("EUR", "usd", "S$"), as its code; None when they gave none or
+    only a bare "$", which is the user's own. Nothing is converted, and a sign that could mean
+    two currencies is not guessed."""
+    code = (text or "").strip().upper()
+    code = _SIGNS.get(code, code)
+    if code in ("", "$"):
+        return None
+    if len(code) != 3 or not code.isalpha() or not code.isascii():
+        raise InvalidInput(f"{text!r} is not a currency code like EUR or USD.")
+    return code
+
+
 def edit_space(
     space: Space,
     items: Sequence[Item],
@@ -542,10 +574,66 @@ def block_items(items: Sequence[Item]) -> list[SpaceItem]:
             case PersonData():
                 out.append(SpaceItem(ident, ItemKind.PERSON))
             case CostData():
-                out.append(SpaceItem(ident, ItemKind.COST))
+                pays = str(d.pays) if d.pays else None
+                out.append(SpaceItem(ident, ItemKind.COST, pays=pays))
             case NoteData():
                 out.append(SpaceItem(ident, ItemKind.NOTE))
     return out
+
+
+def _block(name: BlockName, heading: str, fallback: str, **fields: Any) -> LayoutBlock:
+    """A block of the catalogue's current version; a heading that is not plain text (a title
+    the user wrote may hold a tag or a link) is swapped for ``fallback``."""
+    try:
+        return LayoutBlock(block=name, version=spec(name).version, heading=heading[:40], **fields)
+    except ValidationError:
+        return LayoutBlock(block=name, version=spec(name).version, heading=fallback, **fields)
+
+
+def _block_for(owner: Item, facts: Sequence[SpaceItem]) -> LayoutBlock:
+    """The block that shows an item of this kind, as the catalogue's own questions go: people
+    are "who's in?", costs "where is the money going?", a measure the first of race, fill and
+    trend whose limits it meets, tasks with a date "what's next?" and the rest a plain list."""
+    data = owner.data
+    this = str(owner.id)
+    match data:
+        case MeasureData():
+            fact = [f for f in facts if f.id == this]
+            name = next(
+                (n for n in (BlockName.RACE, BlockName.FILL) if not limit_problem(n, fact)), None
+            )
+            return _block(name or BlockName.TREND, data.label, "Measure", items=(this,))
+        case PersonData():
+            return _block(BlockName.TABLE, "People", "People")
+        case CostData():
+            return _block(BlockName.LAYERS, "Costs", "Costs")
+        case NoteData():
+            return _block(BlockName.NOTES, "Notes", "Notes")
+        case TaskData():
+            if data.due is not None:
+                return _block(BlockName.FLAGS, "Tasks", "Tasks")
+            return _block(BlockName.LIST, "Tasks", "Tasks", kinds=(ItemKind.TASK,))
+        case _:
+            raise ValueError("a result is shown with its measure")
+
+
+def layout_showing(layout: Layout, items: Sequence[Item], new: Item) -> Layout | None:
+    """``layout`` as it must be for the page to show ``new`` (``items`` holds it): the same when
+    a block already shows it, else with the default block for its kind added at the end (for a
+    result, the block of its measure). ``None`` when the page has no room for another block or
+    the block would not be a valid layout: the item is then saved but nothing shows it."""
+    facts = block_items(items)
+    if any(
+        str(new.id) in {i.id for i in resolve_items(e, facts)} for e in live_blocks(layout, facts)
+    ):
+        return layout
+    if len(layout.blocks) >= MAX_BLOCKS:
+        return None
+    owner = new
+    if isinstance(new.data, ResultData):
+        owner = _find(items, new.data.measure_id) or new
+    grown = Layout(blocks=(*layout.blocks, _block_for(owner, facts)))
+    return None if check_layout(grown, facts, allow_retired=True) else grown
 
 
 def _find(items: Sequence[Item], item_id: UUID) -> Item | None:
@@ -564,25 +652,50 @@ def _check_result(measure: MeasureData, result: ResultData) -> None:
         raise InvalidInput("An amount is 0 or more.")
 
 
+def _check_pays(items: Sequence[Item], data: CostData, old: Item | None, restoring: bool) -> None:
+    """A payment pays towards a planned cost of this space (not itself, not another payment), and
+    a planned cost that has payments stays one. A plan that is gone later leaves its payments as
+    ordinary costs, so an item put back by Undo is not asked again."""
+    held = old.data if old is not None and isinstance(old.data, CostData) else None
+    if data.pays is not None and not restoring and (held is None or held.pays != data.pays):
+        plan = _find([i for i in items if i is not old], data.pays)
+        if plan is None or not isinstance(plan.data, CostData) or plan.data.linked:
+            raise InvalidInput("A payment is towards a planned cost of this space; none matched.")
+    if old is not None and data.linked and held is not None and not held.linked:
+        if any(isinstance(i.data, CostData) and i.data.pays == old.id for i in items):
+            raise InvalidInput("This cost has payments, so it stays planned: add the new one too.")
+
+
 def _check_costs(
-    space: Space, items: Sequence[Item], data: CostData, replacing: ItemId | None
+    space: Space,
+    items: Sequence[Item],
+    data: CostData,
+    replacing: ItemId | None,
+    restoring: bool,
 ) -> None:
     others = [i for i in items if i.id != replacing]
     if data.currency is not None:
         currency = space_currency(space, others)
         if currency is not None and currency != data.currency:
             raise InvalidInput(
-                f"The costs in this space are in {currency}; this one is in {data.currency}."
+                f"The costs in this space are in {currency}; this one is in {data.currency}. "
+                f"Nothing is converted: ask for the amount in {currency}."
             )
     if data.transaction_id is not None and any(
         isinstance(i.data, CostData) and i.data.transaction_id == data.transaction_id
         for i in others
     ):
         raise Conflict("That transaction is already linked to a cost in this space.")
+    _check_pays(items, data, _find(items, replacing) if replacing else None, restoring)
 
 
 def _check_data(
-    space: Space, items: Sequence[Item], data: ItemData, replacing: ItemId | None = None
+    space: Space,
+    items: Sequence[Item],
+    data: ItemData,
+    replacing: ItemId | None = None,
+    *,
+    restoring: bool = False,
 ) -> None:
     others = [i for i in items if i.id != replacing]
     if isinstance(data, ResultData):
@@ -593,7 +706,7 @@ def _check_data(
             )
         _check_result(measure.data, data)
     elif isinstance(data, CostData):
-        _check_costs(space, items, data, replacing)
+        _check_costs(space, items, data, replacing, restoring)
 
 
 def new_item(
@@ -603,17 +716,37 @@ def new_item(
     now: datetime,
     *,
     id: ItemId | None = None,
+    restoring: bool = False,
 ) -> Item:
     """A new item at the end of the space's list, once the rules hold: at most 200 items, a
     result for a measure of this space and suited to it, costs in one currency, a transaction
-    linked at most once."""
+    linked at most once. ``restoring``: Undo puts back an item that was valid when it went, so
+    a payment whose plan has gone since is let through (it counts as an ordinary cost)."""
     if len(items) >= MAX_ITEMS:
         raise Conflict(f"A space holds {MAX_ITEMS} items. Remove some to add more.")
     if isinstance(data, CostData) and data.linked and data.transaction_id is None:
         raise InvalidInput("A linked cost needs the transaction to link.")
-    _check_data(space, items, data)
+    _check_data(space, items, data, restoring=restoring)
     position = max((i.position for i in items), default=-1) + 1
     return Item(ItemId(id or uuid4()), space.id, position, data, now, now)
+
+
+def _same_course(old: MeasureData, new: MeasureData) -> bool:
+    """Whether a measure with results may be edited into ``new``: the same unit, course, currency
+    and adds_up, or a count that stands alone and a plain number (hours, a score) in either
+    direction, which keep every result."""
+    if {old.unit, new.unit} == {UnitKind.COUNT, UnitKind.NUMBER}:
+        count = old if old.unit is UnitKind.COUNT else new
+        return count.adds_up is False and (old.distance_m, old.currency) == (
+            new.distance_m,
+            new.currency,
+        )
+    return (old.unit, old.distance_m, old.currency, old.adds_up) == (
+        new.unit,
+        new.distance_m,
+        new.currency,
+        new.adds_up,
+    )
 
 
 def edit_item(
@@ -628,20 +761,23 @@ def edit_item(
         raise InvalidInput("An item cannot change its kind; add a new one.")
     old = item.data
     if isinstance(old, MeasureData) and isinstance(data, MeasureData):
-        has_results = any(
-            isinstance(i.data, ResultData) and i.data.measure_id == item.id for i in items
-        )
-        same = (old.unit, old.distance_m, old.currency, old.adds_up) == (
-            data.unit,
-            data.distance_m,
-            data.currency,
-            data.adds_up,
-        )
-        if has_results and not same:
+        mine = [
+            i.data for i in items if isinstance(i.data, ResultData) and i.data.measure_id == item.id
+        ]
+        if old.unit is UnitKind.COUNT and data.unit is UnitKind.NUMBER and old.adds_up:
+            raise InvalidInput(
+                "A count whose results add up can't become a plain number: the running total "
+                "would be lost. Keep it whole, or add a new measure for the fractions."
+            )
+        if mine and not _same_course(old, data):
             raise InvalidInput(
                 "This measure has results recorded in its unit, so the unit, course, currency "
-                "and whether results add up stay. Add a new measure instead."
+                "and whether results add up stay. Add a new measure instead (a count that "
+                "stands alone may become a plain number)."
             )
+        if old.unit is not data.unit:
+            for result in mine:
+                _check_result(data, result)  # a plain number may go back to a count if all whole
     if isinstance(data, CostData) and data.linked and data.transaction_id is None:
         raise InvalidInput("A linked cost needs the transaction to link.")
     _check_data(space, items, data, replacing=item.id)

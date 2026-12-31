@@ -10,6 +10,7 @@ Either missing, a call is refused and changes nothing.
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 from functools import cache
 from uuid import UUID, uuid4
 
@@ -19,8 +20,10 @@ from nexus.agent.tools.core import ToolContext, ToolResult
 from nexus.agent.tools.space_text import label, q, short
 from nexus.application import spaces as space_cases
 from nexus.application.features import SPACES, feature_on
+from nexus.application.page_context import Page
 from nexus.domain.errors import InvalidInput, NexusError, NotFound
 from nexus.domain.ledger import UserId
+from nexus.domain.money import Money
 from nexus.domain.spaces import CostData, Item, Space, SpaceId, SpaceStatus
 
 SHELF_KEEP = timedelta(hours=1)  # how long a preview can still be created
@@ -47,6 +50,23 @@ async def allowed(ctx: ToolContext) -> bool:
 @cache
 def _skill_line() -> str:
     return SkillLibrary.load(on=(SPACES,)).line(SPACES)
+
+
+@cache
+def _skill_body() -> str:
+    return SkillLibrary.load(on=(SPACES,)).body(SPACES)
+
+
+def page_guidance(
+    page: Page | None, built: Collection[str] | None, loaded: Collection[str] | None
+) -> str:
+    """The spaces skill's instructions, for a turn on a space's page when the skill is not loaded
+    (they are not in the conversation then, and the page offers its tools all the same). ``built``
+    names the skills that exist here, ``loaded`` those the chat has loaded. "" anywhere else, so
+    no other turn's prompt changes."""
+    if SPACES not in (built or ()) or SPACES in (loaded or ()) or page is None or not page.space_id:
+        return ""
+    return f"\n\nThe user is working in a space. The spaces skill's instructions:\n{_skill_body()}"
 
 
 async def skill_line(ctx: ToolContext, loaded: Collection[str] | None) -> str:
@@ -78,7 +98,7 @@ async def spent_on_open_page(ctx: ToolContext, transaction_id: UUID) -> str:
     if view.space.status is not SpaceStatus.ACTIVE:
         return ""
     planned = "; ".join(
-        f"{short(i)} {q(label(i), 40)}"
+        _plan_line(i, i.data, view)
         for i in view.items
         if isinstance(i.data, CostData) and not i.data.linked
     )
@@ -95,13 +115,31 @@ async def spent_on_open_page(ctx: ToolContext, transaction_id: UUID) -> str:
     )
     if planned:
         text += (
-            f" Costs already planned there: {planned}. If this pays for one of them, use action "
-            f"change with item its id and {link} instead, so it is not counted twice."
+            f" Costs already planned there: {planned}. If this is money towards one of them (a "
+            "deposit, an instalment, part of a quote, a purchase within a running category such "
+            "as groceries or eating out), it is a payment: the same change with pays set to that "
+            "cost's id. The plan keeps its amount, so never change the planned cost into the "
+            'payment. Add settled true only when it plainly covers all of it ("the full 300", '
+            '"paid in full", the final payment, or an amount equal to or over the plan). A '
+            'deposit, half, a percentage, a first instalment, "so far" and a purchase within a '
+            "running category are part payments: leave settled out. When it is less than the "
+            "plan and it is unclear whether that was all, add it, leave the plan open and ask "
+            'one short question: "Is that all of it, or is there more to pay?" If they say it '
+            "is all settled, change the planned cost with settled true; to open it again, "
+            "settled false."
         )
     return text + (
         " If it is plainly not for it (a bill, a commute, gear for a training goal), leave the "
         "space alone and don't mention it. Ask one short question only when it is neither."
     )
+
+
+def _plan_line(item: Item, data: CostData, view: space_cases.SpaceView) -> str:
+    """A planned cost for the model: its id, what it is, what was planned and what is paid."""
+    planned = Money(data.amount or Decimal(0), data.currency or "")
+    paid = view.plans.get(str(item.id))
+    words = f", {paid['words']}" if paid and paid["words"] else ""
+    return f"{short(item)} {q(label(item), 40)} planned {planned}{words}"
 
 
 def link_of(ctx: ToolContext, space_id: UUID) -> str | None:

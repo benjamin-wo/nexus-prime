@@ -89,9 +89,13 @@ class TableData(TypedDict):
 class Layer(TypedDict):
     itemIds: list[str]
     label: str
-    amount: Figure
+    amount: Figure  # what it counts for: for a plan with payments, at least what was paid
     share: float
-    spent: bool
+    spent: bool  # nothing is left to pay of it
+    paid: Figure
+    toPay: Figure
+    paidShare: float  # paid / amount, 0 to 1: how much of the layer is filled
+    words: str | None  # finished words for a plan with payments: "2,800.00 SGD paid, ..."
 
 
 class Unavailable(TypedDict):
@@ -102,10 +106,31 @@ class Unavailable(TypedDict):
 
 class LayersData(TypedDict):
     layers: list[Layer]
-    total: Figure
+    total: Figure  # what the layers count for together: the committed total
+    paid: Figure
+    toPay: Figure
     budget: Figure | None
     left: Figure | None
     over: bool
+    unavailable: list[Unavailable]
+
+
+class PaymentLine(TypedDict):
+    itemId: str
+    label: str
+    dateText: str | None
+    amount: Figure
+
+
+class PlanPay(TypedDict):
+    """One planned cost and what was paid towards it, for its sheet."""
+
+    planned: Figure
+    counts: Figure
+    paid: Figure
+    toPay: Figure
+    words: str | None
+    payments: list[PaymentLine]
     unavailable: list[Unavailable]
 
 

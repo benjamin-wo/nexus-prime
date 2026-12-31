@@ -97,7 +97,7 @@ async def _log_expense(ctx: ToolContext, a: LogExpenseArgs) -> ToolResult:
             use_usual_card=True,
         ),
     )
-    text = f"Logged: {await show(ctx, tx)}"
+    text = said = f"Logged: {await show(ctx, tx)}"
     if paid_with is None and tx.paid_with_wallet_id is not None:
         text += (
             "\nPaid with the user's usual card; if it wasn't, edit_transaction paid_with "
@@ -106,7 +106,7 @@ async def _log_expense(ctx: ToolContext, a: LogExpenseArgs) -> ToolResult:
     if a.use_split_habit:
         text += await _apply_split_habits(ctx, tx)
     text += await spent_on_open_page(ctx, tx.id)
-    return ToolResult(text, wrote=True, subject=str(tx.id))
+    return ToolResult(text, wrote=True, subject=str(tx.id), said=said)
 
 
 async def _apply_split_habits(ctx: ToolContext, tx: Transaction) -> str:
@@ -328,6 +328,7 @@ async def _edit(ctx: ToolContext, a: EditArgs) -> ToolResult:
         "Mention the question in your reply; don't ask it any other way.",
         wrote=True,
         buttons=rule_buttons(offer),
+        said=text,
     )
 
 
@@ -351,8 +352,8 @@ async def _restore(ctx: ToolContext, a: IdArgs) -> ToolResult:
 
 
 async def _undo(ctx: ToolContext, _: NoArgs) -> ToolResult:
-    result = await undo_cases.undo_latest(ctx.uow(), ctx.user.id)
-    if isinstance(result, undo_cases.TripUndo):
+    result = await undo_cases.undo_latest(ctx.uow(), ctx.user.id, now=ctx.now)
+    if isinstance(result, undo_cases.TripUndo | undo_cases.SpaceUndo):
         return ToolResult(result.message(), wrote=True)
     tx = await show(ctx, result.transaction)
     text = f"Undid the last {result.undone.value}: {tx}"
@@ -469,7 +470,14 @@ SPECS: list[ToolSpec] = [
         confirm=_describe_combine_duplicates,
     ),
     ToolSpec("restore_transaction", "Bring back a deleted transaction.", IdArgs, _restore),
-    ToolSpec("undo_last_change", "Undo the user's most recent change.", NoArgs, _undo),
+    ToolSpec(
+        "undo_last_change",
+        "Undo the user's most recent change, whatever it was (an entry, a trip item, a change "
+        "to one of their pages). Say what it says was undone. If it says that cannot be undone, "
+        "say why and stop: do not undo anything else.",
+        NoArgs,
+        _undo,
+    ),
     ToolSpec(
         "log_receipt_expense",
         "Record an expense read from a receipt photo.",

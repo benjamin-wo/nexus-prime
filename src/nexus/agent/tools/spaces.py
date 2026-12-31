@@ -14,6 +14,7 @@ user's data and is quoted (``space_text``). A button press is ``press``.
 """
 
 import re
+from collections.abc import Sequence
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
@@ -93,9 +94,18 @@ ASK_FIRST = (
 EXPIRED = "That preview has expired, so nothing was made. Ask me again and I'll make a new one."
 
 
-def _own_words(request: str, said: str) -> None:
+# How many of the user's own latest messages a request is checked against. Answers to the starter
+# questions come one message each ("14 Feb, budget 500", "8pm", "Sam and Mei", "pizza"), which
+# puts the first figures further back than the three messages the health checks look at. ASK_FIRST
+# asks two to four things, so ten covers the first words, the answers and some chat between; a
+# figure typed long ago cannot vouch for one the model has made up.
+OWN_WINDOW = 10
+
+
+def _own_words(request: str, typed: Sequence[str]) -> None:
     """The request must be the user's own words: a figure that is not in what they said lately
     is the model's, and is refused. (No chat turn, nothing said: nothing to check.)"""
+    said = "\n".join(t for t in typed[-OWN_WINDOW:] if t)
     if said and any(f.rstrip(".,:") not in said for f in _FIGURES.findall(request)):
         raise InvalidInput(
             "request must be the user's own words: a figure in it is not in what they said. "
@@ -148,11 +158,12 @@ class SpaceTools:
         request = a.request.strip()
         if not request:
             raise InvalidInput("what does the user want to make a space for?")
-        _own_words(request, ctx.message)
+        _own_words(request, ctx.said)
         today, currency = ctx.today(), ctx.user.home_currency
-        found = (
-            await self.composer.compose(request, today=today, currency=currency, asked=a.asked)
-        ).result
+        composed = await self.composer.compose(
+            request, today=today, currency=currency, asked=a.asked
+        )
+        found = composed.result
         if isinstance(found, NotASpace):
             return ToolResult(
                 "This is not something for a space. Answer the user's message yourself, in plain "
@@ -181,8 +192,13 @@ class SpaceTools:
             return ToolResult(ASK_FIRST)
         key = common.SHELF.hold(ctx.user.id, common.Pending(made.space, made.items, ctx.now))
         card = summarize_draft(found, today=today, currency=currency)
-        if contents := name_contents(found):
+        if contents := name_contents(found, composed.cut):
             card += f"\n{contents}"
+        if composed.cut:
+            card += (
+                "\n(Say plainly that those were not saved, and offer to add them once the space "
+                "is made; never claim they were.)"
+            )
         if missing := left_out(found, request, today):
             card += (
                 f"\nNot in it: {', '.join(missing)}. Tell me if it should be. "
@@ -326,6 +342,7 @@ def _reply(ctx: ToolContext, change: space_cases.Change, did: str, *, layout: bo
         wrote=bool(keys),
         buttons=common.buttons(ctx, space.id, *keys),
         own_undo=True,
+        said=said,
     )
 
 
@@ -441,21 +458,30 @@ async def press(
     ``space:undo:``). Returns what the tap says in the chat, the reply text and its buttons. A
     tap that cannot be honoured (expired, used, changed since) says why in a sentence and
     changes nothing."""
+    said, text, rows, _ = await pressed(uow, actor, data, now, origin)
+    return said, text, rows
+
+
+async def pressed(
+    uow: UowFactory, actor: UserId, data: str, now: datetime, origin: str | None
+) -> tuple[str, str, Buttons, str | None]:
+    """``press``, and for the model's conversation what the tap did, in a line that holds the
+    new space's id: None when it did nothing (so there is nothing for the model to know)."""
     _, action, key = [*data.split(":"), "", ""][:3]
     said = {"new": "Create", "no": "Not now", "undo": "Undo"}.get(action, "Undo")
     if not await feature_on(uow(), True, actor, SPACES):
-        return said, "That is not available.", []
+        return said, "That is not available.", [], None
     if action == "no":
         common.SHELF.drop(actor, key)
-        return said, "OK, nothing was made.", []
+        return said, "OK, nothing was made.", [], "OK, nothing was made."
     try:
         if action == "new":
             return said, *await _create(uow, actor, key, now, origin)
         if action == "undo":
             return said, *await _undo(uow, actor, key, now)
     except NexusError as exc:
-        return said, str(exc).rstrip(".") + ".", []
-    return said, "I don't know that button.", []
+        return said, str(exc).rstrip(".") + ".", [], None
+    return said, "I don't know that button.", [], None
 
 
 def _links(origin: str | None, space_id: UUID, token: str | None = None) -> Buttons:
@@ -466,10 +492,10 @@ def _links(origin: str | None, space_id: UUID, token: str | None = None) -> Butt
 
 async def _create(
     uow: UowFactory, actor: UserId, key: str, now: datetime, origin: str | None
-) -> tuple[str, Buttons]:
+) -> tuple[str, Buttons, str | None]:
     pending = common.SHELF.draft(actor, key, now)
     if pending is None:
-        return EXPIRED, []
+        return EXPIRED, [], None
     # The same request id for the same preview: a second tap answers with the space already made.
     op_id = uuid5(NAMESPACE_URL, f"nexus-space-draft:{actor}:{key}")
     change = await space_cases.create_space(
@@ -477,19 +503,18 @@ async def _create(
     )
     space = change.view.space
     link = f" {origin.rstrip('/')}/spaces/{space.id}" if origin else ""
-    return f"Made “{space.title}”.{link}", _links(
-        origin, space.id, change.undo.token if change.undo else None
-    )
+    rows = _links(origin, space.id, change.undo.token if change.undo else None)
+    return f"Made “{space.title}”.{link}", rows, f"Made “{space.title}”. [id {space.id}]"
 
 
-async def _undo(uow: UowFactory, actor: UserId, key: str, now: datetime) -> tuple[str, Buttons]:
+async def _undo(
+    uow: UowFactory, actor: UserId, key: str, now: datetime
+) -> tuple[str, Buttons, str | None]:
     group = common.SHELF.tokens(actor, key)
     tokens = list(reversed(group.tokens)) if group else [key]
-    gone = False
-    for token in tokens:
-        view = await space_cases.undo(uow(), actor, token, now=now)
-        gone = gone or view is None
-    return ("Took the space away." if gone else "Undone."), []
+    view = await space_cases.undo_group(uow(), actor, tokens, now=now)
+    text = "Took the space away." if view is None else "Undone."
+    return text, [], text
 
 
 # --- the catalogue --------------------------------------------------------------------------------

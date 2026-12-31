@@ -1,6 +1,7 @@
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { PIECES } from "../motion/Burst";
 import { allowMotion, quietObserver, stubAnimate } from "../motion/testing";
 import { BLOCK_NAMES, LOOKS } from "../types";
 import { LAB_BLOCKS } from "./registry";
@@ -78,9 +79,9 @@ describe("the burst", () => {
       const { container, rerender } = render(<C look={LOOKS[0]} heading="x" data={step.before} />);
       expect(dots(container)).toBe(0);
       rerender(<C look={LOOKS[0]} heading="x" data={step.after} />);
-      expect(dots(container)).toBe(16);
+      expect(dots(container)).toBe(PIECES);
       rerender(<C look={LOOKS[0]} heading="x" data={{ ...(step.after as object) }} />); // the same data again
-      expect(dots(container)).toBe(16);
+      expect(dots(container)).toBe(PIECES);
     });
   }
 

@@ -10,6 +10,7 @@ their own rows, so another user's space reads as absent.
 
 from collections.abc import Collection
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -321,3 +322,16 @@ class SqlSpaceRepository(SpaceRepository):
             )
         )
         return {r.id: Money(r.amount, r.currency) for r in rows}
+
+    async def linked_times(
+        self, user_id: UserId, transaction_ids: Collection[UUID]
+    ) -> dict[UUID, datetime]:
+        if not transaction_ids:
+            return {}
+        t = transactions.c
+        rows = await self._c.execute(
+            select(t.id, t.occurred_at).where(
+                t.user_id == user_id, t.id.in_(list(transaction_ids)), t.deleted_at.is_(None)
+            )
+        )
+        return {r.id: r.occurred_at for r in rows}

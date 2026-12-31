@@ -14,6 +14,7 @@ from nexus.agent.space_draft import (
     DraftRefused,
     adds_up_of,
     draft_to_space,
+    name_contents,
     summarize_draft,
 )
 from nexus.domain.blocks import ItemKind, Layout, LayoutBlock, Look
@@ -141,6 +142,57 @@ def test_the_users_currency_goes_on_the_budget_costs_and_amounts() -> None:
     done = convert(d, " usd ")
     assert done.space.budget == Money.of("2500", "USD")
     assert data_of(done, "c1").currency == "USD"
+
+
+def test_a_budget_written_in_another_currency_stays_in_it() -> None:
+    d = draft(
+        (item("c1", ItemKind.COST, "Hotel", amount=D(1800)),),
+        ("layers", ()),
+        budget=D(5000),
+        budget_currency="eur",
+    )
+    done = convert(d)  # the user's own currency is SGD
+    assert done.space.budget == Money.of("5000", "EUR")
+    assert data_of(done, "c1").currency == "EUR"  # no other was written: the space's own
+    assert "budget EUR 5,000" in summarize_draft(d, today=TODAY, currency="SGD")
+
+
+def test_a_trip_budgeted_in_yen_is_all_in_yen() -> None:
+    items = (
+        item("c1", ItemKind.COST, "Hotel", amount=D(180000), currency="JPY"),
+        item("m1", ItemKind.MEASURE, "Spent", shape=Shape.AMOUNT, currency="JPY"),
+    )
+    done = convert(draft(items, ("layers", ()), budget=D(500000), budget_currency="JPY"))
+    assert done.space.budget == Money.of("500000", "JPY")
+    assert data_of(done, "c1").currency == data_of(done, "m1").currency == "JPY"
+
+
+def test_costs_alone_in_another_currency_set_the_spaces_currency() -> None:
+    items = (
+        item("c1", ItemKind.COST, "Hotel", amount=D(300), currency="USD"),
+        item("c2", ItemKind.COST, "Taxi", amount=D(40)),
+    )
+    done = convert(draft(items, ("layers", ())))
+    assert [data_of(done, i).currency for i in ("c1", "c2")] == ["USD", "USD"]
+
+
+def test_a_cost_in_a_different_currency_than_the_budget_is_refused_not_relabelled() -> None:
+    items = (item("c1", ItemKind.COST, "Deposit", amount=D(300), currency="USD"),)
+    message = refused(draft(items, ("layers", ()), budget=D(2000)))
+    assert message.startswith("Item 'c1' (cost) was refused")
+    assert "SGD" in message and "USD" in message and "convert" in message
+    mixed = (
+        item("c1", ItemKind.COST, "Hotel", amount=D(300), currency="USD"),
+        item("c2", ItemKind.COST, "Taxi", amount=D(4000), currency="JPY"),
+    )
+    assert "USD" in refused(draft(mixed, ("layers", ())))
+
+
+def test_a_bare_dollar_sign_is_the_users_own_currency() -> None:
+    items = (item("c1", ItemKind.COST, "Cake", amount=D(45), currency="$"),)
+    done = convert(draft(items, ("layers", ()), budget=D(500), budget_currency="$"))
+    assert data_of(done, "c1").currency == "SGD" and done.space.budget == Money.of("500", "SGD")
+    assert "currency" in refused(draft(items, ("layers", ()), budget=D(5), budget_currency="euros"))
 
 
 def test_a_stated_result_with_no_date_gets_the_users_today() -> None:
@@ -401,3 +453,19 @@ def test_the_summary_names_a_few_measures_and_no_figure_that_is_not_in_the_draft
         if plain.budget is not None:
             allowed |= {*re.findall(r"\d+", f"{plain.budget:,.2f}")}
         assert set(re.findall(r"\d+", line)) <= allowed, (case.id, line)
+
+
+def test_the_preview_counts_each_kind_and_says_what_was_left_out() -> None:
+    people = tuple(item(f"p{n}", ItemKind.PERSON, f"Guest {'abcdefghij'[n]}") for n in range(10))
+    d = draft(people, ("table", ()))
+    assert name_contents(d).startswith("People (10): Guest a, Guest b")
+    assert name_contents(d).endswith("Guest h and 2 more")
+    few = [(ItemKind.PERSON, "Zed"), (ItemKind.TASK, "Book a band")]
+    assert name_contents(d, few).splitlines()[-1] == (
+        "Not included (a new space starts with at most 40 items): "
+        "people Zed; to do items Book a band"
+    )
+    many = [(ItemKind.PERSON, f"Guest {n}") for n in range(9)] + [(ItemKind.COST, "Hall")]
+    assert name_contents(d, many).splitlines()[-1].endswith(": people (9); costs (1)")
+    odd = [(ItemKind.NOTE, "see <b>this</b>"), (ItemKind.NOTE, "https://x.example/a")]
+    assert name_contents(d, odd).splitlines()[-1].endswith(": notes (2)")  # unchecked: not shown

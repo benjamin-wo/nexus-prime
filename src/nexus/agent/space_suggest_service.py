@@ -6,11 +6,16 @@ something in the general chat (the web outside a space, Telegram), ``Suggesting`
 the turn, whether it belongs in one of their spaces (``agent.space_suggestions``):
 
 - file: the change is made through the same use case as ``update_space_items`` and one line is
-  added after the reply, "Added to Spring 5k: 24:10.", with Undo and Open space;
+  added after the reply, "Added to Spring 5k: 24:10.", with Undo and Open space. A cost the
+  turn has just logged as an expense is filed as that expense (spent, and counted once); with
+  none logged it is a planned cost;
 - ask: one short question. Two spaces could hold it: a button for each, the likelier first, and
   No. One could, but it is not plain: "Add flowers, 30, to Sam's party?" with Yes and No;
 - offer: "Want a space for this?" with Yes and Not now; Yes gives the usual ``make_space``
-  preview with Create, and nothing is made without Create;
+  preview with Create, and nothing is made without Create. When the words hold too little to
+  make a space worth opening, Yes is handed to the agent as the user asking for one, so the same
+  short questions are asked as for any request (skippable, and not about what they already
+  said);
 - silent: nothing is added.
 
 Every suggestion also has "Don't suggest this". None of it may slow, change or fail the turn: the
@@ -29,6 +34,8 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from decimal import Decimal
+from functools import partial
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -85,6 +92,11 @@ NOT_AGAIN = "OK, I won't suggest this again. You can undo that under Space sugge
 NOT_FOR_NOW = "OK, I won't bring this up for a while."
 LEFT = "OK, nothing was changed."
 FAILED = "I couldn't add that, so nothing was changed."
+# What the agent is told when an accepted offer is better asked about first: the user's own
+# words, as a request, so make_space asks its starter questions (the "Please" keeps the
+# message from being looked at for a suggestion of its own).
+HAND_OVER = "Please make me a space for this: {request}"
+type HandOver = Callable[[str], Awaitable[list[Reply]]]
 
 
 # --- what is waiting for a button -------------------------------------------------------------
@@ -160,7 +172,8 @@ def _rows(rows: list[list[tuple[str, str]]]) -> list[list[Button]]:
     return [[Button(label, data) for label, data in row] for row in rows]
 
 
-def _change(plan: Plan) -> space_items.ItemChange:
+def _change(plan: Plan, paid: UUID | None = None) -> space_items.ItemChange:
+    """``paid``: the logged expense a cost is for, which it is linked to instead of an amount."""
     item = str(plan.item_id) if plan.item_id else None
     match plan.do:
         case "result":
@@ -172,6 +185,10 @@ def _change(plan: Plan) -> space_items.ItemChange:
         case "reply":
             status: Any = plan.status
             return space_items.ItemChange(action="change", item=item, status=status)
+        case _ if paid is not None:
+            return space_items.ItemChange(
+                action="add", kind="cost", title=plan.label, transaction_id=str(paid)
+            )
         case _:
             return space_items.ItemChange(
                 action="add", kind="cost", title=plan.label, amount=plan.value
@@ -292,7 +309,7 @@ class Suggesting:
         match decision:
             case Filing(plan):
                 await cases.record_shown(self._uow(), actor, now=now)
-                reply = await self._apply(actor, plan, text, now, quiet_on_nothing=True)
+                reply = await self._apply(actor, plan, text, now, now, quiet_on_nothing=True)
                 return [reply] if reply else []
             case Asking(plans):
                 await cases.record_shown(self._uow(), actor, now=now)
@@ -324,13 +341,24 @@ class Suggesting:
         return []
 
     async def _apply(
-        self, actor: UserId, plan: Plan, text: str, now: datetime, *, quiet_on_nothing: bool
+        self,
+        actor: UserId,
+        plan: Plan,
+        text: str,
+        now: datetime,
+        shown: datetime,
+        *,
+        quiet_on_nothing: bool,
     ) -> Reply | None:
         """File ``plan`` through the use case behind ``update_space_items``. None when nothing
-        was different and ``quiet_on_nothing``."""
+        was different and ``quiet_on_nothing``. ``shown``: when the turn it came from ended. A
+        cost the turn logged as an expense is filed as that expense, so it counts as spent."""
         user = await get_user(self._uow(), actor)
         ctx = ToolContext(user, self._uow, now, origin=self._origin, message=text)
-        args = space_items.ItemsArgs(space=str(plan.card.id), changes=[_change(plan)])
+        paid = None
+        if plan.do == "cost" and plan.value:
+            paid = await cases.just_paid(self._uow(), actor, Decimal(plan.value), now=shown)
+        args = space_items.ItemsArgs(space=str(plan.card.id), changes=[_change(plan, paid)])
         result = await space_items.run(ctx, args)
         if not result.wrote:
             return None if quiet_on_nothing else Reply(LEFT)
@@ -340,10 +368,10 @@ class Suggesting:
 
     # --- the buttons
 
-    async def press(self, actor: UserId, data: str) -> tuple[str, list[Reply]]:
+    async def press(self, actor: UserId, data: str, hand_over: HandOver) -> tuple[str, list[Reply]]:
         """A tap on one of the buttons above. Returns what the tap says in the chat and the
         replies. One that cannot be honoured (expired, used, not theirs) says so in a sentence
-        and changes nothing."""
+        and changes nothing. ``hand_over`` runs a turn of the agent with the words it is given."""
         _, _, action, rest = [*data.split(":", 3), "", ""][:4]
         said = {
             "p": "",
@@ -357,7 +385,7 @@ class Suggesting:
         try:
             if not await feature_on(self._uow(), True, actor, SPACES):
                 return said, [Reply("That is not available.")]
-            return await self._pressed(actor, action, rest, now, said)
+            return await self._pressed(actor, action, rest, now, said, hand_over)
         except NexusError as exc:
             return said, [Reply(str(exc).rstrip(".") + ".")]
         except Exception as exc:
@@ -365,7 +393,7 @@ class Suggesting:
             return said, [Reply(FAILED)]
 
     async def _pressed(
-        self, actor: UserId, action: str, rest: str, now: datetime, said: str
+        self, actor: UserId, action: str, rest: str, now: datetime, said: str, hand_over: HandOver
     ) -> tuple[str, list[Reply]]:
         key, _, extra = rest.partition(":")
         if action == "f":  # on a filed line: stateless, the space is the key
@@ -387,16 +415,20 @@ class Suggesting:
             await cases.not_now(self._uow(), actor, held.subject, now=now)
             return said, [Reply(NOT_FOR_NOW)]
         if action == "y":
-            return said, [await self._preview(actor, held, now)]
+            preview = await self._preview(actor, held, now)
+            if preview is None:
+                return said, await hand_over(HAND_OVER.format(request=held.request))
+            return said, [preview]
         if action == "p" and extra.isdigit() and int(extra) < len(held.plans):
             plan = held.plans[int(extra)]
-            reply = await self._apply(actor, plan, "", now, quiet_on_nothing=False)
+            reply = await self._apply(actor, plan, "", now, held.at, quiet_on_nothing=False)
             return ("Yes" if len(held.plans) == 1 else plan.card.title), [reply or Reply(LEFT)]
         return said, [Reply("I don't know that button.")]
 
-    async def _preview(self, actor: UserId, held: Held, now: datetime) -> Reply:
+    async def _preview(self, actor: UserId, held: Held, now: datetime) -> Reply | None:
         """Yes on an offer: the preview ``make_space`` gives, with Create and Not now. Nothing
-        is made until Create."""
+        is made until Create. None when it is for the agent to ask first, as ``make_space`` does:
+        the words need one more thing said, or would open a nearly empty space."""
         if self._composer is None:
             return Reply("I can't make a space just now.")
         user = await get_user(self._uow(), actor)
@@ -407,7 +439,7 @@ class Suggesting:
         if isinstance(found, NotASpace):
             return Reply("I couldn't see a space in that, so I haven't made one.")
         if isinstance(found, Question):
-            return Reply(f"{found.text} Tell me, and I'll make the space.")
+            return None
         try:
             made = draft_to_space(
                 found, user_id=actor, currency=user.home_currency, today=today, now=now
@@ -419,12 +451,12 @@ class Suggesting:
                 "That would keep track of your body, which needs your Health agreement first. "
                 "Agree to it in the Health section of the app, then ask me again."
             )
+        if is_bare(found):
+            return None
         key = common.SHELF.hold(actor, common.Pending(made.space, made.items, now))
         card = summarize_draft(found, today=today, currency=user.home_currency)
         if missing := left_out(found, held.request, today):
             card += f"\nNot in it: {', '.join(missing)}. Tell me if it should be."
-        if is_bare(found):
-            card += "\nIt starts nearly empty: once it is made, open it and tell me what to add."
         rows = [[Button("Create", f"space:new:{key}"), Button("Not now", f"space:no:{key}")]]
         return Reply(f"{card}\nNothing is made until you tap Create.", rows)
 
@@ -529,9 +561,15 @@ class SuggestingService(AgentService):
     async def _suggestion_press(
         self, actor: UserId, data: str, suggesting: Suggesting
     ) -> list[Reply]:
-        said, replies = await suggesting.press(actor, data)
+        said, replies = await suggesting.press(actor, data, partial(self._asked_for_space, actor))
         await self._keep(actor, said or None, replies, None)
         return replies
+
+    @costs.as_feature("chat")
+    async def _asked_for_space(self, actor: UserId, text: str) -> list[Reply]:
+        """A turn of the agent for words the user has not typed: the button they tapped said
+        them. Kept by the caller as the tap, not as these words."""
+        return await self._handle_text(actor, text, f"space-offer:{uuid4().hex[:12]}")
 
 
 # --- for the app's wiring ---------------------------------------------------------------------

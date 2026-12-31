@@ -13,7 +13,7 @@ import type { BlockAction } from "../spaces/types";
 import { DrawBlock, Measured } from "./space/blocks";
 import type { SpaceRequest } from "./space/fields";
 import { ItemSheet, type ItemTarget, spaceCurrency } from "./space/ItemSheet";
-import { fallbackBlock, goalLine, labelOf } from "./space/items";
+import { fallbackBlock, goalLine, labelOf, unseenNote } from "./space/items";
 import { PageSheet } from "./space/PageSheet";
 
 import "./settings.css";
@@ -88,7 +88,8 @@ export function SpacePage({ me }: { me: Me }) {
         ops.current.delete(request.key);
         cache.put(change.space);
         setSheet(null);
-        toast(request.message, change.undo ? { label: "Undo", run: () => void undo(change.undo!.token) } : undefined);
+        const note = request.key.startsWith("add:") ? unseenNote(change.changed, change.space.blocks) : "";
+        toast(request.message + note, change.undo ? { label: "Undo", run: () => void undo(change.undo!.token) } : undefined);
         return null;
       } catch (e) {
         const status = e instanceof ApiError ? e.status : 0;

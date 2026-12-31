@@ -1,6 +1,6 @@
 """Tools for recurring bills."""
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -13,7 +13,7 @@ from nexus.domain.errors import InvalidInput, NotFound
 from nexus.domain.ledger import (
     Wallet,
 )
-from nexus.domain.planning import Cadence
+from nexus.domain.planning import REMINDER_OFFSETS, Cadence, reminder_offset
 
 
 class AddBillArgs(Args):
@@ -85,6 +85,27 @@ def _bill_line(
     return f"{bill.name}{kind}{amount}: {bill_cases.describe_due(view)}{repeats}{snoozed}"
 
 
+def reminder_text(due: date, today: date) -> str:
+    """When the reminders for this due date really go out (``send_reminders``): the day 7, 3 and
+    1 days before, once each, at no time of day, none on the due day itself; one already inside
+    that window goes at the next check, soon."""
+    left = (due - today).days
+    if left < 0:
+        return "It is already past due, so no reminder will be sent for it."
+    soon = reminder_offset(left) is not None
+    later = [f"{due - timedelta(days=k):%a %-d %b}" for k in REMINDER_OFFSETS if k < left]
+    if soon and later:
+        when = f"A reminder goes out soon, then on {', '.join(later)}"
+    elif soon:
+        when = "One reminder goes out soon, and no other"
+    else:
+        when = f"Reminders go out on {', '.join(later)}"
+    return (
+        f"{when}. Each is sent that day, not at a time of day, so I can't remind you at a set "
+        "time (10am, say)."
+    )
+
+
 async def _add_bill(ctx: ToolContext, a: AddBillArgs) -> ToolResult:
     due = parse_day(ctx, a.due_date).astimezone(ctx.tz).date()
     amount = parse_money(ctx, a.amount, a.currency) if a.amount else None
@@ -104,7 +125,7 @@ async def _add_bill(ctx: ToolContext, a: AddBillArgs) -> ToolResult:
     view = bill_cases.BillView(bill, due, None, ctx.today())
     wallets = {wallet.id: wallet} if wallet else None
     return ToolResult(
-        f"Added {_bill_line(view, ctx.now, wallets)}. I'll remind you 7, 3 and 1 days before.",
+        f"Added {_bill_line(view, ctx.now, wallets)}. {reminder_text(due, ctx.today())}",
         wrote=True,
     )
 
@@ -154,8 +175,9 @@ SPECS: list[ToolSpec] = [
         "add_bill",
         "Remember a bill or another scheduled payment (a regular investment or a "
         "transfer to savings, family or another account) and remind the user before "
-        "it's due. With to_wallet it is a scheduled transfer to one of the user's wallets. "
-        "Nothing is paid or moved.",
+        "it's due, by the day only: never at a time of day, so it can't remind at 10am. The "
+        "result says on which days. With to_wallet it is a scheduled transfer to one of the "
+        "user's wallets. Nothing is paid or moved.",
         AddBillArgs,
         _add_bill,
     ),

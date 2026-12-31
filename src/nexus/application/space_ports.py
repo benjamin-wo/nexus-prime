@@ -77,6 +77,12 @@ class SpaceRepository(Protocol):
         deleted, or that is not theirs, is left out: the cost shows as removed."""
         ...
 
+    async def linked_times(
+        self, user_id: UserId, transaction_ids: Collection[UUID]
+    ) -> dict[UUID, datetime]:
+        """When each of the user's ledger transactions happened, for the same ones."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class ChangeRecord:
@@ -105,7 +111,15 @@ class SpaceChanges(Protocol):
 
     async def by_op(self, user_id: UserId, op_id: UUID) -> ChangeRecord | None: ...
 
-    async def add(self, record: ChangeRecord) -> None: ...
+    async def add(self, record: ChangeRecord) -> None:
+        """Keep the change. Its time is moved just past the user's newest, when it is not
+        already, so changes made at the same instant keep the order they were made in."""
+        ...
+
+    async def open_since(self, user_id: UserId, since: datetime) -> list[ChangeRecord]:
+        """The user's changes made at or after ``since`` that still have something to undo and
+        have not been undone, newest first."""
+        ...
 
     async def get(self, user_id: UserId, token: UUID, *, lock: bool = False) -> ChangeRecord | None:
         """The user's own change by its Undo token; another user's reads as None."""

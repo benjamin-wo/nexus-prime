@@ -11,7 +11,8 @@ Money is read from the ledger, never copied: a linked cost's amount comes in thr
 ``RenderContext.ledger``, and a transaction missing from it (deleted, or its link cleared) is a
 cost that was removed, which is left out of the figures and not a failure. Costs are summed in
 one currency (the budget's, else the first cost's, else the user's home currency); one in another
-currency cannot be added and is left out in the same way.
+currency cannot be added and is left out in the same way. What a planned cost and its payments
+count for is ``domain/space_costs.py``.
 
 Reading a layout: ``render_space`` drops what a deleted item left behind (``live_blocks``), then
 ``render_block`` takes the block asked for, or, when the data passes its limit, the block that
@@ -45,6 +46,7 @@ from nexus.domain.space_block_shapes import (
     FillData,
     Flag,
     FlagsData,
+    Layer,
     LayersData,
     ListData,
     ListRow,
@@ -55,8 +57,14 @@ from nexus.domain.space_block_shapes import (
     TableData,
     TrendData,
     TrendPoint,
-    Unavailable,
     Undated,
+)
+from nexus.domain.space_costs import (
+    CostLine,
+    cost_detail,
+    count_costs,
+    other_line,
+    payments_by_plan,
 )
 from nexus.domain.spaces import (
     Better,
@@ -78,7 +86,6 @@ NOTES_VISIBLE = 5
 MAX_LAYERS = 10  # past this many costs: the largest nine and "Other"
 _TITLE_CUT = 80
 _REMOVED = "Removed from your ledger"
-_REMOVED_REASON = "removed from your ledger"
 _NOTHING_YET = "Nothing yet"
 
 
@@ -86,12 +93,14 @@ _NOTHING_YET = "Nothing yet"
 class RenderContext:
     """What drawing needs from outside the space: the user's own today and zone, their home
     currency, and the amount of each ledger transaction a linked cost points at. A transaction
-    that is deleted or missing is simply not in ``ledger``."""
+    that is deleted or missing is simply not in ``ledger``. ``paid_on`` is the day of each, in
+    the user's own zone."""
 
     today: date
     zone: tzinfo
     home_currency: str
     ledger: Mapping[UUID, Money] = field(default_factory=dict)
+    paid_on: Mapping[UUID, date] = field(default_factory=dict)
 
 
 # --- words and figures ------------------------------------------------------------------------
@@ -149,7 +158,8 @@ def _fig(text: str, value: Decimal | float) -> Figure:
     return {"text": text, "value": float(value)}
 
 
-def _money_fig(money: Money) -> Figure:
+def money_figure(money: Money) -> Figure:
+    """An amount as a figure: its words with the currency, and the number."""
     return _fig(str(money), money.amount)
 
 
@@ -194,15 +204,6 @@ def _results(shown: Sequence[Item], measure: Item) -> list[tuple[Item, ResultDat
         if isinstance(i.data, ResultData) and i.data.measure_id == measure.id
     ]
     return sorted(found, key=lambda pair: pair[1].on)
-
-
-def _ledger_amount(item: Item, ctx: RenderContext) -> Money | None:
-    data = item.data
-    if not isinstance(data, CostData):
-        return None
-    if data.linked:
-        return ctx.ledger.get(data.transaction_id) if data.transaction_id else None
-    return Money.of(data.amount, data.currency) if data.amount and data.currency else None
 
 
 # --- race -------------------------------------------------------------------------------------
@@ -416,54 +417,31 @@ def _table(shown: Sequence[Item]) -> TableData:
 # --- layers -----------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class _Cost:
-    ids: list[str]
-    label: str
-    amount: Money
-    spent: bool
+def _layer(line: CostLine, total: Money) -> Layer:
+    return {
+        "itemIds": line.ids,
+        "label": line.label,
+        "amount": money_figure(line.counts),
+        "share": _share(line.counts.amount, total.amount),
+        "spent": line.spent,
+        "paid": money_figure(line.paid),
+        "toPay": money_figure(line.to_pay),
+        "paidShare": _share(line.paid.amount, line.counts.amount),
+        "words": line.words,
+    }
 
 
 def _layers(space: Space, shown: Sequence[Item], ctx: RenderContext) -> LayersData:
-    found: list[tuple[int, _Cost]] = []
-    left_out: list[tuple[int, Unavailable]] = []
-    for n, item in enumerate(shown):
-        if not isinstance(item.data, CostData):
-            continue
-        amount = _ledger_amount(item, ctx)
-        if amount is None:
-            left_out.append(
-                (n, {"itemId": str(item.id), "label": item.data.label, "reason": _REMOVED_REASON})
-            )
-        else:
-            found.append((n, _Cost([str(item.id)], item.data.label, amount, item.data.linked)))
-    currency = (
-        space.budget.currency
-        if space.budget
-        else found[0][1].amount.currency
-        if found
-        else ctx.home_currency
-    )
-    costs = [c for _, c in found if c.amount.currency == currency]  # what can be added
-    for n, c in found:
-        if c.amount.currency != currency:
-            reason = f"in {c.amount.currency}, not {currency}"
-            left_out.append((n, {"itemId": c.ids[0], "label": c.label, "reason": reason}))
-    unavailable = [u for _, u in sorted(left_out, key=lambda pair: pair[0])]
-    costs.sort(key=lambda c: -c.amount.amount)  # stable: ties keep the order they were added in
-    if len(costs) > MAX_LAYERS:
-        rest = costs[MAX_LAYERS - 1 :]
-        costs = [
-            *costs[: MAX_LAYERS - 1],
-            _Cost(
-                [i for c in rest for i in c.ids],
-                "Other",
-                sum((c.amount for c in rest), Money.zero(currency)),
-                all(c.spent for c in rest),
-            ),
-        ]
-    total = sum((c.amount for c in costs), Money.zero(currency))
     budget = space.budget
+    currency, costs, unavailable = count_costs(
+        shown, ctx.ledger, ctx.paid_on, budget.currency if budget else None, ctx.home_currency
+    )
+    costs.sort(key=lambda c: -c.counts.amount)  # stable: ties keep the order they were added in
+    if len(costs) > MAX_LAYERS:
+        costs = [*costs[: MAX_LAYERS - 1], other_line(costs[MAX_LAYERS - 1 :], currency)]
+    zero = Money.zero(currency)
+    total = sum((c.counts for c in costs), zero)
+    paid = sum((c.paid for c in costs), zero)
     left: Figure | None = None
     if budget is not None:
         gap = budget - total
@@ -472,18 +450,11 @@ def _layers(space: Space, shown: Sequence[Item], ctx: RenderContext) -> LayersDa
         else:
             left = _fig(f"{gap} left", gap.amount)
     return {
-        "layers": [
-            {
-                "itemIds": c.ids,
-                "label": c.label,
-                "amount": _money_fig(c.amount),
-                "share": _share(c.amount.amount, total.amount),
-                "spent": c.spent,
-            }
-            for c in costs
-        ],
-        "total": _money_fig(total) if costs else _fig(_NOTHING_YET, 0),
-        "budget": _money_fig(budget) if budget is not None else None,
+        "layers": [_layer(c, total) for c in costs],
+        "total": money_figure(total) if costs else _fig(_NOTHING_YET, 0),
+        "paid": money_figure(paid),
+        "toPay": money_figure(total - paid),
+        "budget": money_figure(budget) if budget is not None else None,
         "left": left,
         "over": budget is not None and total > budget,
         "unavailable": unavailable,
@@ -561,7 +532,12 @@ def _measure_detail(m: MeasureData) -> str | None:
     return text[:1].upper() + text[1:] if text else None
 
 
-def _row(item: Item, by_id: Mapping[UUID, Item], ctx: RenderContext) -> ListRow:
+def _row(
+    item: Item,
+    by_id: Mapping[UUID, Item],
+    ctx: RenderContext,
+    paying: Mapping[UUID, Sequence[Item]],
+) -> ListRow:
     data = item.data
     row: ListRow = {
         "itemId": str(item.id),
@@ -592,12 +568,10 @@ def _row(item: Item, by_id: Mapping[UUID, Item], ctx: RenderContext) -> ListRow:
             row["detail"] = f"{status}, {data.note}" if data.note else status
         case CostData():
             row["title"] = data.label
-            amount = _ledger_amount(item, ctx)
-            if amount is None:
-                row["detail"] = _REMOVED
-            else:
-                row["detail"] = "Spent" if data.linked else "Planned"
-                row["figure"] = _money_fig(amount)
+            detail, amount = cost_detail(item, by_id, ctx.ledger, ctx.paid_on, paying)
+            row["detail"] = detail or _REMOVED
+            if amount is not None:
+                row["figure"] = money_figure(amount)
         case NoteData():
             row["title"] = _cut(data.text)
     return row
@@ -605,7 +579,8 @@ def _row(item: Item, by_id: Mapping[UUID, Item], ctx: RenderContext) -> ListRow:
 
 def _list(shown: Sequence[Item], items: Sequence[Item], ctx: RenderContext) -> ListData:
     by_id: dict[UUID, Item] = {i.id: i for i in items}
-    return {"rows": [_row(i, by_id, ctx) for i in shown], "visible": LIST_VISIBLE}
+    paying = payments_by_plan(list(items))
+    return {"rows": [_row(i, by_id, ctx, paying) for i in shown], "visible": LIST_VISIBLE}
 
 
 def _notes(shown: Sequence[Item], ctx: RenderContext) -> NotesData:

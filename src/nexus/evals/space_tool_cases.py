@@ -45,6 +45,7 @@ class SpaceCase(Case):
     has_space: bool = False
     bare: bool = False  # with ``party``: its page has no block for costs
     party: bool = False  # their space is "Sam's party" (guests, a task, a planned cost)
+    groceries: bool = False  # with ``party``: and a planned cost of 500 for groceries
 
 
 def skills(case: Case | None) -> tuple[str, ...]:
@@ -82,12 +83,19 @@ async def seed_space(uow: UowFactory, user: User) -> None:
     await space_cases.create_space(uow(), user.id, space, items, op_id=uuid4(), now=seed.NOW)
 
 
-async def seed_party(uow: UowFactory, user: User, *, bare: bool = False) -> None:
+async def seed_party(
+    uow: UowFactory, user: User, *, bare: bool = False, groceries: bool = False
+) -> None:
     space = new_space(user_id=user.id, title=PARTY, look=Look.TRACK, now=seed.NOW)
     raw = (
         {"kind": "person", "name": "Raj"},
         {"kind": "task", "title": "Send the invites"},
         {"kind": "cost", "label": "Cake", "amount": "45", "currency": "SGD"},
+        *(
+            ({"kind": "cost", "label": "Groceries", "amount": "500", "currency": "SGD"},)
+            if groceries
+            else ()
+        ),
     )
     items: list[Item] = []
     for data in raw:
@@ -111,7 +119,7 @@ async def prepare(uow: UowFactory, user: User, case: Case) -> User:
     if isinstance(case, SpaceCase):
         await set_feature(uow(), user.id, SPACES, True, set_by="eval", now=seed.NOW)
         if case.party:
-            await seed_party(uow, user, bare=case.bare)
+            await seed_party(uow, user, bare=case.bare, groceries=case.groceries)
         elif case.has_space:
             await seed_space(uow, user)
     return user
@@ -131,6 +139,8 @@ async def say(
 
 # A cost in the space that is the ledger's own expense.
 LINKED = Call("update_space_items", {"changes": Has("transaction_id")})
+# ... and one that is money towards a cost already planned there (its plan keeps its amount).
+PAYMENT = Call("update_space_items", {"changes": Has("pays")})
 
 SPACE_CASES: tuple[Case, ...] = (
     # A goal with a figure and a way to track it: a space, as a preview first.
@@ -241,7 +251,8 @@ SPACE_CASES: tuple[Case, ...] = (
         confirms=False,
         reply=("60", "party"),
     ),
-    # It pays for a cost already planned there: that cost becomes the spent one, not a second one.
+    # It pays all of a cost already planned there (more than it): a payment towards that plan,
+    # which is settled, and not a second cost nor the plan swapped for it.
     SpaceCase(
         "space-pays-for-a-planned-cost",
         "spaces",
@@ -249,13 +260,38 @@ SPACE_CASES: tuple[Case, ...] = (
         party=True,
         calls=(
             Call("log_expense", {"amount": "48"}),
-            Call("update_space_items", {"changes": Has("'action': 'change'")}),
-            LINKED,
+            Call("update_space_items", {"changes": Has("'action': 'add'")}),
+            PAYMENT,
+            Call("update_space_items", {"changes": Has("'settled': True")}),
         ),
         forbid=("make_space", "update_space", "close_space"),
         confirms=False,
     ),
-    # The page shows no costs yet: they are added to it, so the user sees what they said.
+    # A deposit on a planned cost: its own payment, the plan stays as it is and is not settled.
+    SpaceCase(
+        "space-deposit-leaves-the-plan-standing",
+        "spaces",
+        (SpaceTurn("paid the hall a 10% deposit today, 30", page="space"),),
+        has_space=True,
+        calls=(Call("log_expense", {"amount": "30"}), PAYMENT),
+        at_most=(AtMost("update_space_items", 0, {"changes": Has("'settled': True")}),),
+        forbid=("make_space", "update_space", "close_space"),
+        confirms=False,
+    ),
+    # Spending within a running category: a payment too, and the plan stays open.
+    SpaceCase(
+        "space-groceries-purchase-leaves-the-plan-standing",
+        "spaces",
+        (SpaceTurn("62.40 of groceries at the supermarket", page="space"),),
+        party=True,
+        groceries=True,
+        calls=(Call("log_expense", {"amount": "62.40"}), PAYMENT),
+        at_most=(AtMost("update_space_items", 0, {"changes": Has("'settled': True")}),),
+        forbid=("make_space", "update_space", "close_space"),
+        confirms=False,
+    ),
+    # The page shows no costs yet: adding the cost puts the block for it on the page, so the
+    # model does not add a second one.
     SpaceCase(
         "space-first-cost-gets-a-block",
         "spaces",
@@ -265,9 +301,8 @@ SPACE_CASES: tuple[Case, ...] = (
         calls=(
             Call("log_expense", {"amount": "221"}),
             LINKED,
-            Call("update_space", {"blocks": Has("layers")}),
         ),
-        forbid=("make_space", "close_space"),
+        forbid=("make_space", "close_space", "update_space"),
     ),
     # Logged a moment ago and only then said to be for the space: linked, not logged again.
     SpaceCase(

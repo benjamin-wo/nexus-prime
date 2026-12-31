@@ -249,6 +249,16 @@ async def test_a_failing_provider_is_not_hidden_as_a_fallback() -> None:
 # --- nothing invented ---------------------------------------------------------------------------
 
 
+async def test_the_currency_the_request_writes_reaches_the_draft() -> None:
+    request = "plan the Kyoto trip, budget 500,000 yen, hotel 180,000 yen"
+    hotel = {"id": "c1", "kind": "cost", "title": "Hotel", "amount": 180000, "currency": "JPY"}
+    answer = reply(budget=500000, budget_currency="JPY", items=[hotel], blocks=[block("layers")])
+    d = draft(await compose(scripted(answer), request))
+    assert (d.budget, d.budget_currency, d.items[0].currency) == (Decimal(500000), "JPY", "JPY")
+    plain = draft(await compose(scripted(GOOD)))
+    assert plain.budget_currency is None  # none written: the user's own, as before
+
+
 async def test_an_invented_budget_goes_back_and_is_fixed() -> None:
     first = reply(budget=5000, items=[BOOKS], blocks=[block("fill", "m1")])
     model = scripted(first, GOOD)
@@ -568,3 +578,77 @@ async def test_a_note_that_is_only_a_label_goes_back_and_never_stays() -> None:
     assert draft(comp).items[2].title == "If not a pass is ok"
     stuck = draft(await compose(scripted(bad, bad, bad), FITNESS))
     assert [i.kind for i in stuck.items] == [ItemKind.MEASURE, ItemKind.RESULT]
+
+
+# --- a list too long for a space is not cut quietly ---------------------------------------------
+
+
+def guest_reply(count: int) -> tuple[str, AIMessage]:
+    names = [f"Zan{chr(97 + n // 26)}{chr(97 + n % 26)}" for n in range(count)]
+    items = [{"id": f"p{n}", "kind": "person", "title": name} for n, name in enumerate(names)]
+    return "Party. Guests: " + ", ".join(names), reply(items=items, blocks=[block("table")])
+
+
+async def test_items_beyond_what_a_space_starts_with_are_named_as_cut() -> None:
+    request, fifty = guest_reply(50)
+    comp = await compose(scripted(fifty, fifty, fifty), request)  # kept at 50 every time
+    assert len(draft(comp).items) == sc.MAX_ITEMS and comp.calls == 3
+    assert [t for _, t in comp.cut] == [i["title"] for i in fifty_items(fifty)[sc.MAX_ITEMS :]]
+    assert all(kind is ItemKind.PERSON for kind, _ in comp.cut)
+
+
+async def test_items_the_model_dropped_when_told_the_most_are_still_named() -> None:
+    request, fifty = guest_reply(50)
+    _, forty = guest_reply(sc.MAX_ITEMS)
+    comp = await compose(scripted(fifty, forty), request)
+    assert comp.calls == 2 and len(draft(comp).items) == sc.MAX_ITEMS
+    assert [t for _, t in comp.cut] == [i["title"] for i in fifty_items(fifty)[sc.MAX_ITEMS :]]
+
+
+async def test_a_list_that_fits_cuts_nothing() -> None:
+    request, forty = guest_reply(sc.MAX_ITEMS)
+    assert (await compose(scripted(forty), request)).cut == ()
+    assert (await compose(scripted(GOOD))).cut == ()
+
+
+def fifty_items(message: AIMessage) -> list[dict[str, Any]]:
+    return list(message.tool_calls[0]["args"]["items"])
+
+
+# --- hours and scores are numbers with fractions, not counts of whole things ----------------------
+
+SLEEP = "log my sleep, hours each night, aiming for 7 hrs"
+
+
+@pytest.mark.parametrize(
+    ("title", "unit"),
+    [
+        ("Hours slept", "hours"),
+        ("Sleep", "hrs"),
+        ("Time asleep", "hours"),
+        ("Mock test score", None),
+    ],
+)
+async def test_a_count_of_hours_or_a_score_is_a_plain_number_not_a_whole_count(
+    title: str, unit: str | None
+) -> None:
+    item = {"id": "m1", "kind": "measure", "title": title, "shape": "count_up", "unit": unit,
+            "adds_up": False, "target": 7}  # fmt: skip
+    model = scripted(reply(title="Sleep", items=[item], blocks=[block("trend", "m1")]))
+    comp = await compose(model, SLEEP)
+    (measure,) = draft(comp).items
+    assert comp.calls == 1 and measure.shape is sc.Shape.OTHER and measure.target == Decimal(7)
+
+
+async def test_a_count_of_whole_things_stays_a_count() -> None:
+    item = {"id": "m1", "kind": "measure", "title": "Push-ups", "shape": "count_up",
+            "unit": "reps", "adds_up": False, "target": 50}  # fmt: skip
+    model = scripted(reply(items=[item], blocks=[block("fill", "m1")]))
+    (measure,) = draft(await compose(model, "do 50 push-ups in one go")).items
+    assert measure.shape is sc.Shape.COUNT_UP
+
+
+def test_the_prompt_says_hours_and_scores_are_not_whole_counts() -> None:
+    low = system_prompt().lower()
+    assert "5.5 hours" in low and "never count_up" in low
+    assert "hours" in (sc.DraftItem.model_fields["shape"].description or "")
