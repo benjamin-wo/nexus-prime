@@ -64,7 +64,7 @@ export type ItemJson =
 
 export type SpaceItemJson = { id: string; kind: ItemKind; data: ItemJson };
 
-/** How a space has ended, worked out on the server: every target reached ("Done, 5 days early"), or the date passed
+/** How a space has ended, worked out on the server: every target reached ("Target reached, 5 days early"), or the date passed
  * (a neutral line, a recap of what the space holds and, until a note is written after the date, the question). */
 export type SpaceFinish = {
   state: "reached" | "passed";

@@ -85,7 +85,7 @@ export type SpaceFrameProps = {
   /** One sentence on whether the goal date will be made, worked out by the server; drawn under the goal line. */
   pace?: string | null;
   /** How the space ended (the finish panel), drawn in the hero band under the title. Its `state` marks the hero;
-   * a space that is done has no countdown, since nothing is left to count down to. */
+   * a space whose target was reached stops counting once its day has passed. */
   finish?: { state: "reached" | "passed"; node: ReactNode } | null;
 };
 
@@ -125,7 +125,9 @@ function BlockSection({ block, index }: { block: FrameBlock; index: number }) {
 }
 
 export function SpaceFrame({ look, title, goal, goalDate, today, blocks, actions, pace, finish }: SpaceFrameProps) {
-  const countdown = finish?.state === "reached" ? null : countdownFor(goalDate, today);
+  const days = countdownFor(goalDate, today);
+  // A target reached before the day keeps its countdown: the day itself is still to come.
+  const countdown = finish?.state === "reached" && days?.kind === "passed" ? null : days;
   const [first, ...rest] = blocks;
   return (
     <article className="space-frame" data-look={look}>

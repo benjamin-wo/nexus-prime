@@ -1190,7 +1190,7 @@ async def test_a_space_says_whether_it_will_make_it_and_when_it_is_done(
         assert reached["pace"] is None
         assert reached["finish"] == {
             "state": "reached",
-            "title": "Done, 23 days early",
+            "title": "Target reached, 23 days early",
             "recap": None,
             "ask": False,
             "measure_id": measure,

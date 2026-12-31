@@ -28,15 +28,16 @@ before the date ("At this pace you reach 50 around 12 Feb, 9 days before your da
 where the pace puts the figure on the goal date, rounded the cautious way and always short of the
 target ("At this pace you'd be at about 44 of 50 by 29 Jan."), and only when that is at least
 three quarters of the way from where the measure began to the target. Anything less is not said.
+With more than one target the sentence starts with the name of the measure it is about.
 Nothing is projected further ahead than 3 times the days since the first result, or 180 days.
 
 **Finish** is the page's closing note, or ``None``:
 
 - *reached*: the space has at least one measure with a target and a direction, and every one has
   its standing (the same standing the blocks show: the sum for results that add up, otherwise the
-  best) at or past the target. It says "Done, 5 days early" (or "Done on the day", or "Done on
-  Tue 5 Jan" when late or with no goal date), counted from the day the last of them first met its
-  target. It offers a new target.
+  best) at or past the target. It says "Target reached, 5 days early" (or "... on the day",
+  or "... on Tue 5 Jan" when late or with no goal date), counted from the day the last of them
+  first met its target. It offers a new target.
 - *passed*: the goal date is before today and it is not reached; this includes a space with no
   targets at all, such as a party. A one-line recap of facts the space holds (the best or total
   against each target, tasks done, money spent against the budget), and the question "How did it
@@ -87,7 +88,6 @@ WORTH_SAYING = Decimal("0.75")  # of the way to the target, below which a short 
 MAX_RECAP_MEASURES = 2
 MAX_RECAP_FACTS = 3
 
-DONE = "Done"
 PASSED_TITLE = "The date has passed"
 
 
@@ -311,11 +311,13 @@ def _count(n: int, word: str) -> str:
     return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
 
-def _early(goal: date | None, reached_on: date, today: date) -> str:
+def _early(goal: date | None, reached_on: date, today: date, targets: int) -> str:
+    """Says the target was reached, never that it is all over: the day itself may be ahead."""
+    said = "Target reached" if targets == 1 else "Targets reached"
     if goal is None or reached_on > goal:
-        return f"{DONE} on {day_text(reached_on, today)}"
+        return f"{said} on {day_text(reached_on, today)}"
     days = (goal - reached_on).days
-    return f"{DONE} on the day" if days == 0 else f"{DONE}, {_count(days, 'day')} early"
+    return f"{said} on the day" if days == 0 else f"{said}, {_count(days, 'day')} early"
 
 
 def _amount(money: Money) -> str:
@@ -397,7 +399,8 @@ def _finish(
     if judged and all(_met(m, standing(m, rs)) and rs for _, m, rs in judged):
         days = [_first_met(m, rs) for _, m, rs in judged]
         reached_on = max(d for d in days if d is not None)
-        return Finish("reached", _early(goal, reached_on, today), None, False, str(judged[0][0].id))
+        title = _early(goal, reached_on, today, len(judged))
+        return Finish("reached", title, None, False, str(judged[0][0].id))
     if goal is not None and goal < today:
         recap = None if hidden else _recap(space, items, targeted, ctx)
         return Finish("passed", PASSED_TITLE, recap, _asked(space, items, ctx), None)
@@ -429,5 +432,7 @@ def progress(
             if _direction(m) is None or (results and _met(m, standing(m, results))):
                 continue
             pace = _pace_for(m, results, space, ctx.today)  # the first one decides, even if silent
+            if pace and sum(_direction(t) is not None for _, t in targeted) > 1:
+                pace = f"{m.label}: {pace[:1].lower()}{pace[1:]}"  # say which target it means
             break
     return Progress(pace, finish)

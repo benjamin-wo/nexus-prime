@@ -272,7 +272,7 @@ def progress_text(view: SpaceView) -> str:
         return "\n".join(lines)
     if done.state == "reached":
         lines.append(
-            f"Finished: every target is reached ({q(done.title, 60)}). The page offers 'Set a "
+            f"Every target is reached ({q(done.title, 60)}). The page offers 'Set a "
             "new target' and 'Archive'. Never archive on your own: offer it, and archive only if "
             "the user says so (close_space)."
         )

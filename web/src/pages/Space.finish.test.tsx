@@ -42,7 +42,7 @@ function detail(over: Partial<SpaceDetail> = {}): SpaceDetail {
   };
 }
 
-const REACHED: SpaceFinish = { state: "reached", title: "Done, 23 days early", recap: null, ask: false, measure_id: "m1" };
+const REACHED: SpaceFinish = { state: "reached", title: "Target reached, 23 days early", recap: null, ask: false, measure_id: "m1" };
 const PASSED: SpaceFinish = { state: "passed", title: "The date has passed", recap: "Best 8 of 12.", ask: true, measure_id: null };
 
 function open(space: SpaceDetail, extra: Record<string, (body: unknown) => unknown> = {}) {
@@ -77,13 +77,13 @@ describe("a space with a pace", () => {
 });
 
 describe("a space that is done", () => {
-  it("shows the finish in place of the countdown and offers a new target and Archive", async () => {
+  it("shows the finish, keeps the countdown to the day, and offers a new target and Archive", async () => {
     open(detail({ finish: REACHED }));
-    const finish = await screen.findByRole("region", { name: "Done, 23 days early" });
+    const finish = await screen.findByRole("region", { name: "Target reached, 23 days early" });
     expect(within(finish).getByRole("button", { name: "Set a new target" })).toBeEnabled();
     expect(within(finish).getByRole("button", { name: "Archive" })).toBeEnabled();
     expect(within(finish).queryByRole("button", { name: "How did it go?" })).toBeNull();
-    expect(screen.queryByText(/days left/)).toBeNull(); // nothing is left to count down to
+    expect(screen.getByText(/days left/)).toBeInTheDocument(); // the day itself is still ahead
     expect(document.querySelector('[data-finish="reached"]')).not.toBeNull();
     expect(finish.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(finish.querySelector('[data-art="chequer"]')).not.toBeNull(); // the track look
@@ -91,7 +91,7 @@ describe("a space that is done", () => {
 
   it("hangs bunting in the party look", async () => {
     open(detail({ look: "party", finish: REACHED }));
-    const finish = await screen.findByRole("region", { name: "Done, 23 days early" });
+    const finish = await screen.findByRole("region", { name: "Target reached, 23 days early" });
     expect(finish.querySelector('[data-art="bunting"]')).not.toBeNull();
   });
 
@@ -108,13 +108,13 @@ describe("a space that is done", () => {
     const calls = open(detail({ finish: REACHED }), {
       "POST /spaces/s1/archive": () => ({ space: archived, undo: { token: "tok", label: "Archived Spring reading." }, changed: [] }),
     });
-    await screen.findByRole("region", { name: "Done, 23 days early" });
+    await screen.findByRole("region", { name: "Target reached, 23 days early" });
     expect(calls.filter((c) => c.method === "POST")).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Archive" }));
     expect(await screen.findByText("Archived Spring reading.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
     expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(["/spaces/s1/archive"]);
-    expect(screen.queryByRole("region", { name: "Done, 23 days early" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Target reached, 23 days early" })).toBeNull();
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
   });
 });

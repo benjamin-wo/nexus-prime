@@ -8,7 +8,7 @@ import type { Look } from "../../spaces/types";
  * How a space has ended, drawn in its hero (ADR 0009, DESIGN.md "Spaces"). The server decides which it is and what it
  * says (`finish`, from `domain/space_progress.py`); this only draws it and hands what the person taps up.
  *
- * - reached: "Done, 5 days early" under a strip of the look (a chequered flag for track, bunting for party), with
+ * - reached: "Target reached, 5 days early" under a strip of the look (a chequered flag for track, bunting for party), with
  *   "Set a new target" and "Archive";
  * - passed: a plain heading, one line of facts the space holds and, until a note was written after the date, the
  *   question "How did it go?", which opens the add-note form, with "Archive".

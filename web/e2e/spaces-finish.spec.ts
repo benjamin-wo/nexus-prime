@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { fakeApi } from "./fake-api";
 
-// The pace line and the finish of a space (ADR 0009): a sentence near the title, "Done" in the hero when every target is
+// The pace line and the finish of a space (ADR 0009): a sentence near the title, "Target reached" in the hero when every target is
 // reached, and a plain closing note with "How did it go?" once the date has passed. The server's rules are tested
 // in its own tests; here the stand-in server is told what to say and the page is driven. Set SHOT_DIR to also save
 // pictures of each state in both looks, on a phone and on a wide screen, named finish-*.png.
@@ -12,7 +12,7 @@ const TRAIN = "/spaces/sp-train";
 const DINNER = "/spaces/sp-dinner";
 
 const PACE = "At this pace you reach 30 around 12 Feb, 30 days before your date.";
-const REACHED = { state: "reached", title: "Done, 5 days early", recap: null, ask: false, measure_id: "m-push" } as const;
+const REACHED = { state: "reached", title: "Target reached, 5 days early", recap: null, ask: false, measure_id: "m-push" } as const;
 const PASSED = { state: "passed", title: "The date has passed", recap: "Best 22 of 30; 1 of 3 tasks done.", ask: true, measure_id: null } as const;
 
 type State = Awaited<ReturnType<typeof fakeApi>>;
@@ -47,13 +47,13 @@ test.describe("the pace", () => {
 });
 
 test.describe("a space that is done", () => {
-  test("shows Done in place of the countdown, offers a new target and archives only when asked", async ({ page }) => {
+  test("says the target is reached beside the countdown, offers a new target and archives only when asked", async ({ page }) => {
     const state = await fakeApi(page, { spaces: true });
     reach(state);
     await page.goto(TRAIN);
-    const finish = page.getByRole("region", { name: "Done, 5 days early" });
+    const finish = page.getByRole("region", { name: "Target reached, 5 days early" });
     await expect(finish).toBeVisible();
-    await expect(page.getByText(/days left/)).toHaveCount(0);
+    await expect(page.getByText(/days left/)).toBeVisible();
     await expect(finish.locator("svg[data-art='chequer']")).toBeVisible();
     await noSidewaysScroll(page);
 
@@ -67,10 +67,10 @@ test.describe("a space that is done", () => {
     await finish.getByRole("button", { name: "Archive" }).click();
     const toast = page.getByRole("status").filter({ hasText: /\S/ }).last();
     await expect(toast).toContainText("Archived Spring 10K.");
-    await expect(page.getByRole("region", { name: "Done, 5 days early" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Target reached, 5 days early" })).toHaveCount(0);
     await expect(page.getByText("Archived", { exact: true })).toBeVisible();
     await toast.getByRole("button", { name: "Undo" }).click();
-    await expect(page.getByRole("region", { name: "Done, 5 days early" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Target reached, 5 days early" })).toBeVisible();
   });
 
   test("has no motion under reduced motion", async ({ page }) => {
@@ -144,7 +144,7 @@ if (SHOTS) {
     {
       name: "reached-party",
       id: "sp-dinner",
-      set: (s) => void (s.spaces.spaces.find((x) => x.id === "sp-dinner")!.finish = { state: "reached", title: "Done on Tue 5 Jan", recap: null, ask: false, measure_id: "m-x" }),
+      set: (s) => void (s.spaces.spaces.find((x) => x.id === "sp-dinner")!.finish = { state: "reached", title: "Target reached on Tue 5 Jan", recap: null, ask: false, measure_id: "m-x" }),
     },
     {
       name: "passed-track",

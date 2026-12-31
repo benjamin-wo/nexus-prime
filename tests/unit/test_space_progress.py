@@ -396,7 +396,7 @@ def two_measures() -> tuple[Scene, Item, Item]:
 
 def test_the_measure_the_earliest_block_shows_decides() -> None:
     s, books, poems = two_measures()
-    assert s.pace() == "At this pace you reach 40 around 2 Feb, 19 days before your date."
+    assert s.pace() == "Books: at this pace you reach 40 around 2 Feb, 19 days before your date."
     layout = {
         "blocks": [
             {"block": "trend", "version": 1, "items": [str(poems.id)], "heading": "Poems"},
@@ -404,7 +404,7 @@ def test_the_measure_the_earliest_block_shows_decides() -> None:
         ]
     }
     s.space = with_layout(s.space, layout, s.items, NOW)
-    assert s.pace() == "At this pace you reach 40 around 31 Jan, 21 days before your date."
+    assert s.pace() == "Poems: at this pace you reach 40 around 31 Jan, 21 days before your date."
 
 
 def test_a_measure_already_reached_is_passed_over_for_the_next() -> None:
@@ -413,7 +413,7 @@ def test_a_measure_already_reached_is_passed_over_for_the_next() -> None:
     poems = s.measure(label="Poems", target="40", adds_up=False)
     s.results(books, (0, "5"))
     s.results(poems, (0, "10"), (4, "14"), (8, "18"))
-    assert s.pace() == "At this pace you reach 40 around 31 Jan, 21 days before your date."
+    assert s.pace() == "Poems: at this pace you reach 40 around 31 Jan, 21 days before your date."
 
 
 def test_the_first_measure_decides_even_when_it_has_too_little_to_say() -> None:
@@ -452,7 +452,7 @@ def test_every_target_met_is_done_and_says_how_early() -> None:
     assert done is not None
     assert (done.state, done.title, done.ask, done.recap) == (
         "reached",
-        "Done, 10 days early",
+        "Target reached, 10 days early",
         False,
         None,
     )
@@ -464,18 +464,18 @@ def test_done_is_counted_from_the_day_the_target_was_first_met() -> None:
     book = s.measure(target="10")
     s.results(book, (0, "5"), (4, "6"), (7, "20"))
     assert s.at().finish is not None
-    assert finish_of(s).title == "Done, 10 days early"
+    assert finish_of(s).title == "Target reached, 10 days early"
 
 
 def test_one_day_early_is_singular_and_the_day_itself_is_on_the_day() -> None:
     one = Scene("2027-01-06")
     book = one.measure(target="10")
     one.results(book, (0, "5"), (4, "6"))
-    assert finish_of(one).title == "Done, 1 day early"
+    assert finish_of(one).title == "Target reached, 1 day early"
     same = Scene("2027-01-05")
     book = same.measure(target="10")
     same.results(book, (0, "5"), (4, "6"))
-    assert finish_of(same).title == "Done on the day"
+    assert finish_of(same).title == "Target reached on the day"
 
 
 def test_done_after_the_date_is_named_by_its_day_in_neutral_words() -> None:
@@ -484,14 +484,14 @@ def test_done_after_the_date_is_named_by_its_day_in_neutral_words() -> None:
     s.results(book, (0, "5"), (4, "6"))
     done = s.at().finish
     assert done is not None
-    assert (done.state, done.title) == ("reached", "Done on Tue 5 Jan")
+    assert (done.state, done.title) == ("reached", "Target reached on Tue 5 Jan")
 
 
 def test_done_with_no_goal_date_is_named_by_its_day() -> None:
     s = Scene(None)
     book = s.measure(target="10")
     s.results(book, (0, "5"), (4, "6"))
-    assert finish_of(s).title == "Done on Tue 5 Jan"
+    assert finish_of(s).title == "Target reached on Tue 5 Jan"
 
 
 def test_done_with_several_targets_waits_for_the_last_and_counts_from_it() -> None:
@@ -503,7 +503,7 @@ def test_done_with_several_targets_waits_for_the_last_and_counts_from_it() -> No
     s.results(poems, (6, "41"))
     done = s.at().finish
     assert done is not None
-    assert done.title == "Done, 8 days early"  # the poems, on 7 Jan
+    assert done.title == "Targets reached, 8 days early"  # the poems, on 7 Jan
     assert done.measure_id == str(books.id)
 
 
@@ -511,7 +511,7 @@ def test_a_time_target_met_by_the_best_result_is_done() -> None:
     s = Scene("2027-01-15")
     run = s.measure(label="5 km", unit="distance_time", distance_m=5000, target="1200")
     s.results(run, (0, "1500"), (4, "1190"), (8, "1300"))  # the best counts, not the latest
-    assert finish_of(s).title == "Done, 10 days early"
+    assert finish_of(s).title == "Target reached, 10 days early"
 
 
 def test_an_empty_measure_with_a_lower_target_is_not_done() -> None:

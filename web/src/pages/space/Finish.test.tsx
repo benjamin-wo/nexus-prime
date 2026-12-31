@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SpaceFinish } from "../../api/spaces";
 import { Finish } from "./Finish";
 
-const REACHED: SpaceFinish = { state: "reached", title: "Done on Tue 5 Jan", recap: null, ask: false, measure_id: "m1" };
+const REACHED: SpaceFinish = { state: "reached", title: "Target reached on Tue 5 Jan", recap: null, ask: false, measure_id: "m1" };
 const PASSED: SpaceFinish = { state: "passed", title: "The date has passed", recap: "8 of 9 tasks done; 940.00 of 1,000.00 SGD spent.", ask: true, measure_id: null };
 
 function show(finish: SpaceFinish, extra: { look?: "track" | "party"; disabled?: boolean } = {}) {
@@ -17,7 +17,7 @@ function show(finish: SpaceFinish, extra: { look?: "track" | "party"; disabled?:
 describe("Finish", () => {
   it("names the section by its title and calls back with the measure for a new target", async () => {
     const { onNewTarget, onAsk, onArchive } = show(REACHED);
-    expect(screen.getByRole("region", { name: "Done on Tue 5 Jan" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Target reached on Tue 5 Jan" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Set a new target" }));
     expect(onNewTarget).toHaveBeenCalledWith("m1");
     await userEvent.click(screen.getByRole("button", { name: "Archive" }));

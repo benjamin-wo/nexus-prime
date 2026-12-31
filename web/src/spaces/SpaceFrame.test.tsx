@@ -124,7 +124,7 @@ describe("SpaceFrame: pace and finish", () => {
     expect(pace.closest("header")).toContainElement(screen.getByRole("heading", { level: 1 }));
   });
 
-  it("draws the finish in the hero before the first block, and drops the countdown only when done", () => {
+  it("draws the finish in the hero before the first block, and keeps the countdown until the day has passed", () => {
     const node = <p>The finish</p>;
     const { rerender, container } = render(
       <SpaceFrame look="track" title="Reading" goalDate="2027-01-20" today="2026-12-28" blocks={[block("a", "Books")]} finish={{ state: "reached", node }} />,
@@ -132,10 +132,12 @@ describe("SpaceFrame: pace and finish", () => {
     const hero = container.querySelector(".space-hero")!;
     expect(hero).toHaveAttribute("data-finish", "reached");
     expect(within(hero as HTMLElement).getByText("The finish")).toBeInTheDocument();
-    expect(screen.queryByText(/days left/)).toBeNull();
+    expect(screen.getByText(/days left/)).toBeInTheDocument();
     expect(screen.getByText("The finish").compareDocumentPosition(screen.getByRole("heading", { level: 2, name: "Books" }))).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
+    rerender(<SpaceFrame look="track" title="Reading" goalDate="2026-12-20" today="2026-12-28" blocks={[]} finish={{ state: "reached", node }} />);
+    expect(screen.queryByText(/Passed/)).toBeNull();
     rerender(<SpaceFrame look="track" title="Reading" goalDate="2026-12-20" today="2026-12-28" blocks={[]} finish={{ state: "passed", node }} />);
     expect(screen.getByText(/Passed/).closest("p")).toHaveTextContent("Passed 8 days ago");
     expect(container.querySelector(".space-hero")).toHaveAttribute("data-finish", "passed");

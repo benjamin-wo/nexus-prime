@@ -1312,7 +1312,7 @@ async def test_read_space_says_when_every_target_is_reached_and_never_archives_i
     await on(uow, alice)
     said = await make_dated(uow, alice, date(2026, 11, 1), (*SEP, ("2026-09-25", "5")))
     text, _, _ = await run(uow, alice, "read_space", {"space": str(said)})
-    assert 'Finished: every target is reached ("Done, 37 days early")' in text
+    assert 'Every target is reached ("Target reached, 37 days early")' in text
     assert "Never archive on your own" in text and "At this pace" not in text
     assert "there is no estimate" in text
     assert (await space_cases.get_space(uow(), alice, said, now=NOW)).space.status.value == "active"
