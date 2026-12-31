@@ -337,6 +337,8 @@ export type Expected = {
   direction: "in" | "out";
   amount: Money | null;
   home: Money | null;
+  /** Fell due on this earlier day and is still unpaid: it is counted as due on the day shown. */
+  overdue_since?: string | null;
 };
 export type CashDay = {
   day: string;

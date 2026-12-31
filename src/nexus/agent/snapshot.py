@@ -174,7 +174,10 @@ async def _month_end(ctx: ToolContext) -> str:
                 f" {'+' if i.direction is Direction.IN else '-'}{outlook_cases.plain(i.amount)}"
             )
         what = "payday" if i.kind is ExpectedKind.SALARY else i.name
-        named.append(f"{what} {i.day:%-d %b}{amount}")
+        when = f"{i.day:%-d %b}"
+        if i.overdue_since is not None:
+            when = f"overdue since {i.overdue_since:%-d %b}, due now"
+        named.append(f"{what} {when}{amount}")
     if len(ranked) > MONTH_END_ITEMS:
         named.append(f"+{len(ranked) - MONTH_END_ITEMS} more")
     return (

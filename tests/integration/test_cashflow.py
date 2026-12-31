@@ -159,3 +159,47 @@ async def test_payments_that_arent_spending_are_still_expected(uow: UowFactory) 
     (fund,) = {d.day: d for d in flow.days}[date(2026, 9, 25)].expected
     assert (fund.name, fund.direction, fund.home) == ("Index fund", Direction.OUT, sgd("500"))
     assert not fund.spending
+
+
+async def test_an_unpaid_overdue_bill_is_still_to_go_out_and_shown_as_due_now(
+    uow: UowFactory,
+) -> None:
+    user = await person(uow)
+    rent = await bill_cases.add_bill(
+        uow(), user, "Rent", date(2026, 9, 12), Cadence.MONTHLY, sgd("1800"), now=NOW
+    )
+    later = sg(15 + 3)  # 18 Sep: rent fell due on the 12th and wasn't marked paid
+    flow = await cash_flow(uow, RATES, user, *SEPT, now=later)
+    by_day = {d.day: d for d in flow.days}
+    assert [e.name for e in by_day[date(2026, 9, 12)].expected] == []  # not on its old day
+    (item,) = by_day[date(2026, 9, 18)].expected  # but still to go out, today
+    assert (item.name, item.home, item.overdue_since) == ("Rent", sgd("1800"), date(2026, 9, 12))
+    assert flow.expected_out == sgd("1800")  # once
+
+    # Next month's rent is a separate occurrence: counted on its own day, not as overdue.
+    october = await cash_flow(uow, RATES, user, date(2026, 10, 1), date(2026, 10, 31), now=later)
+    (next_rent,) = [e for d in october.days for e in d.expected]
+    assert next_rent.overdue_since is None
+
+    # Marked paid: no longer expected.
+    await bill_cases.mark_paid(uow, user, rent.id, now=later, due=date(2026, 9, 12))
+    paid = await cash_flow(uow, RATES, user, *SEPT, now=later)
+    assert paid.expected_out == sgd("0")
+
+
+async def test_a_skipped_overdue_bill_and_an_ancient_one_are_not_expected(
+    uow: UowFactory,
+) -> None:
+    user = await person(uow)
+    gym = await bill_cases.add_bill(
+        uow(), user, "Gym", date(2026, 9, 10), Cadence.ONCE, sgd("90"), now=NOW
+    )
+    await bill_cases.add_bill(
+        uow(), user, "Old tax", date(2026, 9, 1), Cadence.ONCE, sgd("500"), now=sg(2)
+    )
+    later = sg(17)  # the gym is 7 days late; the tax 16 days (past the grace the bills list uses)
+    flow = await cash_flow(uow, RATES, user, *SEPT, now=later)
+    assert [e.name for d in flow.days for e in d.expected] == ["Gym"]
+    await bill_cases.skip(uow, user, gym.id, now=later)
+    skipped = await cash_flow(uow, RATES, user, *SEPT, now=later)
+    assert [e for d in skipped.days for e in d.expected] == []

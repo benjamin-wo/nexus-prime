@@ -194,8 +194,9 @@ async def month_plan(uow: UowFactory, rates: RateSource, user: User, *, now: dat
     due_out = Money.zero(home)
     spending_ahead = Money.zero(home)  # the part of due_out that will count against the budget
     salary_due = Money.zero(home)
-    # Today's unpaid items count as still due; payday only from tomorrow (today's may be
-    # logged already, and is then in the income received).
+    # Today's unpaid items, and bills that fell due in the last week and are still unpaid,
+    # count as still due; payday only from tomorrow (today's may be logged already, and is
+    # then in the income received).
     for _, item in await expected_between(uow, rates, user, today, last_day, now=now):
         if item.home is None:
             if item.name not in skipped:

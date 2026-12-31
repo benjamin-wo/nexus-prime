@@ -11,6 +11,7 @@ import pytest
 from langchain_core.messages import ToolMessage
 
 from nexus.agent import snapshot as snapshot_module
+from nexus.agent.outlook_text import describe_outlook
 from nexus.agent.snapshot import money_snapshot
 from nexus.agent.tools import ToolContext
 from nexus.application import bills as bill_cases
@@ -74,6 +75,37 @@ async def test_the_users_scenario_is_the_seeds_figures(uow: UowFactory) -> None:
     assert by_name["Salary"].amount == sgd("4798") and by_name["Electricity"].amount is None
     # Rent (1 Nov) and Netflix (12 Nov) are past, so they are not expected again.
     assert "Rent" not in by_name and "Netflix" not in by_name
+
+
+async def test_an_unpaid_overdue_bill_still_comes_off_what_is_left_to_spend(
+    uow: UowFactory,
+) -> None:
+    """Rent fell due three days ago and isn't marked paid: it is still to go out, due now,
+    in the outlook, Home's left to spend and the snapshot, and not twice."""
+    user = await november(uow, 6150)
+    before = await month_outlook(uow, RATES, user, now=NOV)
+    plan_before = await month_plan(uow, RATES, user, now=NOV)
+    rent = await bill_cases.add_bill(
+        uow(), user, "Studio rent", date(2026, 11, 10), Cadence.MONTHLY, sgd("1800"), now=NOV
+    )
+    o = await month_outlook(uow, RATES, user, now=NOV)
+    (late,) = [i for i in o.items if i.name == "Studio rent"]
+    assert (late.day, late.overdue_since, late.amount) == (
+        date(2026, 11, 13),
+        date(2026, 11, 10),
+        sgd("1800"),
+    )
+    assert o.expected_out == before.expected_out + sgd("1800")
+    plan = await month_plan(uow, RATES, user, now=NOV)
+    assert plan.left_to_spend == plan_before.left_to_spend - sgd("1800")
+    text = await money_snapshot(ToolContext(user, uow, NOV, RATES))
+    assert "Studio rent overdue since 10 Nov, due now -1,800.00" in text
+    assert "overdue since Tue 10 Nov" in describe_outlook(o)
+
+    await bill_cases.skip(uow, user, rent.id, now=NOV)
+    after = await month_outlook(uow, RATES, user, now=NOV)
+    assert "Studio rent" not in {i.name for i in after.items}
+    assert after.expected_out == before.expected_out
 
 
 async def test_with_no_amounts_given_it_is_homes_left_to_spend(uow: UowFactory) -> None:

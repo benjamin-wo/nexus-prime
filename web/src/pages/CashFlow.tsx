@@ -19,6 +19,13 @@ const EXPECTED_KINDS: Record<string, string> = {
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/** "1 Oct" for a plain date, whatever the browser's timezone. */
+function shortDay(day: string): string {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
+}
+
 function isZero(money: Money): boolean {
   return Number(money.amount) === 0;
 }
@@ -141,6 +148,8 @@ function DayDetail({ day, today }: { day: CashDay; today: string }) {
               key={n}
               title={e.name}
               sub={`${EXPECTED_KINDS[e.kind] ?? "Payday"}${
+                e.overdue_since ? ` · due now, overdue since ${shortDay(e.overdue_since)}` : ""
+              }${
                 e.amount && e.home && e.amount.currency !== e.home.currency ? ` · about ${formatMoney(e.home)}` : ""
               }`}
               trailing={

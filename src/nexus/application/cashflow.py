@@ -14,12 +14,13 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from nexus.application import fx
+from nexus.application import scheduled_moves as moves
 from nexus.application.fx import RateSource
 from nexus.application.ports import UnitOfWork
 from nexus.domain.errors import InvalidInput
 from nexus.domain.ledger import Direction, User
 from nexus.domain.money import Money
-from nexus.domain.planning import due_dates, paydays
+from nexus.domain.planning import OVERDUE_GRACE, Bill, due_dates, paydays
 from nexus.domain.recurring import SubscriptionStatus, next_charge
 
 type UowFactory = Callable[[], UnitOfWork]
@@ -45,6 +46,9 @@ class Expected:
     # Whether it counts as spending (against budgets) once it happens: a bill that does, a
     # subscription. Not a move to the user's own wallet, a trip set-aside or income.
     spending: bool
+    # Set when a bill fell due on this earlier day and is still neither paid nor skipped: it is
+    # shown (and counted) on the day it is looked at, as due now.
+    overdue_since: date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +183,10 @@ async def expected_between(
 ) -> list[tuple[date, Expected]]:
     """What's expected on each day of [start, end] (not before today), with ``home`` set
     where the amount is known and has a rate (today's). Scheduled payments already marked
-    paid are left out, and payday only from tomorrow on: today's may already be logged."""
+    paid or skipped are left out, and payday only from tomorrow on: today's may already be
+    logged. A bill that fell due within the last week (as far back as the bills list counts
+    as overdue) and is still open is expected today, with ``overdue_since``, once: when the
+    range takes in today."""
     today = now.astimezone(ZoneInfo(user.timezone)).date()
     found = await _expected(uow, user, start, end, today)
     wanted = {(e.amount.currency, today) for _, e in found if e.amount is not None}
@@ -196,6 +203,7 @@ async def expected_between(
                 if e.amount is not None
                 else None,
                 spending=e.spending,
+                overdue_since=e.overdue_since,
             ),
         )
         for day, e in found
@@ -210,28 +218,56 @@ async def _expected(
         bills = await tx.planning.list_bills(user.id)
         wallets = {w.id: w for w in await tx.ledger.list_wallets(user.id)}
         paid: set[tuple[UUID, date]] = set()  # marked paid or done, or skipped
+        # Late ones are looked for only when the range takes in today; the bills list counts
+        # a due date as overdue for a week, so that is as far back as they are.
+        late_from = today - OVERDUE_GRACE if start <= today <= end else today
+        before = min(start, today)  # what the range itself already lists from `start` on
+        overdue: list[tuple[Bill, date]] = []
         for bill in bills:
-            for o in await tx.planning.occurrences(user.id, bill.id, start):
+            for o in await tx.planning.occurrences(user.id, bill.id, min(start, late_from)):
                 if o.paid_at is not None or o.skipped_at is not None:
                     paid.add((bill.id, o.due))
+            for due in due_dates(bill.anchor, bill.cadence, late_from, before - timedelta(days=1)):
+                if (bill.id, due) in paid:
+                    continue
+                wallet = wallets.get(bill.wallet_id) if bill.wallet_id else None
+                if (  # a move that is already logged was made, just never marked
+                    wallet is not None
+                    and bill.amount is not None
+                    and await moves.find_matching_move(
+                        tx.ledger,
+                        user.id,
+                        to_wallet_id=wallet.id,
+                        amount=bill.amount,
+                        due=due,
+                        tz=ZoneInfo(user.timezone),
+                    )
+                ):
+                    continue
+                overdue.append((bill, due))
         subscriptions = await tx.planning.list_subscriptions(user.id)
         schedule = await tx.planning.get_salary_schedule(user.id)
         trips = [t for t in await tx.trips.list_trips(user.id) if t.set_aside is not None]
 
-    for bill in bills:
+    def expected_bill(bill: Bill, late: date | None = None) -> Expected:
         # A scheduled move is still money out of the main account, so it is counted like a bill.
         wallet = wallets.get(bill.wallet_id) if bill.wallet_id else None
-        kind = ExpectedKind.MOVE if wallet else ExpectedKind.BILL
-        name = f"{bill.name} → {wallet.name}" if wallet else bill.name
-        spending = bill.spending and wallet is None  # a move to a wallet is never spending
+        return Expected(
+            ExpectedKind.MOVE if wallet else ExpectedKind.BILL,
+            f"{bill.name} → {wallet.name}" if wallet else bill.name,
+            Direction.OUT,
+            bill.amount,
+            None,
+            spending=bill.spending and wallet is None,  # a move to a wallet is never spending
+            overdue_since=late,
+        )
+
+    for bill in bills:
         for due in due_dates(bill.anchor, bill.cadence, start, end):
             if (bill.id, due) not in paid:
-                found.append(
-                    (
-                        due,
-                        Expected(kind, name, Direction.OUT, bill.amount, None, spending=spending),
-                    )
-                )
+                found.append((due, expected_bill(bill)))
+    for bill, due in overdue:
+        found.append((today, expected_bill(bill, due)))
     for sub in subscriptions:
         if sub.status is not SubscriptionStatus.ACTIVE:
             continue

@@ -37,7 +37,10 @@ async def _cash_flow(ctx: ToolContext, a: CashFlowArgs) -> ToolResult:
         for e in d.expected:
             sign = "+" if e.direction is Direction.IN else "-"
             amount = f"{sign}{e.amount}" if e.amount else "amount not set"
-            lines.append(f"{d.day:%a %-d %b}: {e.name} ({e.kind.value}) {amount}")
+            when = f"{d.day:%a %-d %b}"
+            if e.overdue_since is not None:
+                when += f" (due now, overdue since {e.overdue_since:%a %-d %b})"
+            lines.append(f"{when}: {e.name} ({e.kind.value}) {amount}")
     if not lines:
         return ToolResult(
             f"Nothing expected in the next {a.days} days: no bills, tracked subscriptions "

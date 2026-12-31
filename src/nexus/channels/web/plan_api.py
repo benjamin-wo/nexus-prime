@@ -434,6 +434,7 @@ class ExpectedOut(Model):
     direction: str
     amount: MoneyOut | None
     home: MoneyOut | None
+    overdue_since: date | None = None  # fell due earlier, still unpaid: counted as due today
 
 
 class CashDayOut(Model):
@@ -495,6 +496,7 @@ async def cashflow(
                         direction=e.direction.value,
                         amount=money(e.amount) if e.amount else None,
                         home=money(e.home) if e.home else None,
+                        overdue_since=e.overdue_since,
                     )
                     for e in d.expected
                 ],
