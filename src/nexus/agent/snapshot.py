@@ -224,9 +224,16 @@ async def _wallets(ctx: ToolContext) -> str:
     names = ", ".join(f"{w.name} ({', '.join(_wallet_facts(w, w.id == usual_id))})" for w in others)
     line = f"Wallets besides the main account: {names}."
     figures = await month_figures(ctx.uow, rates(ctx), ctx.user, now=ctx.now)
-    away = f"Saved this month: {_money(figures.put_away)}"
+    away = f"Moved into savings and investments this month: {_money(figures.put_away)}"
     if figures.saving_rate is not None:
         away += f" ({(figures.saving_rate * 100).quantize(Decimal(1))}% of income)"
+    # Money moved is not money left over: a month can end well ahead with nothing moved.
+    left = figures.income - figures.spent
+    if figures.income.is_positive:
+        away += (
+            f". Left over so far, income less spending: {_money(left)} (not the same thing: "
+            "it is still in the main account unless the user moves it, so don't call it saved)"
+        )
     return f"{line} {away}."
 
 

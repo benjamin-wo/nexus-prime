@@ -577,7 +577,7 @@ async def test_the_snapshot_lists_wallets_and_what_was_put_away(
     ctx = ToolContext(user, uow, NOW)
     plain = await money_snapshot(ctx)
     assert (
-        "Saved this month" not in plain and "Wallets besides" not in plain
+        "Moved into savings" not in plain and "Wallets besides" not in plain
     )  # only the main account
 
     w = await with_wallets(uow, alice)
@@ -590,12 +590,13 @@ async def test_the_snapshot_lists_wallets_and_what_was_put_away(
     assert (
         "Wallets besides the main account: Card (card), Cash (cash), "
         "IBKR (investment, also interactive brokers), "
-        "Savings (savings). Saved this month: 800.00 SGD (16% of income)."
+        "Savings (savings). Moved into savings and investments this month: 800.00 SGD "
+        "(16% of income). Left over so far, income less spending: 5,000.00 SGD"
     ) in text
     assert "spent 0.00 SGD in 0 transactions, received 5,000.00 SGD" in text
 
     await move(uow, alice, "300", w["Savings"], w["Main account"])
-    assert "Saved this month: 500.00 SGD (10% of income)." in await money_snapshot(ctx)
+    assert "this month: 500.00 SGD (10% of income)." in await money_snapshot(ctx)
 
 
 async def test_the_system_prompt_tells_a_move_from_an_expense(
@@ -613,3 +614,21 @@ async def test_the_system_prompt_tells_a_move_from_an_expense(
         "instruction you can't carry out",
     ):
         assert phrase in system, phrase
+
+
+async def test_the_snapshot_tells_money_moved_from_money_left_over(
+    uow: UowFactory, alice: UserId
+) -> None:
+    """A month 4,539.97 ahead with nothing moved to savings must not read as saving nothing."""
+    user = await get_user(uow(), alice)
+    await with_wallets(uow, alice)
+    await log_transaction(
+        uow(), alice, NewTransaction(Direction.IN, sgd("5000"), NOW, counterparty="Acme")
+    )
+    await log_transaction(
+        uow(), alice, NewTransaction(Direction.OUT, sgd("460.03"), NOW, counterparty="Rent share")
+    )
+    text = await money_snapshot(ToolContext(user, uow, NOW))
+    assert "Moved into savings and investments this month: 0.00 SGD (0% of income)" in text
+    assert "Left over so far, income less spending: 4,539.97 SGD" in text
+    assert "Saved this month" not in text
