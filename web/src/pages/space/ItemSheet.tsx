@@ -477,7 +477,7 @@ export function ItemSheet({
         </div>
       }
     >
-      <p className="sr-only" role="status" aria-live="polite">
+      <p className={announce ? "caption space-saved" : "sr-only"} role="status" aria-live="polite">
         {announce && <span key={announce.id}>{announce.text}</span>}
       </p>
       <div className="space-form">

@@ -149,7 +149,8 @@ export function useSpaceCache() {
   return useMemo(
     () => ({
       put(space: SpaceDetail) {
-        client.setQueryData(spaceKey.one(space.id), space);
+        // Two quick changes can be answered out of order: an older answer never replaces a newer one.
+        client.setQueryData<SpaceDetail>(spaceKey.one(space.id), (was) => (was && was.version > space.version ? was : space));
         void client.invalidateQueries({ queryKey: spaceKey.list });
       },
       forget(id: string) {

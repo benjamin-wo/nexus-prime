@@ -46,6 +46,15 @@ export function SpacePage({ me }: { me: Me }) {
   const next = () => (counter.current += 1);
   const toast = useCallback((message: string, action?: ToastAction) => setSay({ id: next(), message, action }), []);
   const closeToast = useCallback(() => setSay(null), []);
+  // What "Save and add another" last saved: the sheet says it, and its toast (with Undo) waits until the sheet closes,
+  // since it would lie over the fields being typed in.
+  const held = useRef<{ message: string; action?: ToastAction } | null>(null);
+  const closeSheet = useCallback(() => {
+    setSheet(null);
+    const last = held.current;
+    held.current = null;
+    if (last) toast(last.message, last.action);
+  }, [toast]);
   // A sheet that opens takes the last toast with it: it would lie over the sheet's own fields.
   const opened = sheet?.id;
   useEffect(() => {
@@ -89,9 +98,15 @@ export function SpacePage({ me }: { me: Me }) {
         const change = await request.send(opId);
         ops.current.delete(request.key);
         cache.put(change.space);
-        if (!opts?.keepOpen) setSheet(null);
         const note = request.key.startsWith("add:") ? unseenNote(change.changed, change.space.blocks) : "";
-        toast(request.message + note, change.undo ? { label: "Undo", run: () => void undo(change.undo!.token) } : undefined);
+        const message = request.message + note;
+        const action = change.undo ? { label: "Undo", run: () => void undo(change.undo!.token) } : undefined;
+        if (opts?.keepOpen) held.current = { message, action };
+        else {
+          held.current = null;
+          setSheet(null);
+          toast(message, action);
+        }
         return null;
       } catch (e) {
         const status = e instanceof ApiError ? e.status : 0;
@@ -305,7 +320,7 @@ export function SpacePage({ me }: { me: Me }) {
         }
       />
       {sheet && "item" in sheet && (
-        <ItemSheet key={sheet.id} space={space} target={sheet.item} home={home} onClose={() => setSheet(null)} submit={submit} />
+        <ItemSheet key={sheet.id} space={space} target={sheet.item} home={home} onClose={closeSheet} submit={submit} />
       )}
       {sheet && "page" in sheet && (
         <PageSheet

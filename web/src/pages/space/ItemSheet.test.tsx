@@ -29,6 +29,8 @@ function space(items: SpaceItemJson[]): SpaceDetail {
     tracks_body: false,
     blocks: [],
     plans: {},
+    pace: null,
+    finish: null,
     items,
   };
 }

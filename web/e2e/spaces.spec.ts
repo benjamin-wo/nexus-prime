@@ -408,12 +408,31 @@ test.describe("Save and add another", () => {
     await expect(sheet.getByRole("textbox")).toHaveValue("");
     await expect(sheet.getByRole("radio", { name: "Today" })).toHaveAttribute("aria-checked", "true");
     await expect(sheet.getByRole("textbox")).toBeFocused();
+    // Nothing lies over the form while it is open: the toast waits for the sheet to close.
+    await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
     // Typing the same value twice on purpose records two results.
     await sheet.getByRole("textbox").fill("10");
     await sheet.getByRole("button", { name: "Log result" }).click();
     await expect(sheet).toBeHidden();
     expect(state.spaces.spaces[0].items.filter((i) => i.kind === "result" && i.data.measure_id === "m-push" && i.data.value === "10")).toHaveLength(2);
     expect(state.spaces.changes).toBe(2);
+  });
+
+  test("the last one can still be undone once the sheet is closed", async ({ page }) => {
+    const state = await fakeApi(page, { spaces: true });
+    await page.goto(TRAIN);
+    const results = () => state.spaces.spaces[0].items.filter((i) => i.kind === "result" && i.data.measure_id === "m-push").length;
+    const before = results();
+    await page.getByRole("button", { name: "Log Push-ups" }).click();
+    const sheet = page.getByRole("dialog", { name: "Log a result" });
+    await sheet.getByRole("textbox").fill("10");
+    await sheet.getByRole("button", { name: "Save and add another" }).click();
+    await expect(sheet.getByText("Saved 10.")).toBeVisible();
+    expect(results()).toBe(before + 1);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(results).toBe(before);
   });
 
   test("is not offered on the measure's own form, or while editing", async ({ page }) => {
