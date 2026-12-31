@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, cast
 from uuid import UUID, uuid4
 
@@ -26,6 +27,7 @@ from nexus.application.features import SPACES, set_feature
 from nexus.application.transactions import NewTransaction, log_transaction
 from nexus.domain.blocks import Look, parse_layout, validate_layout
 from nexus.domain.errors import Conflict, ConsentRequired, InvalidInput, NotFound
+from nexus.domain.health import SampleKind
 from nexus.domain.ledger import Direction, UserId
 from nexus.domain.money import Money
 from nexus.domain.spaces import (
@@ -1265,6 +1267,9 @@ async def test_numbers_free_mode_takes_the_pace_and_recap_from_a_space_that_trac
 ) -> None:
     me = await person(uow, MEMBER)
     await gym_cases.give_consent(uow(), me, now=NOW)
+    # Health's gates open (an adult at a healthy BMI), so the weight-loss target below may stand.
+    await health_cases.save_profile(uow(), me, birth_year=1990, height_cm=Decimal("175"), now=NOW)
+    await health_cases.log_sample(uow(), me, SampleKind.WEIGHT, Decimal("78"), now=NOW)
     weight = {
         "kind": "measure",
         "label": "Weight",

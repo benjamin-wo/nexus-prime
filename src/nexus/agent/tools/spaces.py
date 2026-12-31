@@ -60,6 +60,8 @@ from nexus.agent.tools.space_text import (
 )
 from nexus.application import spaces as space_cases
 from nexus.application.features import SPACES, feature_on
+from nexus.application.space_body import said as body_said
+from nexus.application.space_body import screen_draft
 from nexus.domain.blocks import (
     CATALOGUE,
     Layout,
@@ -191,7 +193,13 @@ class SpaceTools:
             return ToolResult(NEEDS_HEALTH, error="ConsentRequired")
         if not a.asked and is_bare(found):
             return ToolResult(ASK_FIRST)
-        key = common.SHELF.hold(ctx.user.id, common.Pending(made.space, made.items, ctx.now))
+        # Health's weight-loss gates: a target they refuse is left off before the preview.
+        shown, held = await screen_draft(
+            ctx.uow(), ctx.user.id, made.space, made.items, now=ctx.now
+        )
+        key = common.SHELF.hold(
+            ctx.user.id, common.Pending(made.space, tuple(shown), ctx.now, held)
+        )
         card = summarize_draft(found, today=today, currency=currency)
         if contents := name_contents(found, composed.cut):
             card += f"\n{contents}"
@@ -199,6 +207,12 @@ class SpaceTools:
             card += (
                 "\n(Say plainly that those were not saved, and offer to add them once the space "
                 "is made; never claim they were.)"
+            )
+        if held:
+            card += (
+                f"\nNo target set: {body_said(held)} Say this to the user kindly, in these words "
+                "and no more (no BMI or health advice), and that they can track it without a "
+                "target. Never say a target was set."
             )
         if found.recurring:
             card += (
@@ -512,7 +526,13 @@ async def _create(
     space = change.view.space
     link = f" {origin.rstrip('/')}/spaces/{space.id}" if origin else ""
     rows = _links(origin, space.id, change.undo.token if change.undo else None)
-    return f"Made “{space.title}”.{link}", rows, f"Made “{space.title}”. [id {space.id}]"
+    held = (*pending.held, *change.held)
+    why = f"\n{body_said(held)}" if held else ""
+    return (
+        f"Made “{space.title}”.{link}{why}",
+        rows,
+        f"Made “{space.title}”. [id {space.id}]{why}",
+    )
 
 
 async def _undo(

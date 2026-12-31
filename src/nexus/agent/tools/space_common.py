@@ -21,6 +21,7 @@ from nexus.agent.tools.space_text import label, q, short
 from nexus.application import spaces as space_cases
 from nexus.application.features import SPACES, feature_on
 from nexus.application.page_context import Page
+from nexus.application.space_body import Held
 from nexus.domain.errors import InvalidInput, NexusError, NotFound
 from nexus.domain.ledger import UserId
 from nexus.domain.money import Money
@@ -227,6 +228,7 @@ class Pending:
     space: Space
     items: tuple[Item, ...]
     at: datetime
+    held: tuple[Held, ...] = ()  # targets left off the draft (Health's weight-loss gates)
 
 
 @dataclass(frozen=True, slots=True)

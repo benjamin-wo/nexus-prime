@@ -25,6 +25,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
+from nexus.application.space_body import restoring
 from nexus.application.space_ports import SpaceUnitOfWork
 from nexus.domain.blocks import Look
 from nexus.domain.errors import Conflict, InvalidInput
@@ -212,7 +213,12 @@ async def undo_edited(
     if data_json(item) != recipe["after"]:
         raise Conflict(CANT_UNDO.format(what=f"the {recipe['after']['kind']}"))
     try:
-        restored = edit_item(space, items, item.id, parse_item(recipe["before"]), now)
+        before = parse_item(recipe["before"])
+        # What is put back may not bring in a target Health's gates would refuse now.
+        before = (await restoring(
+            work, user_id, items, [(item.id, before)], tracks_body=space.tracks_body, now=now
+        )).get(item.id, before)  # fmt: skip
+        restored = edit_item(space, items, item.id, before, now)
         await work.spaces.update_item(user_id, restored)
     except (InvalidInput, Conflict):
         raise Conflict(NO_LONGER_FITS) from None
@@ -229,10 +235,13 @@ async def undo_removed(
     have = list(items)
     snaps = sorted(recipe["items"], key=lambda s: (s["data"]["kind"] == "result", s["position"]))
     try:
+        back = [(ItemId(UUID(s["id"])), parse_item(s["data"])) for s in snaps]
+        kept = await restoring(work, user_id, items, back, tracks_body=space.tracks_body, now=now)
         for snap in snaps:
             if find(have, UUID(snap["id"])) is not None:
                 raise Conflict(NO_LONGER_FITS)
-            data, ident = parse_item(snap["data"]), ItemId(UUID(snap["id"]))
+            ident = ItemId(UUID(snap["id"]))
+            data = kept.get(ident) or parse_item(snap["data"])
             item = new_item(space, have, data, now, id=ident, restoring=True)
             born = datetime.fromisoformat(snap["created_at"])
             item = replace(item, created_at=born, position=snap["position"])

@@ -33,6 +33,7 @@ from zoneinfo import ZoneInfo
 
 from nexus.application.health_consent import require_consent
 from nexus.application.ports import UnitOfWork
+from nexus.application.space_body import Held, refuse_new_target, screen_items
 from nexus.application.space_match import CLOSE, share, word_set
 from nexus.application.space_ports import ChangeRecord, SpaceUnitOfWork
 from nexus.application.space_undo import (
@@ -130,11 +131,12 @@ class Undo:
 class Change:
     """What a change did: the space as it is now, the Undo that restores exactly that change
     (None when the change did nothing, or has been undone or has expired) and the ids of the
-    items it touched."""
+    items it touched, and any target of the body left off (``held``)."""
 
     view: SpaceView
     undo: Undo | None
     changed: tuple[ItemId, ...]
+    held: tuple[Held, ...] = ()  # loss targets left off a new space (Health's gates, space_body)
 
 
 @dataclass(frozen=True, slots=True)
@@ -367,6 +369,10 @@ async def create_space(
             if item.space_id != space.id:
                 raise InvalidInput("An item belongs to a different space.")
             checked.append(new_item(space, checked, item.data, now, id=item.id))
+        # Health's weight-loss gates: a refused target is left off, the measure stays.
+        checked, held = await screen_items(
+            work, user_id, checked, tracks_body=space.tracks_body, now=now
+        )
         space = replace(space, layout=_valid_layout(space.layout, checked))
         await work.spaces.create(space)
         stored = [await work.spaces.add_item(user_id, i) for i in checked]
@@ -388,7 +394,7 @@ async def create_space(
         await work.space_changes.prune(user_id, now - RECORD_KEPT)
         view = await _view(work, user, space, stored, now)
         await work.commit()
-    return Change(view, Undo(str(token), label), changed)
+    return Change(view, Undo(str(token), label), changed, held)
 
 
 async def get_space(
@@ -571,6 +577,9 @@ async def add_item(
 
     async def core(work: SpaceUnitOfWork, user: User, space: Space, items: list[Item]) -> _Done:
         item = new_item(space, items, parse_item(raw), now)
+        await refuse_new_target(
+            work, user.id, items, item.id, item.data, tracks_body=space.tracks_body, now=now
+        )
         stored = await work.spaces.add_item(user.id, item)
         recipe: dict[str, Any] = {
             "kind": "added",
@@ -608,6 +617,9 @@ async def update_item(
         edited = edit_item(space, items, item.id, data, now)
         if edited.data == item.data:
             return _Done(space, _NOTHING, (), None)
+        await refuse_new_target(
+            work, user.id, items, item.id, edited.data, tracks_body=space.tracks_body, now=now
+        )
         await work.spaces.update_item(user.id, edited)
         recipe = {
             "kind": "edited",
