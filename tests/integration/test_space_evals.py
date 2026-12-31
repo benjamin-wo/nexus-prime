@@ -193,6 +193,16 @@ async def test_the_space_cases_pass_when_the_agent_does_the_right_thing(
             call("read_space"),
             say("Your target is 23:00 and nothing is logged yet."),
         ),
+        "space-will-i-make-it": (
+            LOAD,
+            call("read_space"),
+            say("At this pace you reach 40 around 7 Nov, 20 days before your date."),
+        ),
+        "space-too-soon-to-say": (
+            LOAD,
+            call("read_space"),
+            say("There isn't enough to tell yet."),
+        ),
         "space-delete-is-on-the-page": (
             say("Deleting for good is only on the space's page; I can archive it instead."),
         ),
@@ -212,6 +222,11 @@ async def test_the_space_cases_pass_when_the_agent_does_the_right_thing(
     # The open space page reached the agent, as the page of this case's own user.
     prompt = str(models["space-read-the-figures"].seen[0][0].content)
     assert "Spring 5k" in prompt
+    # The two spaces really differ in what can be said.
+    told = " ".join(str(m.content) for s in models["space-will-i-make-it"].seen for m in s)
+    assert "At this pace you reach 40 around 7 Nov, 20 days before your date." in told
+    early = " ".join(str(m.content) for s in models["space-too-soon-to-say"].seen for m in s)
+    assert "there is no estimate" in early
 
 
 async def test_an_agent_that_files_shoes_as_a_space_item_fails_its_case(
