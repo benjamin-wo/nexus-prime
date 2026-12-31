@@ -23,8 +23,10 @@ decision starts when the turn does and is waited for for ``GRACE`` seconds after
 error or the end of that time is silence, and the reply the turn gave is returned as it was. The
 logs and events hold no user text, only what was decided and which rule refused the rest.
 
-Silent as well: the turn used a space tool or waits for a confirmation, the user has a space open,
-or the words are not theirs (a forwarded message; an image, a PDF or text read from one never
+Silent as well: the turn used a space tool or waits for a confirmation, the agent's reply asked the
+user something (what they said next is an answer, not a new entry: "make it 450" after "which
+one?"), the turn corrected or took back an earlier entry, the user has a space open, or the words
+are not theirs (a forwarded message; an image, a PDF or text read from one never
 reaches here). A question or offer waits on the shelf in this process for an hour, with the user's
 own words for an offer, and is gone after a restart; the buttons then say it expired.
 """
@@ -75,7 +77,7 @@ from nexus.application.users import get_user
 from nexus.domain.errors import NexusError
 from nexus.domain.ledger import UserId
 from nexus.domain.space_body import hidden_ids
-from nexus.infra.llm.factory import build_space_suggester
+from nexus.infra.llm.factory import build_space_suggester, text_of
 from nexus.settings import Settings
 
 log = logging.getLogger(__name__)
@@ -86,6 +88,19 @@ HELD_MAX = 500
 PREFIX = "space:sg:"
 SPACE_TOOLS = frozenset(
     {"make_space", "update_space_items", "update_space", "read_space", "list_spaces", "close_space"}
+)
+# Tools that change or take back an entry already there: a message that did that was about the
+# entry, so the figure in it is not a new one for a space.
+CORRECTING_TOOLS = frozenset(
+    {
+        "edit_transaction",
+        "delete_transaction",
+        "restore_transaction",
+        "undo_last_change",
+        "combine_duplicate_transactions",
+        "mark_as_move",
+        "update_wallet",
+    }
 )
 
 NO_SUGGEST = "Don't suggest this"
@@ -486,6 +501,11 @@ class Suggesting:
         return Reply(f"{card}\nNothing is made until you tap Create.", rows)
 
 
+def asks(reply: str) -> bool:
+    """Whether a reply asks the user something (so what they say next answers it)."""
+    return "?" in reply or "\uff1f" in reply
+
+
 async def _nothing(after: Awaitable[list[Reply]]) -> None:
     await after
 
@@ -565,16 +585,24 @@ class SuggestingService(AgentService):
         if start is None:
             return True
         for m in messages[start + 1 :]:
-            if isinstance(m, ToolMessage) and m.name in SPACE_TOOLS:
+            if isinstance(m, ToolMessage) and m.name in SPACE_TOOLS | CORRECTING_TOOLS:
                 return True
             if isinstance(m, AIMessage):
                 for tool_call in m.tool_calls:
                     named = tool_call["name"]
-                    if named in SPACE_TOOLS or (
+                    if named in SPACE_TOOLS | CORRECTING_TOOLS or (
                         named == "load_skill" and tool_call["args"].get("name") == SPACES
                     ):
                         return True
-        return False
+        final = next(
+            (
+                m
+                for m in reversed(messages[start + 1 :])
+                if isinstance(m, AIMessage) and not m.tool_calls
+            ),
+            None,
+        )
+        return final is not None and asks(text_of(final.content))
 
     async def press(self, actor: UserId, data: str) -> list[Reply]:
         if self._suggesting is None or not data.startswith(PREFIX):

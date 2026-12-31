@@ -842,6 +842,62 @@ async def test_a_turn_that_used_a_space_tool_gets_no_suggestion(
     assert [r.text for r in replies] == ["You have one space."]
 
 
+FILE_RESULT = verdict(
+    "file", picks=[{"do": "result", "space": "s1", "item": "i1", "figure": "23:45"}]
+)
+
+
+async def test_a_turn_where_the_agent_asked_something_gets_no_suggestion(
+    uow: UowFactory, alice: UserId
+) -> None:
+    """ "make it 450" after "900 of 3,000 now": the agent asked which figure was meant, and the
+    after-turn adder must not also file the number as a new entry."""
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    rig = Rig(
+        uow,
+        suggester=scripted(FILE_RESULT),
+        extra=[say("Which one: the 25:00 you just put in, or the 23:45 from before?")],
+        turns=0,
+    )
+    replies = await rig.say(alice, "make it 23:45")
+    assert [r.text for r in replies] == [
+        "Which one: the 25:00 you just put in, or the 23:45 from before?"
+    ]
+    assert await results_of(uow, alice, mine.id) == []
+
+
+async def test_a_turn_that_corrected_an_entry_gets_no_suggestion(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    rig = Rig(
+        uow,
+        suggester=scripted(FILE_RESULT),
+        extra=[
+            call("log_expense", amount="23.45", merchant="Kopi"),
+            call("undo_last_change"),
+            say("Took that off."),
+        ],
+        turns=0,
+    )
+    replies = await rig.say(alice, "no, not 23:45, undo that")
+    assert [r.text for r in replies] == ["Took that off."]
+    assert await results_of(uow, alice, mine.id) == []
+
+
+async def test_a_reply_that_only_ends_in_a_friendly_offer_still_gets_its_suggestion(
+    uow: UowFactory, alice: UserId
+) -> None:
+    await on(uow, alice)
+    mine = await seed(uow, alice)
+    rig = Rig(uow, suggester=scripted(FILE_RESULT), turns=0, extra=[say("Nice run!")])
+    replies = await rig.say(alice, "5k today, 23:45")
+    assert [r.text for r in replies] == ["Nice run!", "Added to Spring 5k: 23:45."]
+    assert len(await results_of(uow, alice, mine.id)) == 1
+
+
 async def test_a_confirmation_waiting_means_no_suggestion(uow: UowFactory, alice: UserId) -> None:
     await on(uow, alice)
     mine = await seed(uow, alice)
