@@ -145,15 +145,18 @@ def describe(
 ) -> str | None:
     """The message, or None when there is nothing to say. ``day`` is the session told of
     and ``local_date`` the user's date this morning."""
+    # Only what the prices of the session itself say: a move from an older session (a price
+    # feed that is behind) is not "yesterday's", and it was told on its own morning already.
     when = "yesterday" if day == local_date - timedelta(days=1) else f"on {day:%a %-d %b}"
+    movers = [m for m in report.movers if m.day == day]
     lines: list[str] = []
-    if report.change is not None and report.percent is not None:
+    if report.change is not None and report.percent is not None and report.as_of == day:
         lines.append(f"📊 Portfolio {signed(report.percent)} {when} ({_amount(report.change)})")
-    elif report.movers:
+    elif movers:
         lines.append(f"📊 Your stocks {when}")
-    if report.movers:
+    if movers:
         lines.append("Biggest movers:" if report.holds else "Your watchlist moved most:")
-        for m in report.movers:
+        for m in movers:
             line = f"• {m.symbol} {signed(m.percent)} to {m.price:,.2f}"
             if m.headline is not None:
                 headline = clean_text(m.headline.headline, HEADLINE_CHARS)

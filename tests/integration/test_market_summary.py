@@ -15,6 +15,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nexus.application import market as market_cases
 from nexus.application import market_summary as summary_cases
 from nexus.application import moves as move_cases
 from nexus.application import notifications as notify_cases
@@ -28,7 +29,7 @@ from nexus.domain.market import PriceKind, Session
 from nexus.infra.db.tables import jobs
 from nexus.jobs.handlers import SCHEDULES, build_handlers
 from nexus.jobs.runner import JobRunner, Schedule
-from tests.fakes import FakeTelegram
+from tests.fakes import FakePrices, FakeTelegram
 from tests.integration.conftest import UowFactory
 from tests.integration.test_email import person
 from tests.integration.test_market_alerts import (
@@ -190,6 +191,67 @@ async def test_the_days_wording_follows_the_users_calendar() -> None:
     assert summary_cases.describe(wide, [], MONDAY, date(2026, 10, 22)) == (
         "📊 Your stocks on Mon 19 Oct\nYour watchlist moved most:\n• NVDA +6.0% to 106.00"
     )
+
+
+# --- prices that have not moved on: old moves are never "yesterday", and never told twice ------
+
+
+async def stale_book(uow: UowFactory) -> User:
+    """NVDA held, with closes up to Friday 16 October only: no quote, no newer bar."""
+    user = await person(uow)
+    await hold(uow, user, "NVDA", "10")
+    friday = {date(2026, 10, 15): "100", date(2026, 10, 16): "104"}
+    await market_cases.refresh(uow, FakePrices({"NVDA": friday}), now=MON_OPEN)
+    return user
+
+
+async def test_a_move_from_an_older_session_is_not_called_yesterday(
+    uow: UowFactory, engine: AsyncEngine
+) -> None:
+    await stale_book(uow)
+    # Tuesday morning tells of Monday's session, but the newest price is Friday's.
+    telegram = await run_morning(uow, engine)
+    assert telegram.sent == []  # no fresh move to tell: nothing is sent
+
+
+async def test_what_was_held_back_is_still_told_when_the_prices_are_old(
+    uow: UowFactory, engine: AsyncEngine
+) -> None:
+    user = await stale_book(uow)
+    await add_alert(uow, user, AlertKind.BIG_MOVE, "NVDA", "📈 NVDA +6.0% today", QUIET)
+    telegram = await run_morning(uow, engine)
+    assert [m.text for m in telegram.sent] == [
+        "While the market was open:\n• 📈 NVDA +6.0% today"
+    ]  # no "yesterday", no movers, no portfolio line
+
+
+async def test_the_same_days_moves_are_not_sent_two_mornings_running(
+    uow: UowFactory, engine: AsyncEngine
+) -> None:
+    await stale_book(uow)
+    saturday = datetime(2026, 10, 17, 8, 0, tzinfo=SGT)  # tells of Friday 16 October's session
+    (sent,) = (await run_morning(uow, engine, saturday)).sent
+    assert sent.text.split("\n")[:2] == [
+        "📊 Portfolio +4.0% yesterday (SGD +52.00)",
+        "Biggest movers:",
+    ]
+    # The prices never moved on, so none of the mornings after it repeats them as news.
+    for day in (20, 21, 22):
+        later = datetime(2026, 10, day, 8, 0, tzinfo=SGT)
+        assert (await run_morning(uow, engine, later)).sent == []
+
+
+async def test_moves_dated_on_the_session_are_told_and_older_ones_beside_them_are_not(
+    uow: UowFactory, engine: AsyncEngine
+) -> None:
+    user = await book(uow)  # NVDA, AMD, TSLA, AAPL all priced on Monday 19 October
+    await hold(uow, user, "OLDX", "10")
+    friday = {date(2026, 10, 15): "50", date(2026, 10, 16): "80"}  # +60%, but as of Friday
+    await market_cases.refresh(uow, FakePrices({"OLDX": friday}), now=MON_OPEN)
+    telegram = await run_morning(uow, engine)
+    text = telegram.sent[0].text
+    assert "OLDX" not in text  # a move of Friday's is not a move of "yesterday"
+    assert "• NVDA +6.0% to 106.00" in text
 
 
 # --- end to end: held through the night, then told ----------------------------------------

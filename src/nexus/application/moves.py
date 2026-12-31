@@ -86,6 +86,9 @@ class Today:
     as_of_at: datetime | None
     holds: bool  # the user holds something
     movers: list[Mover]  # the biggest by percent, from holdings or (none held) the watchlist
+    # The newest trading day any price used is from: the figures are of that day, which is
+    # older than ``day`` when the prices have not moved on (a feed that is behind).
+    as_of: date | None = None
 
 
 async def today(
@@ -128,9 +131,10 @@ async def today(
     biggest = sorted(found, key=lambda m: (-abs(m.percent), m.symbol))[:MOVERS]
     async with uow() as tx:
         movers = [replace(m, headline=await _newest_headline(tx, m.symbol, day)) for m in biggest]
+    as_of = valued.as_of if holds else max((m.day for m in found), default=None)
     return Today(
         session, day, valued.home, valued.day_change, valued.day_percent,
-        valued.price_kind, valued.as_of_at, holds, movers,
+        valued.price_kind, valued.as_of_at, holds, movers, as_of,
     )  # fmt: skip
 
 
@@ -146,9 +150,8 @@ def describe_today(report: Today, tz: ZoneInfo) -> str:
     elif report.session is Session.CLOSED_TODAY:
         heading = "Today, after the close"
     else:
-        heading = (
-            f"The market hasn't traded yet today; this is the last session, {report.day:%a %-d %b}"
-        )
+        last = report.as_of or report.day  # the prices' own day, if they are behind
+        heading = f"The market hasn't traded yet today; this is the last session, {last:%a %-d %b}"
     lines = [heading + ":"]
     if report.change is not None and report.percent is not None:
         lines.append(
