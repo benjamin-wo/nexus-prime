@@ -67,6 +67,7 @@ from tests.fakes import (
     models,
     say,
     scripted,
+    undo_data,
 )
 from tests.integration.conftest import UowFactory
 from tests.integration.test_departments import Shown
@@ -1414,6 +1415,12 @@ def sse(response: Response) -> list[tuple[str, Any]]:
     return frames
 
 
+def shown(reply: dict[str, Any]) -> tuple[Any, ...]:
+    """What a reply looks like to the person: its text, views and button labels."""
+    labels = [[b["label"] for b in row] for row in reply["buttons"]]
+    return (reply["text"], labels, reply["views"])
+
+
 async def test_chat_stream_sends_the_steps_then_the_same_replies_as_chat(world: World) -> None:
     owner, invite = await owner_and_invite(world)
     member = world.browser()
@@ -1442,7 +1449,9 @@ async def test_chat_stream_sends_the_steps_then_the_same_replies_as_chat(world: 
         {"label": "Logging the expense", "state": "running"},
         {"label": "Logging the expense", "state": "done"},
     ]
-    assert events[-1][1] == plain.json()
+    # The same replies; each one's Undo names its own changes, so it differs in its data only.
+    assert undo_data(events[-1][1][0]) != undo_data(plain.json()[0])
+    assert [shown(r) for r in events[-1][1]] == [shown(r) for r in plain.json()]
     # Kept in the chat like any other turn.
     history = (await member.get("/api/chat/history")).json()["lines"]
     assert [(x["role"], x["text"]) for x in history] == [("user", "kopi 4"), ("nexus", "Logged 4.")]
@@ -1502,7 +1511,7 @@ async def test_stop_asks_for_the_running_turn_to_end(world: World) -> None:
     ]
     [reply] = events[-1][1]
     assert reply["text"].startswith("Stopped, as you asked. Already done: Logged:")
-    assert [b["data"] for row in reply["buttons"] for b in row] == ["act:undo"]
+    undo_data(reply)
     assert len(world.model.seen) == 2
     assert (await owner.get("/api/transactions")).json()["total"] == 1
 
@@ -3118,7 +3127,7 @@ async def test_a_direct_voice_gets_no_emoji_in_the_web_chat(world: World) -> Non
     ).json()
     [pressed] = pressed
     assert pressed["text"] == "Logged: 5,000.00 SGD salary."
-    assert [b["data"] for row in pressed["buttons"] for b in row] == ["act:undo"]
+    undo_data(pressed)
 
     history = (await owner.get("/api/chat/history")).json()
     texts = [x["text"] for x in history["lines"] if x["role"] == "nexus"]

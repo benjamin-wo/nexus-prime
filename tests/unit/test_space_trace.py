@@ -186,6 +186,59 @@ def test_dates_the_words_do_not_give_are_not_allowed(text: str, values: tuple[da
         assert value not in one(text), (text, value)
 
 
+@pytest.mark.parametrize(
+    ("text", "today", "want", "unwanted"),
+    [
+        # "next year" and "this year" after a day and month are what the person said
+        ("12 dec next year", MON, {date(2027, 12, 12)}, {date(2026, 12, 12)}),
+        ("12 December next year", MON, {date(2027, 12, 12)}, {date(2026, 12, 12)}),
+        ("Dec 12 next year", MON, {date(2027, 12, 12)}, {date(2026, 12, 12)}),
+        ("12 dec, next year", MON, {date(2027, 12, 12)}, {date(2026, 12, 12)}),
+        ("14 feb next year", MON, {date(2027, 2, 14)}, {date(2028, 2, 14)}),
+        ("12 dec this year", MON, {date(2026, 12, 12)}, {date(2027, 12, 12)}),
+        # this year and already gone by: this year's, with next year's beside it
+        ("14 feb this year", MON, {date(2026, 2, 14), date(2027, 2, 14)}, set()),
+        ("1 jan this year", date(2026, 12, 31), {date(2026, 1, 1), date(2027, 1, 1)}, set()),
+        # no year said and already gone by this year: the next time it comes round
+        ("12 dec", date(2026, 12, 31), {date(2027, 12, 12)}, {date(2026, 12, 12)}),
+        ("by 5 jan", date(2026, 12, 31), {date(2027, 1, 5)}, {date(2026, 1, 5)}),
+        ("6/12 next year", MON, {date(2027, 12, 6), date(2027, 6, 12)}, {date(2026, 12, 6)}),
+        ("29 feb next year", MON, set(), {date(2027, 2, 28), date(2027, 3, 1)}),
+    ],
+)
+def test_next_year_and_this_year_after_a_day_and_month_are_used(
+    text: str, today: date, want: set[date], unwanted: set[date]
+) -> None:
+    """ "12 dec next year" was read as this year's, and so gave no goal date at all."""
+    found = set(dates_in(text, today))
+    assert want <= found, (text, sorted(found))
+    assert not unwanted & found, (text, sorted(found))
+
+
+def test_the_year_words_are_part_of_the_phrase_the_model_is_given() -> None:
+    facts = RequestFacts.of("the wedding is 12 dec next year", MON)
+    assert facts.date_hint().startswith("'12 dec next year' = 2027-12-12")
+    assert "2026-12-12" not in facts.date_hint()
+
+
+def test_a_date_that_reads_two_ways_is_marked_for_the_model_to_ask_about() -> None:
+    (mention,) = date_mentions("by 3/4", MON)
+    assert mention.ambiguous and len(mention.dates) == 2
+    assert "ambiguous" in RequestFacts.of("by 3/4", MON).date_hint()
+    (plain,) = date_mentions("by 25/4", MON)  # only day first can be a date
+    assert not plain.ambiguous and len(plain.dates) == 1
+    (same,) = date_mentions("by 4/4", MON)  # both readings are the same day
+    assert not same.ambiguous
+    assert not any(m.ambiguous for m in date_mentions("12 dec next year", MON))
+
+
+def test_a_doubtful_date_that_is_said_again_another_way_is_settled() -> None:
+    """The answer to "3 April or 4 March?" is added to the request: it must not ask again."""
+    text = "by 3/4\nthe 4th of March, sorry"
+    assert not any(m.ambiguous for m in date_mentions(text, MON))
+    assert "ambiguous" not in RequestFacts.of(text, MON).date_hint()
+
+
 def test_a_month_on_its_own_is_its_first_and_last_day_only() -> None:
     assert one("sometime in March") == {date(2027, 3, 1), date(2027, 3, 31)}
     assert one("in May") == {date(2027, 5, 1), date(2027, 5, 31)}

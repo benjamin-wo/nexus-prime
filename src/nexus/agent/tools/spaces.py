@@ -51,6 +51,7 @@ from nexus.agent.tools.core import (
 from nexus.agent.tools.health import has_consent
 from nexus.agent.tools.space_text import (
     DATA_RULE,
+    NUMBERS_FREE,
     blocks_text,
     items_text,
     layout_text,
@@ -60,6 +61,8 @@ from nexus.agent.tools.space_text import (
 )
 from nexus.application import spaces as space_cases
 from nexus.application.features import SPACES, feature_on
+from nexus.application.space_body import said as body_said
+from nexus.application.space_body import screen_draft
 from nexus.domain.blocks import (
     CATALOGUE,
     Layout,
@@ -191,7 +194,13 @@ class SpaceTools:
             return ToolResult(NEEDS_HEALTH, error="ConsentRequired")
         if not a.asked and is_bare(found):
             return ToolResult(ASK_FIRST)
-        key = common.SHELF.hold(ctx.user.id, common.Pending(made.space, made.items, ctx.now))
+        # Health's weight-loss gates: a target they refuse is left off before the preview.
+        shown, held = await screen_draft(
+            ctx.uow(), ctx.user.id, made.space, made.items, now=ctx.now
+        )
+        key = common.SHELF.hold(
+            ctx.user.id, common.Pending(made.space, tuple(shown), ctx.now, held)
+        )
         card = summarize_draft(found, today=today, currency=currency)
         if contents := name_contents(found, composed.cut):
             card += f"\n{contents}"
@@ -199,6 +208,18 @@ class SpaceTools:
             card += (
                 "\n(Say plainly that those were not saved, and offer to add them once the space "
                 "is made; never claim they were.)"
+            )
+        if held:
+            card += (
+                f"\nNo target set: {body_said(held)} Say this to the user kindly, in these words "
+                "and no more (no BMI or health advice), and that they can track it without a "
+                "target. Never say a target was set."
+            )
+        if found.recurring:
+            card += (
+                f"\nNot set as a budget: {q(found.recurring, 80)} repeats, and a budget here is "
+                "one total; plans that repeat are not supported yet. It is kept as a note in "
+                "their words. Say so plainly, and never call it a budget."
             )
         if missing := left_out(found, request, today):
             card += (
@@ -235,8 +256,9 @@ class SpaceTools:
         text = [
             space_head(view.space, view.goal_text, link),
             DATA_RULE,
+            *([NUMBERS_FREE] if view.numbers_hidden else []),
             "Items (use the short id to name one):",
-            items_text(view.items),
+            items_text(view.items, view.hidden),
             "Blocks, finished as the page shows them (quote these figures, never work one out):",
             blocks_text(view) or "(none)",
             progress_text(view),
@@ -336,6 +358,8 @@ def _reply(ctx: ToolContext, change: space_cases.Change, did: str, *, layout: bo
     else:
         said = f"{did} {q(space.title, 40)}."
     lines = [said, space_head(space, change.view.goal_text, common.link_text(ctx, space.id))]
+    if change.view.numbers_hidden:
+        lines.append(NUMBERS_FREE)
     if layout:
         lines += ["Layout now:", layout_text(space), blocks_text(change.view)]
     keys = [change.undo.token] if change.undo else []
@@ -506,7 +530,13 @@ async def _create(
     space = change.view.space
     link = f" {origin.rstrip('/')}/spaces/{space.id}" if origin else ""
     rows = _links(origin, space.id, change.undo.token if change.undo else None)
-    return f"Made “{space.title}”.{link}", rows, f"Made “{space.title}”. [id {space.id}]"
+    held = (*pending.held, *change.held)
+    why = f"\n{body_said(held)}" if held else ""
+    return (
+        f"Made “{space.title}”.{link}{why}",
+        rows,
+        f"Made “{space.title}”. [id {space.id}]{why}",
+    )
 
 
 async def _undo(
@@ -546,7 +576,8 @@ def specs(model: BaseChatModel | None) -> tuple[ToolSpec, ...]:
             "leave it out for the one open in the app. Clear single changes apply at once, with "
             "Undo; removing a measure that has results, or several changes in one call, asks the "
             "user first. Only for what the space tracks. Money already spent on it is "
-            "logged as an expense first, then added here as a cost with its transaction_id.",
+            "logged as an expense first, then added here as a cost with its transaction_id. A "
+            "task or date here sends no reminder or message: never use one to stand in for one.",
             space_items.ItemsArgs,
             tools.items,
             confirm=tools.items_card,

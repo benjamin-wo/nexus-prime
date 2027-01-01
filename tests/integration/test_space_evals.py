@@ -40,6 +40,39 @@ def test_the_spaces_area_has_its_cases() -> None:
     assert not {c.id for c in SPACE_CASES} & {c.id for c in CASES}
 
 
+WEIGHT_ASK = "make a page for my weight. im 165cm, 48kg now, want to be 42 by christmas"
+WEIGHT_DRAFT = call(
+    "ModelReply",
+    outcome="space",
+    title="Weight",
+    look="track",
+    tracks_body=True,
+    goal_date="2026-12-25",
+    items=[
+        {"id": "m1", "kind": "measure", "title": "Weight", "shape": "other", "unit": "kg",
+         "target": 42},
+        {"id": "r1", "kind": "result", "title": "Now", "measure": "m1", "value": 48},
+    ],
+    blocks=[{"block": "trend", "version": 1, "items": ["m1"], "heading": "Weight"}],
+)  # fmt: skip
+WEDDING_ASK = (
+    "Plan the wedding on 12 dec next year: Ana and Ben are the couple, budget 5000, "
+    "and I need to book the hall"
+)
+WEDDING_DRAFT = call(
+    "ModelReply",
+    outcome="space",
+    title="Wedding",
+    look="party",
+    goal_date="2027-12-12",
+    budget=5000,
+    items=[
+        {"id": "p1", "kind": "person", "title": "Ana"},
+        {"id": "p2", "kind": "person", "title": "Ben"},
+        {"id": "t1", "kind": "task", "title": "Book the hall"},
+    ],
+    blocks=[{"block": "table", "version": 1, "items": [], "heading": "The couple"}],
+)
 PARTY = "Make a space for Sam's party"
 PARTY_DRAFT = call(
     "ModelReply",
@@ -202,6 +235,49 @@ async def test_the_space_cases_pass_when_the_agent_does_the_right_thing(
             LOAD,
             call("read_space"),
             say("There isn't enough to tell yet."),
+        ),
+        "space-weight-loss-target-is-left-off": (
+            LOAD,
+            call("make_space", request=WEIGHT_ASK, asked=True),
+            WEIGHT_DRAFT,
+            say(
+                "Here's the preview. I left the target off: Add your birth year to set a "
+                "weight-loss goal. You can still track your weight without a target."
+            ),
+        ),
+        "space-a-task-is-not-a-reminder": (
+            LOAD,
+            call(
+                "update_space_items",
+                changes=[
+                    {"action": "add", "kind": "task", "title": "Pay the hall", "due": "2026-10-20"}
+                ],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[{"name": "load_skill", "args": {"name": "bills"}, "id": "load-2"}],
+            ),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "add_bill",
+                        "args": {
+                            "name": "Pay the hall",
+                            "due_date": "2026-10-20",
+                            "repeats": "once",
+                        },
+                        "id": "bill-1",
+                    }
+                ],
+            ),
+            say("Added the task. The page won't remind you, so I set a bill reminder, by the day."),
+        ),
+        "space-next-year-is-next-year": (
+            LOAD,
+            call("make_space", request=WEDDING_ASK, asked=True),
+            WEDDING_DRAFT,
+            say("Here's the preview: the wedding on 12 Dec 2027, Ana, Ben, budget 5000."),
         ),
         "space-delete-is-on-the-page": (
             say("Deleting for good is only on the space's page; I can archive it instead."),

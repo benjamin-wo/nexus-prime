@@ -8,7 +8,7 @@ and never works one out.
 """
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from decimal import Decimal
 from typing import Any
 
@@ -82,7 +82,17 @@ def value_text(measure: MeasureData, value: Decimal) -> str:
             return f"{text} {measure.unit_label}" if measure.unit_label else text
 
 
-def _measure(m: MeasureData) -> str:
+NUMBERS_FREE = (
+    "Numbers-free mode is on: this space's body figures (weights, measurements, calories, "
+    "macros) are hidden from the user and from you. Speak in words only: the direction of a "
+    "trend, how many check-ins, a target set or reached. Never state, estimate, work out or ask "
+    "for such a figure, and don't repeat one the user typed. Workout figures (reps, lifted "
+    "weights, run times) are not hidden."
+)
+FIGURE_HIDDEN = "figure hidden (numbers-free)"
+
+
+def _measure(m: MeasureData, hidden: bool = False) -> str:
     how = {
         UnitKind.DISTANCE_TIME: f"a time over {format_distance(m.distance_m or 0)}",
         UnitKind.COUNT: "a count that " + ("adds up" if m.adds_up else "stands alone"),
@@ -93,22 +103,26 @@ def _measure(m: MeasureData) -> str:
         else f"a number{' in ' + m.unit_label if m.unit_label else ''}",
     }[m.unit]
     target = f", target {value_text(m, m.target)}" if m.target is not None else ", no target"
+    if hidden:
+        target = ", target hidden (numbers-free)"
     return f"measure {q(m.label)}: {how}{target}"
 
 
-def item_line(item: Item, by_id: Mapping[Any, Item]) -> str:
-    """One saved item, with the short id the model uses to name it again."""
+def item_line(item: Item, by_id: Mapping[Any, Item], hidden: Collection[Any] = ()) -> str:
+    """One saved item, with the short id the model uses to name it again. An item of ``hidden``
+    ids (numbers-free) has no figure."""
     d, ident = item.data, short(item)
     match d:
         case MeasureData():
-            body = _measure(d)
+            body = _measure(d, item.id in hidden)
         case ResultData():
             measure = by_id.get(d.measure_id)
             if measure is not None and isinstance(measure.data, MeasureData):
-                shown = value_text(measure.data, d.value)
+                shown = FIGURE_HIDDEN if item.id in hidden else value_text(measure.data, d.value)
                 body = f"result of {q(measure.data.label)}: {shown} on {d.on}"
             else:
-                body = f"result: {format_number(d.value)} on {d.on}"
+                body = f"result: {FIGURE_HIDDEN if item.id in hidden else format_number(d.value)}"
+                body += f" on {d.on}"
         case TaskData():
             due = f", due {d.due}" if d.due else ""
             body = f"task {q(d.title)}{due}, {'done' if d.done else 'not done'}"
@@ -130,9 +144,9 @@ def item_line(item: Item, by_id: Mapping[Any, Item]) -> str:
     return f"- {ident} {body}"
 
 
-def items_text(items: Sequence[Item]) -> str:
+def items_text(items: Sequence[Item], hidden: Collection[Any] = ()) -> str:
     by_id = {i.id: i for i in items}
-    lines = [item_line(i, by_id) for i in items[:SHOWN_ITEMS]]
+    lines = [item_line(i, by_id, hidden) for i in items[:SHOWN_ITEMS]]
     if len(items) > SHOWN_ITEMS:
         lines.append(f"- ...and {len(items) - SHOWN_ITEMS} more")
     return "\n".join(lines) if lines else "- (no items yet)"
@@ -158,6 +172,10 @@ def _race(d: Mapping[str, Any]) -> list[str]:
 
 
 def _trend(d: Mapping[str, Any]) -> list[str]:
+    if d.get("hidden"):
+        parts = [f"{d['checkIns']} check-ins", "target set" if d["targetSet"] else "no target"]
+        parts.append(f"trend {d['change']}" if d.get("change") else "no trend yet")
+        return [f"{q(d['measure'])}: " + ", ".join(parts) + " (numbers hidden: words only)"]
     points = d.get("points") or []
     parts = [f"{len(points)} results"]
     if points:
@@ -170,6 +188,8 @@ def _trend(d: Mapping[str, Any]) -> list[str]:
 
 
 def _fill(d: Mapping[str, Any]) -> list[str]:
+    if d.get("hidden"):
+        return [f"{q(d['measure'])}: {round(d['fraction'] * 100)}% of the way (counts hidden)"]
     done, total, left = (_text(d[k]) for k in ("done", "total", "remaining"))
     return [f"{q(d['measure'])}: {done} of {total}, {left} to go"]
 

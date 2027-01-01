@@ -75,9 +75,20 @@ class LogExpenseArgs(Args):
     )
 
 
+NOT_AN_EXPENSE = (
+    "an amount of 0 is not an expense, so nothing was logged, and the same call will not work "
+    "however often it is sent. Food or a drink the user had is a meal, not an expense: load the "
+    "nutrition skill and use log_food. Anything else with no amount spent is not for this tool: "
+    "answer the user in words."
+)
+
+
 async def _log_expense(ctx: ToolContext, a: LogExpenseArgs) -> ToolResult:
     # An unknown card is asked about before anything is logged. Without card tracking the
     # model's paid_with is ignored (and so is the usual card, in the use case).
+    amount = parse_money(ctx, a.amount, a.currency)
+    if not amount.is_positive:
+        raise InvalidInput(NOT_AN_EXPENSE)
     paid_with = (
         await resolve_paid_with(ctx, a.paid_with) if a.paid_with and ctx.user.track_cards else None
     )
@@ -86,7 +97,7 @@ async def _log_expense(ctx: ToolContext, a: LogExpenseArgs) -> ToolResult:
         ctx.user.id,
         tx_cases.NewTransaction(
             direction=Direction.OUT,
-            amount=parse_money(ctx, a.amount, a.currency),
+            amount=amount,
             occurred_at=parse_day(ctx, a.date),
             counterparty=a.merchant,
             category_id=await resolve_category(ctx, a.category),
@@ -413,7 +424,8 @@ async def _combine_duplicates(ctx: ToolContext, a: MergeDuplicatesArgs) -> ToolR
 SPECS: list[ToolSpec] = [
     ToolSpec(
         "log_expense",
-        "Record money the user spent. Only when the amount is stated. Keep what was "
+        "Record money the user spent. Only when the amount is stated: food they ate, with no "
+        "price, is a meal (nutrition skill, log_food), never an expense of 0. Keep what was "
         "bought or where as the merchant or a note ('¥1200 ramen in tokyo' is merchant or "
         "notes 'ramen'). A city named in an expense says nothing about where the user is. "
         "If they say what paid ('on my citi card', 'with cash'), give paid_with; an "

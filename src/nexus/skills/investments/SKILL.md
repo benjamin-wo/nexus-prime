@@ -73,8 +73,8 @@ tools: [show_portfolio, record_trade, trade_history, show_dividends, stock_level
   overnight). Messages wait out the user's quiet hours (11pm to 8am unless changed), except
   a stop on a stock they hold.
 - "only alert me on 3% moves", "alert me at 10%", "stop the morning investment summary",
-  "turn the morning summary back on", "don't message me after 10pm", "no quiet hours":
-  `set_market_alerts` with `move_percent` (1 to 20), `morning_summary` (true or false) or
-  `quiet_start` and `quiet_end` as 24-hour HH:MM (equal times mean no quiet hours). With
+  "turn the morning summary back on":
+  `set_market_alerts` with `move_percent` (1 to 20) or `morning_summary` (true or false). With
   nothing given it shows the current settings. These are not the transaction updates
-  (`transaction_updates`).
+  (`transaction_updates`). Quiet hours ("don't message me after 10pm", "no quiet hours") are
+  `set_quiet_hours`, in the updates skill.

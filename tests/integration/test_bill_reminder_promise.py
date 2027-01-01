@@ -62,8 +62,12 @@ async def test_the_days_the_tool_names_are_the_days_a_reminder_is_sent(
     for day in sent:
         if day != TODAY:
             assert f"{day:%a %-d %b}" in text, (day, text)
-    named = [d for d in (due - timedelta(days=k) for k in (7, 3, 1)) if f"{d:%a %-d %b}" in text]
-    assert [d for d in named if d != due] == [d for d in sent if d != TODAY], text
+    promised = text.partition(". ")[2]  # after "Added ...: due ... (Mon 28 Sep)."
+    named = [
+        d for d in (due - timedelta(days=k) for k in (7, 3, 1, 0)) if f"{d:%a %-d %b}" in promised
+    ]
+    assert named == [d for d in sent if d != TODAY], text
+    assert due in sent  # the day itself is always one of them
 
 
 @pytest.mark.parametrize("left", [0, 1, 4, 30])
@@ -76,13 +80,19 @@ async def test_it_says_plainly_that_no_reminder_comes_at_a_time_of_day(
     assert "not at a time of day" in text and "set time" in text
 
 
-async def test_a_bill_due_tomorrow_says_one_reminder_soon_and_none_on_the_day(
+async def test_a_bill_due_tomorrow_says_one_reminder_soon_and_one_on_the_day(
     uow: UowFactory,
 ) -> None:
     user = await sgt_user(uow)
     text = await add(uow, user, TODAY + timedelta(days=1), counts_as_spending=False)
-    assert "soon" in text and "no other" in text
+    assert "soon" in text and "Tue 29 Sep" in text and "no other" not in text
     assert "before 10" not in text and "tomorrow at" not in text
+
+
+async def test_a_bill_due_today_says_one_reminder_soon_and_no_other(uow: UowFactory) -> None:
+    user = await sgt_user(uow)
+    text = await add(uow, user, TODAY, counts_as_spending=False)
+    assert "One reminder goes out soon" in text and "no other" in text
 
 
 async def test_the_skill_and_the_tool_say_what_to_tell_a_user_who_asks_for_a_time() -> None:

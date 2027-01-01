@@ -102,11 +102,12 @@ function voiceFailure(error: unknown): string {
   return "Couldn't send that voice note. Try again.";
 }
 
-/** What to try when the chat is empty. */
-const SUGGESTIONS = [
-  "How's my dining budget?",
-  "What moved in my portfolio today?",
-  "I spent 12.50 on lunch at Kopi Corner",
+/** What to try when the chat is empty. A chip with `fill` only starts a message in the box for the person to finish:
+ * nothing is sent, so a tap can never record an expense they didn't write. */
+const SUGGESTIONS: { label: string; fill?: string }[] = [
+  { label: "How's my dining budget?" },
+  { label: "What moved in my portfolio today?" },
+  { label: "Log an expense", fill: "I spent " },
 ];
 
 /** What to try over a space, whichever space it is. A chip that needs detail (`fill`) puts its start in the message
@@ -707,7 +708,7 @@ export function ChatDrawer({
       <form onSubmit={send}>
         {messages.length === 0 && loaded && !busy && !voice.recording && (
           <ChipGroup aria-label="Suggestions" className={overSpace ? "chat-suggest chat-suggest-wrap" : "chat-suggest"}>
-            {(overSpace ? SPACE_SUGGESTIONS : SUGGESTIONS.map((label) => ({ label, fill: undefined }))).map(({ label, fill }) => (
+            {(overSpace ? SPACE_SUGGESTIONS : SUGGESTIONS).map(({ label, fill }) => (
               <Chip key={label} onClick={() => (fill === undefined ? say(label) : startDraft(fill))}>
                 {label}
               </Chip>

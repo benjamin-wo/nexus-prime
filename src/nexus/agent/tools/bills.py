@@ -87,22 +87,25 @@ def _bill_line(
 
 def reminder_text(due: date, today: date) -> str:
     """When the reminders for this due date really go out (``send_reminders``): the day 7, 3 and
-    1 days before, once each, at no time of day, none on the due day itself; one already inside
-    that window goes at the next check, soon."""
+    1 days before and once more on the due day if it is still unpaid, once each, at no time of
+    day; one already inside that window goes at the next check, soon. Quiet hours and the daily
+    cap can hold one back, so none is promised for a moment of the day."""
     left = (due - today).days
     if left < 0:
         return "It is already past due, so no reminder will be sent for it."
     soon = reminder_offset(left) is not None
     later = [f"{due - timedelta(days=k):%a %-d %b}" for k in REMINDER_OFFSETS if k < left]
+    if left > 0:
+        later.append(f"{due:%a %-d %b} (the day it is due, if still unpaid)")
     if soon and later:
         when = f"A reminder goes out soon, then on {', '.join(later)}"
     elif soon:
-        when = "One reminder goes out soon, and no other"
+        when = "One reminder goes out soon (it is due today), and no other"
     else:
         when = f"Reminders go out on {', '.join(later)}"
     return (
         f"{when}. Each is sent that day, not at a time of day, so I can't remind you at a set "
-        "time (10am, say)."
+        "time (10am, say); quiet hours still apply."
     )
 
 

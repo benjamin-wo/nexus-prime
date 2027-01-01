@@ -13,7 +13,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nexus.agent.service import UNDO, AgentService
+from nexus.agent.service import AgentService
 from nexus.application import speech as speech_rules
 from nexus.application import split_habits as habit_cases
 from nexus.application.limits import VOICE as VOICE_LIMIT
@@ -35,6 +35,7 @@ from tests.fakes import (
     say,
     scripted,
     speech_down,
+    undo_data,
 )
 from tests.integration.conftest import UowFactory
 from tests.integration.test_agent import build, ledger, only, tool_results
@@ -79,7 +80,7 @@ async def test_a_spoken_expense_is_logged_like_a_typed_one_and_shows_what_was_he
     agent = build(uow, model, speech=speech)
     reply = only(await agent.handle_voice(alice, AUDIO, "audio/ogg", "telegram:1:1"))
     assert reply.text == f"{HEARD}\nLogged 8.40 at Maxwell."
-    assert UNDO in reply.buttons[-1]
+    undo_data(reply)
     assert speech.heard == [(AUDIO, "ogg")]
     # The model was given the tidied words, exactly as if they had been typed.
     assert told(model) == "Lunch at Maxwell 8.40."
@@ -92,8 +93,8 @@ async def test_a_spoken_expense_is_logged_like_a_typed_one_and_shows_what_was_he
 
 async def test_undo_works_on_a_spoken_expense(uow: UowFactory, alice: UserId) -> None:
     agent = build(uow, scripted(*LOG_LUNCH), speech=FakeSpeech(["Lunch at Maxwell 8:40."]))
-    await agent.handle_voice(alice, AUDIO, "audio/ogg", "telegram:1:1")
-    await agent.press(alice, "act:undo")
+    spoken = only(await agent.handle_voice(alice, AUDIO, "audio/ogg", "telegram:1:1"))
+    await agent.press(alice, undo_data(spoken))
     assert await ledger(uow, alice) == []
 
 
@@ -299,7 +300,7 @@ async def test_a_telegram_voice_note_is_heard_logged_and_answered(
     assert await bot.post(message(bot, voice=VOICE)) == 200
     sent = bot.telegram.sent[-1]
     assert sent.text == f"{HEARD}\nLogged 8.40 at Maxwell."
-    assert any(b.data == "act:undo" for row in sent.buttons or [] for b in row)
+    assert any(b.data.startswith("act:undo:") for row in sent.buttons or [] for b in row)
     assert speech.heard == [(AUDIO, "ogg")]
     assert bot.telegram.typing  # "typing…" is shown while it is heard, as for text
     user = await find_telegram_user(bot.runtime.uow(), OWNER)

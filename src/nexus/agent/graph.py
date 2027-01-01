@@ -35,6 +35,7 @@ from langgraph.types import Command, interrupt
 
 from nexus.agent import kernel, meal_photo, open_items, open_page, progress, view_data, views
 from nexus.agent.confirmation import combine
+from nexus.agent.ed_support import carries_on, ed_note
 from nexus.agent.history import HISTORY_LIMIT as HISTORY_LIMIT
 from nexus.agent.history import SENT_AT as SENT_AT
 from nexus.agent.history import day as _day
@@ -43,6 +44,7 @@ from nexus.agent.history import sent_at as _sent_at
 from nexus.agent.history import when as _when
 from nexus.agent.image_look import acts
 from nexus.agent.open_items import OpenItem
+from nexus.agent.prompt_rules import NAME, RULES
 from nexus.agent.snapshot import money_snapshot
 from nexus.agent.tool_names import closest, unknown_tool
 from nexus.agent.tools import (
@@ -169,14 +171,14 @@ STOCK_PHRASE_RULE = (
 # neutral version of each instead, so the persona and the examples can't outweigh the
 # user's own choice (the voice block, repeated by ``reminder`` at the very end).
 PERSONA = (
-    "You are Nexus, an AI lifestyle manager chatting on a phone: a warm, "
+    NAME + ": a warm, "
     "sharp friend who's good with money. Friendly and quick, with a light touch "
     "of humour when it fits; glad about wins (a budget kept, payday), honest and "
     "kind about overspending, never preachy or salesy. Serious money questions "
     "get straight answers, not jokes.\n\n"
 )
 NEUTRAL_PERSONA = (
-    "You are Nexus, an AI lifestyle manager chatting on a phone. Honest and kind "
+    NAME + ". Honest and kind "
     "about overspending, never preachy or salesy. Serious money questions get straight "
     "answers. How you sound (tone, emoji, length, humour) is the user's own choice: it is "
     "in the voice block below, and again at the end of this message.\n\n"
@@ -245,6 +247,7 @@ class AgentState(TypedDict):
     voice: NotRequired[str]  # the user's "How you talk" block, loaded once per turn
     voice_end: NotRequired[str]  # the same voice in a line for the prompt's end (see reminder)
     skills: NotRequired[dict[str, int]]  # loaded skills: user messages left before they lapse
+    ed_support: NotRequired[str]  # support text to show before this turn's reply (see kernel)
 
 
 @dataclass(frozen=True, slots=True)
@@ -382,12 +385,8 @@ def _reply(
 
 def _meal_waiting(messages: list[Any]) -> dict[str, Any] | None:
     """The photo meal the last reply asked about, when this message is the one after it."""
-    if len(messages) < 2:
-        return None
-    before = messages[-2]
-    if isinstance(before, AIMessage) and isinstance(before.additional_kwargs.get(MEAL_ASK), dict):
-        return dict(before.additional_kwargs[MEAL_ASK])
-    return None
+    asked = messages[-2].additional_kwargs.get(MEAL_ASK) if len(messages) > 1 else None
+    return dict(asked) if isinstance(asked, dict) else None
 
 
 class AgentGraph:
@@ -622,11 +621,8 @@ class AgentGraph:
             "they use Singlish (lah, can, shiok, alamak), you may too, lightly; otherwise "
             "plain English. You understand Singlish and local terms (kopi, hawker, ang bao, "
             "COE, CPF) either way.\n"
-            "- When the user just tells you something about themselves, their people or "
-            'how they like things done, acknowledge it in a few words ("Got it.") and '
-            "don't offer options or say it can't be saved, noted or remembered; it's "
-            "taken care of.\n"
-            "- Replies are shown as plain text, so never use markdown such as **, # or "
+            + RULES
+            + "- Replies are shown as plain text, so never use markdown such as **, # or "
             "tables; • bullets and line breaks are fine.\n"
             '- "Pay X on a future date" ("pay the town council 88 on 15 october") is a '
             "bill to remember, not a payment for you to make: add it as a bill if the name, "
@@ -762,6 +758,7 @@ class AgentGraph:
             **await self._voice(ctx),
             # Each new message brings every loaded skill a step closer to lapsing.
             "skills": {k: n - 1 for k, n in state.get("skills", {}).items() if n > 1},
+            "ed_support": "",
         }
         return Command(goto="agent", update=update)
 
@@ -770,7 +767,7 @@ class AgentGraph:
     ) -> Command[Any] | None:
         """What the kernel answers itself from a typed message, without the model."""
         if (flag := safety_cases.precheck_message(text)) is not None:
-            return await self._red_flag(ctx, flag)
+            return await self._red_flag(ctx, flag, text)
         if kernel.is_termination(text):
             return _reply("Okay, stopped.")
         if kernel.is_jobs_question(text):
@@ -788,22 +785,23 @@ class AgentGraph:
             return _reply(REFUSALS[intent])
         return None
 
-    async def _red_flag(self, ctx: ToolContext, flag: RedFlag) -> Command[Any]:
+    async def _red_flag(self, ctx: ToolContext, flag: RedFlag, text: str) -> Command[Any]:
         """A red flag in the user's words (an emergency, a symptom, a medication question,
         eating-disorder language) gets the fixed referral, in every domain, with no model and
-        no tool. Eating-disorder language also switches calorie targets off."""
-        if flag.kind is RedFlagKind.EATING_DISORDER:
+        no tool. Eating-disorder language also switches calorie targets off; with a request the
+        model answers that too, the referral first."""
+        eating = flag.kind is RedFlagKind.EATING_DISORDER
+        if eating:
             try:
                 await safety_cases.assess(
                     ctx.uow(), ctx.user.id, now=ctx.now, flagged_language=True, record=True
                 )
             except Exception:  # the referral must go out whatever else fails
                 log.exception("recording the eating-disorder flag failed")
-        lines = [flag.text]
-        lines += [
-            f"{s.name}: {s.contact}. {s.note}" for s in flag.signposts if s.contact not in flag.text
-        ]
-        return _reply("\n".join(lines))
+        said = safety_cases.referral(flag)
+        if carries_on(eating, text):
+            return Command(goto="agent", update={"steps": 0, "memories": "", "ed_support": said})
+        return _reply(said)
 
     async def _memories(self, ctx: ToolContext, text: str) -> str:
         try:
@@ -1055,7 +1053,7 @@ class AgentGraph:
                 "Sorry, that's taking too many steps. Could you break it into smaller requests?"
             )
         ctx = await self._context(config)
-        system = await self._prompt(ctx, state)
+        system = await self._prompt(ctx, state) + ed_note(state.get("ed_support", ""))
         prompt = [SystemMessage(content=system), *_history(state["messages"], ctx.now, ctx.tz)]
         model = self._model(self.offered(state))
         # An empty reply (no text, no tool calls) is a model hiccup: ask once more, in this

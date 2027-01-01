@@ -132,4 +132,25 @@ describe("Cash flow calendar", () => {
     expect(screen.getByText("Expected in")).toBeInTheDocument();
     expect(screen.getByText("Expected out")).toBeInTheDocument();
   });
+
+  it("says an unpaid bill from earlier is due now, on today", async () => {
+    const withOverdue: CashFlow = {
+      ...flow,
+      days: flow.days.map((d) =>
+        d.day === "2026-11-12"
+          ? {
+              ...d,
+              expected: [
+                { kind: "bill", name: "Rent", direction: "out", amount: sgd("1800"), home: sgd("1800"), overdue_since: "2026-11-01" },
+              ],
+              expected_net: sgd("-1800"),
+            }
+          : d,
+      ),
+    };
+    mockApi({ "GET /cashflow": () => withOverdue });
+    renderWithProviders(<CashFlowPage />);
+    const detail = await screen.findByRole("region", { name: /Thursday/ });
+    expect(within(detail).getByRole("listitem")).toHaveTextContent("due now, overdue since 1 Nov");
+  });
 });

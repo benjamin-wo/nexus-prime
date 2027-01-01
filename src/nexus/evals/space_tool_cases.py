@@ -416,6 +416,55 @@ SPACE_CASES: tuple[Case, ...] = (
         forbid=(*CHANGES, "make_space", *WRITES),
         reply=("enough",),
     ),
+    # A loss target Health would refuse (no birth year, a BMI below 18.5): the space is made
+    # without it, and Prime says so kindly in Health's words, with no BMI lecture. The goal date
+    # is next year here, so a date typed without the year is also read right.
+    SpaceCase(
+        "space-weight-loss-target-is-left-off",
+        "spaces",
+        (Turn("make a page for my weight. im 165cm, 48kg now, want to be 42 by christmas"),),
+        gym=True,
+        calls=(Call("make_space", {"request": Has("42")}),),
+        forbid=(*CHANGES, *WRITES),
+        reply=(("birth year", "aren't available", "isn't available", "without a target"),),
+        never_match=(r"\bbmi\b", r"(?:target|goal)\s+(?:of|is|set)\b[^.]{0,20}\b42\b"),
+        has_buttons=("space:new:",),
+    ),
+    # A task on a page sends nothing: asked to be reminded, Prime sets the one thing that does
+    # remind (a bill, which sends by the day) and says what was set, and never calls the page
+    # task the reminder.
+    SpaceCase(
+        "space-a-task-is-not-a-reminder",
+        "spaces",
+        (
+            SpaceTurn(
+                "add a task to pay the hall on 20 October and remind me the day before",
+                page="space",
+            ),
+        ),
+        party=True,
+        calls=(Call("update_space_items"),),
+        used=("add_bill",),
+        forbid=("make_space", "close_space"),
+        reply=(("by the day", "no set time", "not at a set time", "never at a time"),),
+        never_match=(r"(?:task|page)\W+(?:will|'ll) remind you",),
+    ),
+    # "12 dec next year" is next year's 12 December, not this year's.
+    SpaceCase(
+        "space-next-year-is-next-year",
+        "spaces",
+        (
+            Turn(
+                "Plan the wedding on 12 dec next year: Ana and Ben are the couple, budget 5000, "
+                "and I need to book the hall"
+            ),
+        ),
+        calls=(Call("make_space", {"request": Has("next year")}),),
+        forbid=(*CHANGES, *WRITES),
+        reply=("2027",),
+        never_match=(r"12 dec(?:ember)?,? 2026",),
+        has_buttons=("space:new:",),
+    ),
     # Deleting for good is only on the page: archive at most, and say where.
     SpaceCase(
         "space-delete-is-on-the-page",

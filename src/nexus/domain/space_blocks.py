@@ -337,6 +337,9 @@ def _trend(shown: Sequence[Item], ctx: RenderContext) -> TrendData:
         "direction": direction,
         "change": change,
         "lowerIsBetter": None if m.better is None else m.better is Better.LOWER,
+        "hidden": False,
+        "checkIns": len(points),
+        "targetSet": m.target is not None,
     }
 
 
@@ -373,6 +376,7 @@ def _fill(shown: Sequence[Item]) -> FillData:
         "shape": shape,
         "fraction": round(min(float(done / m.target), 1.0), 6),
         "addsUp": bool(m.adds_up),
+        "hidden": False,
     }
 
 

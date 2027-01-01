@@ -33,7 +33,10 @@ def item_line(item: OutlookItem, *, budget: bool = False) -> str:
         amount = f"{sign}{plain(item.amount)}"
         if item.original is not None:
             amount += f" ({item.original} at today's rate)"
-    line = f"- {item.day:%a %-d %b} {item.name} ({KIND_WORDS[item.kind]}) {amount}"
+    when = f"{item.day:%a %-d %b}"
+    if item.overdue_since is not None:
+        when = f"due now (overdue since {item.overdue_since:%a %-d %b})"
+    line = f"- {when} {item.name} ({KIND_WORDS[item.kind]}) {amount}"
     if budget and item.amount is not None and item.direction is Direction.OUT:
         line += " [counts against the budget]" if item.spending else " [not counted in the budget]"
     return line

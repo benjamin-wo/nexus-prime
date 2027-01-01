@@ -20,7 +20,7 @@ import calendar
 import re
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -184,10 +184,13 @@ _UNIT = r"(day|week|month|year)s?"
 
 @dataclass(frozen=True, slots=True)
 class DateMention:
-    """A phrase in the request and the dates it can mean, nearest first."""
+    """A phrase in the request and the dates it can mean, nearest first. ``ambiguous``: the
+    words read two ways that differ in meaning (3/4 is 3 April or 4 March), so the person is
+    asked which, never guessed for."""
 
     phrase: str
     dates: tuple[date, ...]
+    ambiguous: bool = False
 
 
 def _add_months(day: date, n: int) -> date:
@@ -201,6 +204,26 @@ def _add_months(day: date, n: int) -> date:
 def _next_weekday(today: date, weekday: int, *, strictly_after: bool = True) -> date:
     ahead = (weekday - today.weekday()) % 7
     return today + timedelta(days=ahead or (7 if strictly_after else 0))
+
+
+_YEAR_WORD = re.compile(r"\s*,?\s*(next|this)\s+year\b")
+
+
+def _in_year(low: str, end: int, today: date, month: int, day: int) -> tuple[date, ...] | None:
+    """A day and month followed by "next year" or "this year" ("12 dec next year"), as the dates
+    that can mean: next year's, or this year's, with next year's beside it when this year's has
+    gone by (a date this year that is past was probably meant for next year). ``None`` when the
+    words say neither."""
+    said = _YEAR_WORD.match(low, end)
+    if said is None:
+        return None
+    if not _valid(today.year, month, day) and said[1] == "this":
+        return ()
+    if said[1] == "next":
+        return (date(today.year + 1, month, day),) if _valid(today.year + 1, month, day) else ()
+    this = date(today.year, month, day)
+    after = (date(today.year + 1, month, day),) if _valid(today.year + 1, month, day) else ()
+    return (this,) if this >= today else (this, *after)
 
 
 def _upcoming(today: date, month: int, day: int) -> date | None:
@@ -237,10 +260,20 @@ def date_mentions(text: str, today: date) -> list[DateMention]:
     low = text.lower()
     out: list[DateMention] = []
 
-    def add(phrase: str, *days: date | None) -> None:
+    def add(phrase: str, *days: date | None, ambiguous: bool = False) -> None:
         real = tuple(dict.fromkeys(d for d in days if d is not None))
         if real:
-            out.append(DateMention(phrase.strip(), real))
+            out.append(DateMention(phrase.strip(), real, ambiguous and len(real) > 1))
+
+    def written(m: re.Match[str], month: int, day: int, year: str | None) -> None:
+        """A day and month the words give, with its year, "next year" or "this year" if said,
+        else the next time it comes round."""
+        if year:
+            add(m[0], date(int(year), month, day) if _valid(int(year), month, day) else None)
+        elif (found := _in_year(low, m.end(), today, month, day)) is not None:
+            add(f"{m[0]} {_YEAR_WORD.match(low, m.end())[1]} year", *found)  # type: ignore[index]
+        else:
+            add(m[0], _upcoming(today, month, day))
 
     for m in re.finditer(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)", low):
         try:
@@ -248,27 +281,27 @@ def date_mentions(text: str, today: date) -> list[DateMention]:
         except ValueError:
             pass
     for m in re.finditer(rf"(?<![\w/]){_DAYNO}\s+(?:of\s+)?({_MONTH})\b(?:,?\s+(\d{{4}})\b)?", low):
-        day, month = int(m[1]), _MONTHS[m[2]]
-        add(m[0], date(int(m[3]), month, day) if m[3] and _valid(int(m[3]), month, day)
-            else (_upcoming(today, month, day) if not m[3] else None))  # fmt: skip
+        written(m, _MONTHS[m[2]], int(m[1]), m[3])
     for m in re.finditer(rf"\b({_MONTH})\.?\s+{_DAYNO}\b(?![\w:])(?:,?\s+(\d{{4}})\b)?", low):
-        day, month = int(m[2]), _MONTHS[m[1]]
-        add(m[0], date(int(m[3]), month, day) if m[3] and _valid(int(m[3]), month, day)
-            else (_upcoming(today, month, day) if not m[3] else None))  # fmt: skip
+        written(m, _MONTHS[m[1]], int(m[2]), m[3])
     for m in re.finditer(r"(?<![\w/.])(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?(?![\w/])", low):
         a, b = int(m[1]), int(m[2])
         year = int(m[3]) + (2000 if m[3] and len(m[3]) == 2 else 0) if m[3] else None
         readings = [(b, a)] + (
             [(a, b)] if a <= 12 and a != b else []
         )  # day first, then month first
-        found = [
-            date(year, mo, dy)
-            if year and _valid(year, mo, dy)
-            else (None if year else _upcoming(today, mo, dy))
-            for mo, dy in readings
-            if 1 <= mo <= 12
-        ]
-        add(m[0], *found)
+        said = _YEAR_WORD.match(low, m.end())
+        found: list[date | None] = []
+        for mo, dy in readings:
+            if not 1 <= mo <= 12:
+                continue
+            if year:
+                found.append(date(year, mo, dy) if _valid(year, mo, dy) else None)
+            elif said and (kept := _in_year(low, m.end(), today, mo, dy)):
+                found.extend(kept)
+            else:
+                found.append(None if said else _upcoming(today, mo, dy))
+        add(m[0], *found, ambiguous=len(readings) > 1)
     # A month on its own: the whole month's ends; "end of" is the last day, "mid" the 15th.
     month_on_its_own = (
         rf"(?:\b(end of|end|mid|early|late)[\s-]+)?\b({_MONTH})\b(?:,?\s+(\d{{4}})\b)?"
@@ -376,7 +409,11 @@ def date_mentions(text: str, today: date) -> list[DateMention]:
     for pattern, (month, day) in holidays:
         if re.search(pattern, low):
             add(pattern.strip(r"\b"), _upcoming(today, month, day))
-    return out
+    # Said again another way ("3/4 ... the 4th of March"): it is no longer in doubt.
+    settled = {d for m in out if not m.ambiguous for d in m.dates}
+    return [
+        replace(m, ambiguous=False) if m.ambiguous and settled & set(m.dates) else m for m in out
+    ]
 
 
 def _ym(day: date) -> tuple[int, int]:
@@ -421,6 +458,14 @@ def name_tokens(title: str, *, skip_first: bool = False) -> list[str]:
     return [t.casefold() for t in chosen if len(t) > 1 and t.casefold() not in _DATE_WORDS]
 
 
+_EVERY = re.compile(
+    r"\s*(?:/|(?:a|an|per|each|every|/)\s*)(?:week|wk|fortnight|month|mo|day|year|yr)\b"
+    r"|\s*(?:weekly|monthly|daily|yearly|fortnightly)\b",
+    re.IGNORECASE,
+)
+_CLAUSE = re.compile(r"\s+(?:for|on|to|towards)\s+[^,.;!?\n]{1,30}", re.IGNORECASE)
+
+
 # --- the lot -----------------------------------------------------------------------------------
 
 
@@ -460,6 +505,22 @@ class RequestFacts:
                 return seconds
         return None
 
+    def recurring(self, value: Decimal) -> str | None:
+        """The words of the request that give ``value`` as an amount that repeats ("$60 a week
+        for food", "500/month"), when every place the request writes that figure is one; else
+        ``None``. Such an amount is a rate, never a one-off total."""
+        phrases: list[str] = []
+        for start, end, candidates in _digit_candidates(self.text):
+            if norm(value) not in candidates:
+                continue
+            every = _EVERY.match(self.text, end)
+            if every is None:
+                return None  # the figure is also written as itself: a total
+            sign = self.text[start - 1] if start and self.text[start - 1] in "$€£¥" else ""
+            clause = _CLAUSE.match(self.text, every.end())
+            phrases.append(f"{sign}{self.text[start : every.end()]}{clause[0] if clause else ''}")
+        return phrases[0].strip() if phrases else None
+
     def has_date(self, value: date) -> bool:
         return value in self.dates
 
@@ -493,5 +554,8 @@ class RequestFacts:
     def date_hint(self) -> str:
         """The dates the request gives, worked out, for the model; empty when it gives none."""
         return "; ".join(
-            f"'{m.phrase}' = " + " or ".join(d.isoformat() for d in m.dates) for m in self.mentions
+            f"'{m.phrase}' = "
+            + " or ".join(d.isoformat() for d in m.dates)
+            + (" (ambiguous: day first or month first)" if m.ambiguous else "")
+            for m in self.mentions
         )

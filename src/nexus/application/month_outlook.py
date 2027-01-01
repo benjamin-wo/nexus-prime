@@ -93,6 +93,7 @@ class OutlookItem:
     amount: Money | None  # in the home currency; None: no amount set, or no rate
     original: Money | None  # in its own currency, when that isn't the home currency
     spending: bool  # will count as spending (against budgets) once it happens
+    overdue_since: date | None = None  # fell due on this earlier day, still unpaid: due now
 
 
 @dataclass(frozen=True, slots=True)
@@ -312,6 +313,7 @@ def items_of(found: Sequence[tuple[date, Expected]]) -> list[OutlookItem]:
                 if e.amount is not None and e.home is not None and e.amount != e.home
                 else None,
                 e.spending,
+                e.overdue_since,
             )
             for day, e in found
         ),

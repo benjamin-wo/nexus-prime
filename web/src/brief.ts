@@ -302,8 +302,17 @@ export function primeLine(rows: TodayRow[]): string {
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   // Within a sentence a plain word loses its capital; a name or acronym ("NVDA", "MSFT") keeps it.
   const low = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
-  const one = `${cap(first.clause)}.`;
+  // A clause is a sentence's end ("is due tomorrow") only when it was written here; one that is the server's own
+  // words ("NVDA reached its stop (182.40)", "Check in at Hotel Sakura today") is whole as it is.
+  const whole = (r: TodayRow) => r.item !== undefined && r.clause === r.item.text;
+  const sentence = (r: TodayRow) => `${cap(r.clause).replace(/[.!?]+$/, "")}.`;
+  const one = sentence(first);
   if (!second) return one;
+  // Mixed kinds read as two sentences, never "X and check in at Y".
+  if (whole(first) || whole(second)) {
+    const separate = `${one} ${sentence(second)}`;
+    return separate.length <= 96 ? separate : one;
+  }
   // A bill's name ("Visa") is a name: it keeps its capital after "and".
   const two = `${cap(first.clause)} and ${second.item?.days_until != null ? second.clause : low(second.clause)}.`;
   return two.length <= 96 ? two : one;

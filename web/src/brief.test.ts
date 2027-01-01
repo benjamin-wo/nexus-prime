@@ -287,6 +287,17 @@ describe("primeLine", () => {
     );
   });
 
+  it("keeps two things the server worded as two sentences, never joined with 'and'", () => {
+    const stop = item({ department: "investment", kind: "plan_hit", text: "NVDA reached its stop (182.40)", when: "now", urgent: true });
+    const checkIn = item({ department: "travel", kind: "booking_soon", text: "Check in at Hotel Sakura today", when: "today" });
+    expect(primeLine(forToday({ needs: [stop, checkIn] }))).toBe("NVDA reached its stop (182.40). Check in at Hotel Sakura today.");
+    // One written here and one of the server's: still two sentences.
+    expect(primeLine(forToday({ needs: [rent, checkIn] }))).toBe("Rent is due tomorrow. Check in at Hotel Sakura today.");
+    // Two the server worded, a full stop already on one, and too long together: the first alone.
+    const long = item({ text: "Look at the whole very long report about everything that changed this month, please." });
+    expect(primeLine(forToday({ needs: [stop, long] }))).toBe("NVDA reached its stop (182.40).");
+  });
+
   it("keeps a proper name's capital in the second clause, and drops the second clause when it runs long", () => {
     const rows = forToday({ needs: [item({ text: "Visa due in 3 days", subject: "Visa", days_until: 3 })], move: { symbol: "NVDA", percent: -8.2, session: "previous" } });
     expect(primeLine(rows)).toBe("NVDA fell 8.2% in the last session and Visa is due in 3 days.");

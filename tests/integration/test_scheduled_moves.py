@@ -586,8 +586,9 @@ async def test_the_chat_tool_adds_a_scheduled_move(uow: UowFactory) -> None:
     assert said == (
         "Added Savings top-up 500.00 SGD: due in 27 days (Sun 25 Oct), every month on the "
         "25th, transfer to Savings (not spending). Reminders go out on Sun 18 Oct, Thu 22 Oct, "
-        "Sat 24 Oct. Each is sent that day, not at a time of day, so I can't remind you at a set "
-        "time (10am, say)."
+        "Sat 24 Oct, Sun 25 Oct (the day it is due, if still unpaid). Each is sent that day, not "
+        "at a time of day, so I can't remind you at a set time (10am, say); quiet hours "
+        "still apply."
     )
     (view,) = await bill_cases.list_bills(uow, user, now=at(9, 28))
     assert (view.bill.spending, view.bill.wallet_id) == (False, wallets["Savings"].id)

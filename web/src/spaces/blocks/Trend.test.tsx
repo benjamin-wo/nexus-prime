@@ -178,3 +178,40 @@ describe("trend.css Log pill", () => {
     expect(css).toMatch(/\.trend-log \{[^}]*min-height: 44px/);
   });
 });
+
+describe("Trend with numbers hidden (numbers-free)", () => {
+  const hidden = (over: Partial<TrendData> = {}): TrendData => ({
+    itemId: "m-weight",
+    measure: "Morning weight",
+    unit: "",
+    points: [],
+    target: null,
+    direction: "down",
+    change: "down",
+    lowerIsBetter: true,
+    hidden: true,
+    checkIns: 5,
+    targetSet: true,
+    ...over,
+  });
+
+  it("says which way it moved, how many check-ins and that a target is set, with no figure", () => {
+    const { container } = render(<Trend look="track" heading="Weight" data={hidden()} />);
+    const text = container.textContent ?? "";
+    expect(text).toContain("5 check-ins");
+    expect(text).toContain("Heading down");
+    expect(text).toContain("The right way");
+    expect(text).toContain("target is set");
+    expect(text).not.toMatch(/\d\d/); // no figure of the body: only the count of check-ins
+    expect(container.querySelector("svg.trend-svg")).toBeNull();
+  });
+
+  it("stays useful with no check-ins or no target, and keeps the Log button", () => {
+    const onAction = vi.fn();
+    const { container } = render(<Trend look="track" heading="Weight" data={hidden({ checkIns: 0, direction: null, change: null, targetSet: false })} onAction={onAction} />);
+    expect(container.textContent).toContain("No check-ins yet");
+    expect(container.textContent).toContain("No target set");
+    fireEvent.click(screen.getByRole("button", { name: "Log Morning weight" }));
+    expect(onAction).toHaveBeenCalledWith({ name: "log_result", itemId: "m-weight" });
+  });
+});

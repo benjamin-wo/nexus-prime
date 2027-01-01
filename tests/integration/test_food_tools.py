@@ -151,7 +151,9 @@ async def test_a_meal_and_an_expense_in_one_turn_keep_the_shared_undo(
     )
     done = only(await build(uow, model).handle_text(alice, "banquet and a coffee", "m1"))
     data = [b.data for row in done.buttons for b in row]
-    assert "act:undo" in data and any(d.startswith("meal:undo:") for d in data)
+    assert any(d.startswith("act:undo:") for d in data) and any(
+        d.startswith("meal:undo:") for d in data
+    )
 
 
 async def test_undo_last_meal_removes_a_recent_meal_and_says_when_there_is_none(

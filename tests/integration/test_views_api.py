@@ -353,7 +353,7 @@ async def logged_entry(world: World, merchant: str = "Kopi Corner") -> tuple[Bro
     [view] = reply["views"]
     assert view["kind"] == "finance.entry"
     # the card has its own Undo: no shared one under the line
-    assert all(b["data"] != "act:undo" for row in reply["buttons"] for b in row)
+    assert all(not b["data"].startswith("act:undo") for row in reply["buttons"] for b in row)
     return owner, view["params"]["transaction_id"]
 
 

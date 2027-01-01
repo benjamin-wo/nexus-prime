@@ -1,6 +1,5 @@
 """Tools for the portfolio, trades, the watchlist and market alerts."""
 
-from datetime import time
 from decimal import Decimal
 from typing import Literal
 
@@ -14,7 +13,6 @@ from nexus.application import moves as move_cases
 from nexus.application import notifications as notify_cases
 from nexus.application import plans as plan_cases
 from nexus.application import research as research_cases
-from nexus.domain.errors import InvalidInput
 from nexus.domain.history import describe as describe_history
 from nexus.domain.investments import clean_quantity, clean_symbol, describe_position
 from nexus.domain.ledger import (
@@ -147,17 +145,8 @@ class MarketAlertsArgs(Args):
     )
 
 
-def _clock_time(raw: str | None) -> time | None:
-    if raw is None:
-        return None
-    try:
-        return time.fromisoformat(raw.strip())
-    except ValueError as exc:
-        raise InvalidInput("give the time as HH:MM, 24-hour, e.g. 22:30") from exc
-
-
 async def _set_market_alerts(ctx: ToolContext, a: MarketAlertsArgs) -> ToolResult:
-    start, end = _clock_time(a.quiet_start), _clock_time(a.quiet_end)
+    start, end = notify_cases.parse_clock(a.quiet_start), notify_cases.parse_clock(a.quiet_end)
     if a.move_percent is None and a.morning_summary is None and start is None and end is None:
         current = await notify_cases.get_settings(ctx.uow(), ctx.user.id)
         return ToolResult(notify_cases.describe_market(current))
@@ -366,8 +355,8 @@ SPECS: list[ToolSpec] = [
     ToolSpec(
         "set_market_alerts",
         "Show or change the stock market messages on Telegram: how big a move in a day "
-        "is worth a message (1 to 20 percent), the 08:00 morning summary of the US "
-        "market, and the user's quiet hours. With nothing given, shows the settings.",
+        "is worth a message (1 to 20 percent) and the 08:00 morning summary of the US "
+        "market. Quiet hours are set_quiet_hours. With nothing given, shows the settings.",
         MarketAlertsArgs,
         _set_market_alerts,
     ),

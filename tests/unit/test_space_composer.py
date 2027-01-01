@@ -10,6 +10,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 from nexus.agent import space_composer as sc
+from nexus.agent import space_prompt
 from nexus.agent.space_composer import (
     MAX_RETRIES,
     Composition,
@@ -17,11 +18,10 @@ from nexus.agent.space_composer import (
     Question,
     SpaceComposer,
     SpaceDraft,
-    block_list,
     left_out,
-    system_prompt,
     trace_problems,
 )
+from nexus.agent.space_prompt import block_list, system_prompt
 from nexus.domain.blocks import CATALOGUE, MAX_HEADING, ItemKind, Look, Need
 from tests.fakes import ScriptedModel, call, say, scripted
 
@@ -114,7 +114,7 @@ async def test_the_model_is_shown_the_catalogue_the_date_and_the_request_as_data
 
 
 def test_every_need_has_words_and_the_prompt_makes_no_special_case_of_pain() -> None:
-    assert set(sc._NEEDS) == set(Need)
+    assert set(space_prompt._NEEDS) == set(Need)
     low = system_prompt().lower()
     assert "refuse" not in low and "medical" not in low and "doctor" not in low
     assert "ordinary details" in low  # soreness or an injury changes nothing
@@ -257,6 +257,43 @@ async def test_the_currency_the_request_writes_reaches_the_draft() -> None:
     assert (d.budget, d.budget_currency, d.items[0].currency) == (Decimal(500000), "JPY", "JPY")
     plain = draft(await compose(scripted(GOOD)))
     assert plain.budget_currency is None  # none written: the user's own, as before
+
+
+@pytest.mark.parametrize(
+    "request_text",
+    [
+        "need a page for protein but im broke, like $60 a week for food",
+        "groceries budget 60/week, eggs and tofu",
+        "i can spend 60 per week on food, help me plan meals",
+        "keep food to $60 weekly",
+    ],
+)
+async def test_an_amount_that_repeats_is_never_a_one_off_budget(request_text: str) -> None:
+    """ "$60 a week" became "budget SGD 60", a one-time total. It is kept in the user's words."""
+    eggs = {"id": "n1", "kind": "note", "title": "Eggs", "text": "eggs and tofu"}
+    answer = reply(budget=60, items=[eggs], blocks=[block("list")])
+    comp = await compose(scripted(answer), request_text)
+    d = draft(comp)
+    assert d.budget is None and d.recurring and "60" in d.recurring
+    kept = [i for i in d.items if i.id == "rate"]
+    assert len(kept) == 1 and kept[0].title == d.recurring  # in their words, as a note
+    assert "notes" in picks(d)  # so the page shows it
+    assert comp.calls == 1 and not comp.invented  # not a fault of the model's: no retry
+
+
+async def test_a_total_that_is_also_said_as_a_rate_is_still_a_budget() -> None:
+    request = "wedding budget 30k total, can put in 30k... no, 1.2k a month"
+    answer = reply(budget=30000, items=[], blocks=[block("notes")])
+    d = draft(await compose(scripted(answer), request))
+    assert d.budget == Decimal(30000) and d.recurring is None
+
+
+async def test_a_budget_in_the_request_that_does_not_repeat_is_kept() -> None:
+    answer = reply(budget=500, items=[], blocks=[block("notes")])
+    d = draft(await compose(scripted(answer), "weekend away, budget 500"))
+    assert d.budget == Decimal(500) and d.recurring is None
+    d = draft(await compose(scripted(answer), "budget 500 for the week away"))
+    assert d.budget == Decimal(500) and d.recurring is None
 
 
 async def test_an_invented_budget_goes_back_and_is_fixed() -> None:

@@ -105,12 +105,14 @@ async def test_reminders_at_7_3_1_days_once_each(engine: AsyncEngine, uow: UowFa
     assert await sweep(date(2026, 10, 10)) == 0  # 5 days: the 7-day one was sent
     assert await sweep(date(2026, 10, 12)) == 1  # 3 days
     assert await sweep(date(2026, 10, 14)) == 1  # 1 day
-    assert await sweep(date(2026, 10, 15)) == 0  # due today: 1-day reminder already sent
+    assert await sweep(date(2026, 10, 15)) == 1  # due today and still unpaid: once more
+    assert await sweep(date(2026, 10, 15)) == 0  # but once only
     texts = [p["text"] for p in await reminders(engine)]
     assert texts == [
         "Reminder: Rent (1,800.00 SGD) is due in 7 days (Thu 15 Oct).",
         "Reminder: Rent (1,800.00 SGD) is due in 3 days (Thu 15 Oct).",
         "Reminder: Rent (1,800.00 SGD) is due tomorrow (Thu 15 Oct).",
+        "Reminder: Rent (1,800.00 SGD) is due today (Thu 15 Oct).",
     ]
     buttons = (await reminders(engine))[0]["buttons"][0]
     assert [b["label"] for b in buttons] == ["Mark paid", "Snooze 1 day"]
@@ -335,3 +337,33 @@ async def test_bill_validation(uow: UowFactory) -> None:
         await bill_cases.add_bill(uow(), user, "Old", date(2026, 9, 1), Cadence.ONCE, None, now=now)
     with pytest.raises(InvalidInput, match="name"):
         await bill_cases.add_bill(uow(), user, "  ", date(2026, 10, 9), Cadence.ONCE, None, now=now)
+
+
+async def test_nothing_is_sent_on_the_day_once_it_is_paid_or_skipped(
+    engine: AsyncEngine, uow: UowFactory
+) -> None:
+    user = await sgt_user(uow)
+    paid = await bill_cases.add_bill(
+        uow(), user, "Water", date(2026, 10, 15), Cadence.ONCE, None, now=at(date(2026, 10, 1))
+    )
+    skipped = await bill_cases.add_bill(
+        uow(), user, "Gym", date(2026, 10, 15), Cadence.ONCE, None, now=at(date(2026, 10, 1))
+    )
+    assert await bill_cases.send_reminders(uow, user, now=at(date(2026, 10, 14))) == 2
+    await bill_cases.mark_paid(uow, user, paid.id, now=at(date(2026, 10, 14)), amount=None)
+    await bill_cases.skip(uow, user, skipped.id, now=at(date(2026, 10, 14)))
+    assert await bill_cases.send_reminders(uow, user, now=at(date(2026, 10, 15))) == 0
+    assert len(await reminders(engine)) == 2
+
+
+async def test_the_day_reminder_waits_for_a_snooze_and_goes_again_after_it(
+    engine: AsyncEngine, uow: UowFactory
+) -> None:
+    user = await sgt_user(uow)
+    bill = await bill_cases.add_bill(
+        uow(), user, "Phone", date(2026, 10, 15), Cadence.ONCE, None, now=at(date(2026, 10, 1))
+    )
+    assert await bill_cases.send_reminders(uow, user, now=at(date(2026, 10, 15))) == 1
+    await bill_cases.snooze(uow, user, bill.id, now=at(date(2026, 10, 15)))
+    assert await bill_cases.send_reminders(uow, user, now=at(date(2026, 10, 15))) == 0
+    assert len(await reminders(engine)) == 1

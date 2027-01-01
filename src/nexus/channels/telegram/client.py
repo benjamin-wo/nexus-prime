@@ -3,10 +3,11 @@ from typing import Any, Protocol
 import httpx
 
 from nexus.agent.service import Button
+from nexus.channels.telegram.split import LIMIT, split_text
 from nexus.domain.source_links import PREFIX as SOURCE
 
 LINK = "url:"
-MAX_TEXT = 4096
+MAX_TEXT = LIMIT
 MAX_DOWNLOAD = 10 * 1024 * 1024
 
 
@@ -77,17 +78,22 @@ class HttpTelegramClient:
         *,
         preview: bool = True,
     ) -> int | None:
-        """Returns the sent message's id, for changing its buttons later. ``preview=False``
-        stops Telegram fetching a link in the text to show a preview (a single-use link
-        would be spent by that fetch)."""
-        payload: dict[str, Any] = {"chat_id": chat_id, "text": text[:MAX_TEXT]}
-        if not preview:
-            payload["link_preview_options"] = {"is_disabled": True}
-        if buttons:
-            payload["reply_markup"] = keyboard(buttons)
-        sent = await self._call("sendMessage", payload)
-        message_id = sent.get("message_id") if isinstance(sent, dict) else None
-        return message_id if isinstance(message_id, int) else None
+        """Returns the id of the sent message the buttons are on, for changing them later. A
+        text over Telegram's limit goes as several messages, the buttons on the last.
+        ``preview=False`` stops Telegram fetching a link in the text to show a preview (a
+        single-use link would be spent by that fetch)."""
+        parts = split_text(text)
+        message_id: int | None = None
+        for number, part in enumerate(parts, 1):
+            payload: dict[str, Any] = {"chat_id": chat_id, "text": part}
+            if not preview:
+                payload["link_preview_options"] = {"is_disabled": True}
+            if buttons and number == len(parts):
+                payload["reply_markup"] = keyboard(buttons)
+            sent = await self._call("sendMessage", payload)
+            found = sent.get("message_id") if isinstance(sent, dict) else None
+            message_id = found if isinstance(found, int) else None
+        return message_id
 
     async def send_typing(self, chat_id: int) -> None:
         """Show "typing…" in the chat: Telegram clears it after about 5 seconds, or
@@ -112,16 +118,20 @@ class HttpTelegramClient:
     async def edit_text(
         self, chat_id: int, message_id: int, text: str, buttons: list[list[Button]]
     ) -> None:
-        """Change a message we sent, as a run's progress message does."""
+        """Change a message we sent, as a run's progress message does. What does not fit in
+        one message follows it as new messages, the buttons on the last."""
+        first, *more = split_text(text)
         await self._call(
             "editMessageText",
             {
                 "chat_id": chat_id,
                 "message_id": message_id,
-                "text": text[:MAX_TEXT],
-                "reply_markup": keyboard(buttons),
+                "text": first,
+                "reply_markup": keyboard([] if more else buttons),
             },
         )
+        if more:
+            await self.send_message(chat_id, "\n\n".join(more), buttons or None)
 
     async def delete_message(self, chat_id: int, message_id: int) -> None:
         """Take back a message we sent. Telegram refuses once it is 48 hours old."""

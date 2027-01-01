@@ -330,3 +330,13 @@ async def check_targets(
 def precheck_message(text: str) -> RedFlag | None:
     """The red flag in a message, if any. See the module docstring for how the agent uses it."""
     return red_flags(text)
+
+
+def referral(flag: RedFlag) -> str:
+    """The fixed referral for a red flag, as it is shown: its text, then each signpost it does not
+    already name."""
+    lines = [flag.text]
+    lines += [
+        f"{s.name}: {s.contact}. {s.note}" for s in flag.signposts if s.contact not in flag.text
+    ]
+    return "\n".join(lines)

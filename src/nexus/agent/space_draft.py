@@ -68,6 +68,8 @@ def adds_up_of(item: DraftItem) -> bool | None:
     item, which has no such thing."""
     if item.kind is not ItemKind.MEASURE or item.shape not in (Shape.COUNT_UP, Shape.AMOUNT):
         return None
+    if item.shape is Shape.AMOUNT and not is_money(item):
+        return None  # a plain number: no running total
     if item.adds_up is not None:
         return item.adds_up
     return item.shape is Shape.COUNT_UP
@@ -76,6 +78,32 @@ def adds_up_of(item: DraftItem) -> bool | None:
 def _figure(value: Decimal | None) -> Decimal | None:
     """A stated figure to the four places the domain keeps (the request's own were no finer)."""
     return None if value is None else value.quantize(_FOUR, rounding=ROUND_HALF_EVEN).normalize()
+
+
+_MONEY_UNITS = frozenset(
+    "sgd usd eur gbp jpy myr aud nzd cad chf cny hkd twd krw thb idr php vnd inr $ s$ us$ € £ ¥ "
+    "dollar dollars euro euros pound pounds yen cash money bucks".split()
+)
+
+
+def is_money(item: DraftItem) -> bool:
+    """Whether an ``amount`` measure is money. The model sometimes calls anything with a figure an
+    amount ("120g a day", "30 minutes"): one that names a unit that is not a currency is a plain
+    number in that unit, never money. With no unit given, or a currency's, it is money."""
+    unit = " ".join((item.unit or "").casefold().split())
+    return not unit or unit in _MONEY_UNITS or item.currency is not None
+
+
+def _money_code(item: DraftItem) -> str | None:
+    """The currency a money measure was written in: its stated one, else a code given as its unit
+    ("EUR", "S$"); None for the user's own."""
+    for said in (item.currency, item.unit):
+        try:
+            if code := stated_currency(said):
+                return code
+        except InvalidInput:
+            continue  # a word such as "dollars": money, but no code
+    return None
 
 
 def _unit_label(unit: str | None) -> str | None:
@@ -95,13 +123,13 @@ def _measure(item: DraftItem, currency: str) -> dict[str, Any]:
             data |= {"unit": "distance_time", "distance_m": int(metres)}
         case Shape.COUNT_UP:
             data |= {"unit": "count", "adds_up": adds_up_of(item)}
-        case Shape.AMOUNT:
+        case Shape.AMOUNT if is_money(item):
             data |= {
                 "unit": "amount",
-                "currency": stated_currency(item.currency) or currency,
+                "currency": _money_code(item) or currency,
                 "adds_up": adds_up_of(item),
             }
-        case Shape.OTHER:
+        case Shape.OTHER | Shape.AMOUNT:  # an amount in a unit that is not money is a number
             data |= {"unit": "number", "unit_label": _unit_label(item.unit)}
     return {k: v for k, v in data.items() if v is not None}
 

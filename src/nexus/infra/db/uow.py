@@ -25,6 +25,7 @@ from nexus.infra.db.space_repository import SqlSpaceRepository
 from nexus.infra.db.space_suggestion_repository import SqlSpaceSuggestionRepository
 from nexus.infra.db.statement_repository import SqlStatementRepository
 from nexus.infra.db.trip_repository import SqlTripRepository
+from nexus.infra.db.undo_repository import SqlUndoLog
 from nexus.infra.db.user_data import SqlUserData
 from nexus.infra.db.web_repository import SqlWebRepository
 
@@ -56,6 +57,7 @@ class SqlUnitOfWork:
         self._external_cache: SqlExternalCacheRepository | None = None
         self._user_data: SqlUserData | None = None
         self._features: SqlFeatureRepository | None = None
+        self._undo_log: SqlUndoLog | None = None
         self._card_spend: SqlCardSpendRepository | None = None
         self._spaces: SqlSpaceRepository | None = None
         self._space_changes: SqlSpaceChangeRepository | None = None
@@ -170,6 +172,12 @@ class SqlUnitOfWork:
         return self._features
 
     @property
+    def undo_log(self) -> SqlUndoLog:
+        if self._undo_log is None:
+            raise RuntimeError("unit of work is not active")
+        return self._undo_log
+
+    @property
     def card_spend(self) -> SqlCardSpendRepository:
         if self._card_spend is None:
             raise RuntimeError("unit of work is not active")
@@ -222,6 +230,7 @@ class SqlUnitOfWork:
         self._external_cache = SqlExternalCacheRepository(self._connection)
         self._user_data = SqlUserData(self._connection)
         self._features = SqlFeatureRepository(self._connection)
+        self._undo_log = SqlUndoLog(self._connection)
         self._card_spend = SqlCardSpendRepository(self._connection)
         self._spaces = SqlSpaceRepository(self._connection)
         self._space_changes = SqlSpaceChangeRepository(self._connection)
